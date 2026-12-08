@@ -221,6 +221,27 @@ test("a custom domain needs the Cloudflare web platform and a zone", () => {
   );
 });
 
+test("a Vercel custom domain becomes the control plane's web origin", () => {
+  const vars = worker(
+    plan({ WEB_PLATFORM: "vercel", VERCEL_CUSTOM_DOMAIN: "app.example.com" }),
+    "control-plane"
+  ).wrangler.vars;
+  assert.equal(vars.WEB_APP_URL, "https://app.example.com");
+  const fallback = worker(plan({ WEB_PLATFORM: "vercel" }), "control-plane").wrangler.vars;
+  assert.equal(fallback.WEB_APP_URL, "https://open-inspect-acme.vercel.app");
+});
+
+test("a Vercel custom domain needs the Vercel web platform and a bare hostname", () => {
+  rejects(
+    { WEB_PLATFORM: "cloudflare", VERCEL_CUSTOM_DOMAIN: "app.example.com" },
+    /VERCEL_CUSTOM_DOMAIN .*silently ignored/
+  );
+  rejects(
+    { WEB_PLATFORM: "vercel", VERCEL_CUSTOM_DOMAIN: "https://app.example.com" },
+    /VERCEL_CUSTOM_DOMAIN must be a bare hostname/
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Bots
 // ---------------------------------------------------------------------------
