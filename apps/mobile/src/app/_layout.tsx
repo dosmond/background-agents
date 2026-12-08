@@ -1,0 +1,73 @@
+import { DarkTheme, ThemeProvider, router, useSegments } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import Stack from "expo-router/stack";
+import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
+
+import { AuthProvider, useAuth } from "@/lib/auth";
+import { colors } from "@/lib/theme";
+
+SplashScreen.preventAutoHideAsync();
+
+const theme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    background: colors.background,
+    card: colors.background,
+    border: colors.border,
+    text: colors.text,
+    primary: colors.accent,
+  },
+};
+
+/** Sends signed-out people to /connect and signed-in people away from it. */
+function AuthGate() {
+  const { state } = useAuth();
+  const segments = useSegments() as string[];
+
+  useEffect(() => {
+    if (state.status === "loading") return;
+    void SplashScreen.hideAsync();
+    const onConnect = segments[0] === "connect";
+    if (state.status === "signed-out" && !onConnect) router.replace("/connect");
+    if (state.status === "signed-in" && (onConnect || segments.length === 0))
+      router.replace("/sessions");
+  }, [state.status, segments]);
+
+  return null;
+}
+
+export default function RootLayout() {
+  return (
+    <AuthProvider>
+      <ThemeProvider value={theme}>
+        <StatusBar style="light" />
+        <AuthGate />
+        <Stack
+          screenOptions={{
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.text,
+            headerTitleStyle: { fontWeight: "600" },
+            headerShadowVisible: false,
+            contentStyle: { backgroundColor: colors.background },
+          }}
+        >
+          <Stack.Screen name="index" options={{ headerShown: false }} />
+          <Stack.Screen name="connect" options={{ headerShown: false, gestureEnabled: false }} />
+          <Stack.Screen
+            name="sessions/index"
+            options={{ title: "Sessions", headerLargeTitle: true }}
+          />
+          <Stack.Screen name="sessions/[id]/index" options={{ title: "" }} />
+          <Stack.Screen
+            name="sessions/[id]/diff"
+            options={{ title: "Changes", presentation: "modal" }}
+          />
+          <Stack.Screen name="new" options={{ title: "New session", presentation: "modal" }} />
+          <Stack.Screen name="settings" options={{ title: "Settings", presentation: "modal" }} />
+        </Stack>
+      </ThemeProvider>
+    </AuthProvider>
+  );
+}
