@@ -44,5 +44,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "minimatch": "^11.0.8"
+  }
 }
