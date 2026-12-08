@@ -8,12 +8,12 @@ The pre-2026-12-07 fork state (28 commits on top of upstream `c0a98431`) is pres
 
 ## Ported features
 
-| Feature                             | Branch / commit              |
-| ----------------------------------- | ---------------------------- |
-| Sidebar session folders             | `port/session-folders`       |
-| GitHub bot responds on plain issues | `port/github-issue-comments` |
-| Named color theme palettes          | `port/theme-palettes`        |
-| AI-generated session titles         | `port/ai-auto-title`         |
+| Feature                                                                                              | Branch / commit              |
+| ---------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Sidebar session folders (per-user; menu-based moves, no drag-drop)                                   | `port/session-folders`       |
+| GitHub bot responds on plain issues                                                                  | `port/github-issue-comments` |
+| Named color theme palettes (Settings → Appearance; stored in browser)                                | `port/theme-palettes`        |
+| AI-generated session titles (Claude Haiku via the Anthropic provider key; falls back to prompt text) | `port/ai-auto-title`         |
 
 ## Replaced by upstream features (no fork code)
 
@@ -91,7 +91,19 @@ npx wrangler d1 execute <db> --remote --command "SELECT version, name FROM _sche
 
 For each of versions 0008–0011 whose recorded `name` is the fork file, apply the upstream file of
 that number manually (`wrangler d1 execute <db> --remote --file terraform/d1/migrations/<file>`)
-after confirming its objects don't already exist. The fork-only tables (`repo_mcp_config`,
-`repo_context_documents`, `user_preferences`, and the old `session_folders`) can be dropped once no
-longer needed. The ported session-folders feature uses a new migration number after upstream's
-latest.
+after confirming its objects don't already exist. **Then, before migration
+`0115_create_session_folders` runs**, drop the old fork tables. `0115` uses a plain
+`CREATE TABLE session_folders` with a different schema and will fail if the old table exists. Old
+folder data was per-repo and is not migrated; export it first if you want to recreate folders by
+hand:
+
+```sql
+DROP TABLE IF EXISTS session_folder_assignments;
+DROP TABLE IF EXISTS session_folders;
+-- No longer used by any code:
+DROP TABLE IF EXISTS repo_mcp_config;
+DROP TABLE IF EXISTS repo_context_decision_edges;
+DROP TABLE IF EXISTS repo_context_decisions;
+DROP TABLE IF EXISTS repo_context_documents;
+DROP TABLE IF EXISTS user_preferences;
+```
