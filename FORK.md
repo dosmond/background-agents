@@ -22,6 +22,22 @@ The pre-2026-12-07 fork state (28 commits on top of upstream `c0a98431`) is pres
 - Slash-command prompts → upstream skills (`/` autocomplete in the composer).
 - Terraform/Vercel tweaks → upstream `scripts/cloudflare-deploy`.
 
+## Vercel web deploys from CI
+
+`.github/workflows/deploy-web.yml` is modified from upstream: it runs `vercel deploy --prod` (build
+on Vercel) instead of `vercel pull` + `vercel build` + `vercel deploy --prebuilt`, because
+`vercel pull` redacts Sensitive env vars in CI (same fix as ozreal `7d65fa2`). Required GitHub
+configuration (upstream's names):
+
+```bash
+gh secret set VERCEL_API_TOKEN        # Vercel access token scoped to the team
+gh variable set VERCEL_TEAM_ID --body "team_..."
+gh variable set VERCEL_PROJECT_ID --body "prj_..."
+gh variable set WEB_PLATFORM --body "vercel"
+```
+
+On upstream syncs, re-check this workflow for conflicts.
+
 ## Branding
 
 Branding is configuration, not code. Set these GitHub Actions repository variables (or the same keys

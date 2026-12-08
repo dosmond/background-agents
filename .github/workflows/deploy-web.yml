@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: deploy-web-production
+  cancel-in-progress: true
+
 env:
   VERCEL_ORG_ID: ${{ vars.VERCEL_TEAM_ID || secrets.VERCEL_TEAM_ID }}
   VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID || secrets.VERCEL_PROJECT_ID }}
@@ -21,7 +25,7 @@ jobs:
   deploy:
     name: Deploy to Vercel
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Check if secrets are configured
         id: check-secrets
@@ -44,38 +48,17 @@ jobs:
         if: steps.check-secrets.outputs.configured == 'true'
         uses: actions/checkout@v7.0.1
 
-      - name: Setup Node.js
-        if: steps.check-secrets.outputs.configured == 'true'
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: "npm"
-
-      - name: Install dependencies
-        if: steps.check-secrets.outputs.configured == 'true'
-        run: npm ci
-
-      - name: Build shared package
-        if: steps.check-secrets.outputs.configured == 'true'
-        run: npm run build -w @open-inspect/shared
-
-      - name: Build isolated diagram renderer
-        if: steps.check-secrets.outputs.configured == 'true'
-        # Generate even when the remote project still has the old `next build` command.
-        run: npm run build:mermaid -w @open-inspect/web
-
+      # Build on Vercel rather than `vercel pull` + `vercel build --prebuilt`:
+      # `vercel pull` redacts Sensitive env vars in CI, so a local build would
+      # see them as empty. The project's Terraform-managed install command
+      # builds @open-inspect/shared, and the web `prebuild` script generates
+      # the isolated diagram renderer.
       - name: Install Vercel CLI 58.4.0
         if: steps.check-secrets.outputs.configured == 'true'
         run: npm install -g vercel@58.4.0
 
-      - name: Pull Vercel Environment
+      - name: Deploy to Vercel (remote build)
         if: steps.check-secrets.outputs.configured == 'true'
-        run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_API_TOKEN }}
-
-      - name: Build Project
-        if: steps.check-secrets.outputs.configured == 'true'
-        run: vercel build --prod --token=${{ secrets.VERCEL_API_TOKEN }}
-
-      - name: Deploy to Vercel
-        if: steps.check-secrets.outputs.configured == 'true'
-        run: vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_API_TOKEN }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_API_TOKEN }}
+        run: vercel deploy --yes --prod --token="$VERCEL_TOKEN"
