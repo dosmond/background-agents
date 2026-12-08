@@ -76,7 +76,16 @@ this:
    `PATH` in the command). Do not write the token to disk in `setup.sh`: image builds may not have
    runtime secrets, and the filesystem is snapshotted.
 
-## D1 migrations — production repair needed before deploying upstream
+## D1 migrations — production repair (done 2026-12-08)
+
+**Status:** completed on `open-inspect-danstack-background` on 2026-12-08. Production had only
+`0001`–`0007` plus the four fork migrations; none of upstream `0008`+ had ever run. The fork tables
+were dropped and the fork's `0008`–`0011` records deleted, leaving upstream's `0007` schema with
+secrets and sessions intact. The next deploy applies upstream `0008`–`0114` and `0115`. A full
+pre-repair export is in
+`.git/fork-patches-2026-12-07/d1-backup-open-inspect-danstack-background-2026-12-08.sql`.
+
+Background, kept for reference:
 
 The old fork added `0008_create_repo_mcp_config`, `0009_create_repo_context_documents`,
 `0010_create_user_preferences`, and `0011_create_session_folders`, which share numeric prefixes with
