@@ -37,7 +37,11 @@
       "target": [
         "AppImage"
       ]
-    }
+    },
+    "directories": {
+      "output": "release"
+    },
+    "icon": "assets/icon.png"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -45,5 +49,10 @@
     "electron-builder": "^26.18.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "minimatch": "^11.0.8",
+    "glob": "^14.0.6",
+    "tar": "^8.0.2"
   }
 }
