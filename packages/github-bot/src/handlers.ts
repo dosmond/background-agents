@@ -6,7 +6,7 @@ import type {
   ReviewCommentPayload,
 } from "./types";
 import type { Logger } from "./logger";
-import { buildCodeReviewPrompt, buildCommentActionPrompt } from "./prompts";
+import { buildCodeReviewPrompt, buildCommentActionPrompt, buildIssueActionPrompt } from "./prompts";
 import { requestedReviewerPayloadSchema } from "./payload-schemas";
 import { containsBotMention, isReviewCommand, stripBotMention } from "./github-mention";
 import { parseInlinePromptFlags } from "@open-inspect/shared/inline-prompt-flags";
@@ -87,7 +87,7 @@ function startCodeReview(
   return startSession(env, log, traceId, {
     repository: repo,
     sender: params.sender,
-    pullNumber: pr.number,
+    number: pr.number,
     title: `GitHub: Review PR #${pr.number}`,
     action: params.action,
     reactionPath: params.reactionPath,
@@ -201,13 +201,10 @@ export async function handleIssueComment(
   traceId: string
 ): Promise<HandlerResult> {
   const { issue, comment, repository: repo, sender } = payload;
+  const isPullRequest = Boolean(issue.pull_request);
 
-  if (!issue.pull_request) {
-    log.debug("handler.not_a_pr", { trace_id: traceId, issue_number: issue.number });
-    return { outcome: "skipped", skip_reason: "not_a_pr" };
-  }
-
-  const reviewCommand = isReviewCommand(comment.body, env.GITHUB_BOT_USERNAME);
+  // Only a pull request can be reviewed; on a plain issue a bare `review` is an ordinary mention.
+  const reviewCommand = isPullRequest && isReviewCommand(comment.body, env.GITHUB_BOT_USERNAME);
   if (!reviewCommand && !containsBotMention(comment.body, env.GITHUB_BOT_USERNAME)) {
     log.debug("handler.no_mention", {
       trace_id: traceId,
@@ -229,10 +226,35 @@ export async function handleIssueComment(
   const inlineFlags = parseInlinePromptFlags(
     stripBotMention(comment.body, env.GITHUB_BOT_USERNAME)
   );
+
+  if (!isPullRequest) {
+    return startSession(env, log, traceId, {
+      repository: repo,
+      sender,
+      number: issue.number,
+      title: `GitHub: Issue #${issue.number} comment`,
+      action: "issue_comment",
+      reactionPath: `issues/comments/${comment.id}`,
+      inlineFlags,
+      buildPrompt: (config) =>
+        buildIssueActionPrompt({
+          owner: repo.owner.login,
+          repo: repo.name,
+          number: issue.number,
+          title: issue.title,
+          body: issue.body ?? null,
+          commentBody: inlineFlags.ok ? inlineFlags.text : "",
+          commenter: sender.login,
+          isPublic: !repo.private,
+          commentActionInstructions: config.commentActionInstructions,
+        }),
+    });
+  }
+
   return startSession(env, log, traceId, {
     repository: repo,
     sender,
-    pullNumber: issue.number,
+    number: issue.number,
     title: `GitHub: PR #${issue.number} comment`,
     action: "comment",
     reactionPath: `issues/comments/${comment.id}`,
@@ -279,7 +301,7 @@ export async function handleReviewComment(
   return startSession(env, log, traceId, {
     repository: repo,
     sender,
-    pullNumber: pr.number,
+    number: pr.number,
     title: `GitHub: PR #${pr.number} review comment`,
     action: "review_comment",
     reactionPath: `pulls/comments/${comment.id}`,

@@ -1530,21 +1530,6 @@ describe("handleIssueComment", () => {
     expect(promptBody).not.toHaveProperty("authorId");
   });
 
-  it("returns early if not a PR", async () => {
-    const env = createMockEnv();
-    const log = createMockLogger();
-    const payload: IssueCommentPayload = {
-      ...issueCommentPayload,
-      issue: { number: 42, title: "Bug report", pull_request: undefined },
-    };
-
-    const result = await handleIssueComment(env, log, payload, "trace-2");
-
-    expect(result).toEqual({ outcome: "skipped", skip_reason: "not_a_pr" });
-    expect(generateInstallationToken).not.toHaveBeenCalled();
-    expect(log.debug).toHaveBeenCalledWith("handler.not_a_pr", expect.anything());
-  });
-
   it("returns early if no @mention", async () => {
     const env = createMockEnv();
     const log = createMockLogger();
@@ -1608,6 +1593,189 @@ describe("handleIssueComment", () => {
     expect(result).toEqual({ outcome: "skipped", skip_reason: "repo_not_enabled" });
     expect(getControlPlaneFetch(env)).not.toHaveBeenCalled();
     expect(log.debug).toHaveBeenCalledWith("handler.repo_not_enabled", expect.anything());
+  });
+});
+
+const plainIssueCommentPayload: IssueCommentPayload = {
+  ...issueCommentPayload,
+  issue: {
+    number: 7,
+    title: "Crash on empty cache",
+    body: "The worker crashes when the cache is empty.",
+  },
+  comment: { id: 300, body: "@test-bot[bot] can you fix this?", user: { login: "bob" } },
+};
+
+describe("handleIssueComment on a plain issue", () => {
+  it("starts an issue session with the issue prompt", async () => {
+    const env = createMockEnv();
+    const log = createMockLogger();
+
+    const result = await handleIssueComment(env, log, plainIssueCommentPayload, "trace-issue");
+
+    expect(result).toEqual({
+      outcome: "processed",
+      session_id: "session-123",
+      message_id: "msg-456",
+      handler_action: "issue_comment",
+    });
+    expect(postReaction).toHaveBeenCalledWith(
+      "test-installation-token",
+      "https://api.github.com/repos/acme/widgets/issues/comments/300/reactions",
+      "eyes",
+      "Open-Inspect"
+    );
+
+    const cpFetch = getControlPlaneFetch(env);
+    const sessionBody = sessionCreateBody(cpFetch);
+    expect(sessionBody.title).toBe("GitHub: Issue #7 comment");
+    expect(sessionBody.repoOwner).toBe("acme");
+    expect(sessionBody.repoName).toBe("widgets");
+    expect(sessionBody.githubReview).toBeFalsy();
+
+    const { content } = promptSendBody(cpFetch);
+    expect(content).toContain("Issue #7 in acme/widgets");
+    expect(content).toContain("Crash on empty cache");
+    expect(content).toContain("The worker crashes when the cache is empty.");
+    expect(content).toContain(
+      '<user_content source="github_comment" author="bob">\ncan you fix this?\n</user_content>'
+    );
+    expect(content).not.toContain("@test-bot[bot]");
+    expect(content).not.toContain("gh pr diff");
+  });
+
+  it("routes by sender without a pull request number", async () => {
+    const env = createMockEnv();
+
+    await handleIssueComment(env, createMockLogger(), plainIssueCommentPayload, "trace-issue");
+
+    const [url] = sessionFlowCalls(env)[0];
+    const routeUrl = new URL(url);
+    expect(routeUrl.origin + routeUrl.pathname).toBe("https://internal/github/route");
+    expect(Object.fromEntries(routeUrl.searchParams)).toEqual({
+      repositoryId: "99",
+      sender: "github:1002",
+    });
+  });
+
+  it("does not supersede or write a review status", async () => {
+    const env = { ...createMockEnv(), WEB_APP_URL: "https://app.test" } as Env;
+
+    await handleIssueComment(env, createMockLogger(), plainIssueCommentPayload, "trace-issue");
+
+    const urls = getControlPlaneFetch(env).mock.calls.map(([url]) => String(url));
+    expect(urls).not.toContain(SUPERSEDE_URL);
+    expect(postCommitStatus).not.toHaveBeenCalled();
+    expect(fetchPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("treats a bare review command as an ordinary mention", async () => {
+    const env = createMockEnv();
+    const payload: IssueCommentPayload = {
+      ...plainIssueCommentPayload,
+      comment: { id: 301, body: "@test-bot[bot] review", user: { login: "bob" } },
+    };
+
+    const result = await handleIssueComment(env, createMockLogger(), payload, "trace-issue");
+
+    expect(result).toMatchObject({ outcome: "processed", handler_action: "issue_comment" });
+    expect(fetchPullRequest).not.toHaveBeenCalled();
+    expect(promptSendBody(getControlPlaneFetch(env)).content).toContain("Issue #7");
+  });
+
+  it("notes a missing issue description", async () => {
+    const env = createMockEnv();
+    const payload: IssueCommentPayload = {
+      ...plainIssueCommentPayload,
+      issue: { ...plainIssueCommentPayload.issue, body: null },
+    };
+
+    await handleIssueComment(env, createMockLogger(), payload, "trace-issue");
+
+    expect(promptSendBody(getControlPlaneFetch(env)).content).toContain(
+      "_No description provided._"
+    );
+  });
+
+  it("applies the sender allowlist", async () => {
+    vi.mocked(getGitHubConfig).mockResolvedValue({ ...defaultConfig, allowedTriggerUsers: [] });
+    const env = createMockEnv();
+
+    const result = await handleIssueComment(
+      env,
+      createMockLogger(),
+      plainIssueCommentPayload,
+      "trace-issue"
+    );
+
+    expect(result).toEqual({ outcome: "skipped", skip_reason: "sender_not_allowed" });
+    expect(getControlPlaneFetch(env)).not.toHaveBeenCalled();
+    expect(postReaction).not.toHaveBeenCalled();
+  });
+
+  it("requires write permission when no allowlist is configured", async () => {
+    vi.mocked(checkSenderPermission).mockResolvedValue({ hasPermission: false });
+    const env = createMockEnv();
+
+    const result = await handleIssueComment(
+      env,
+      createMockLogger(),
+      plainIssueCommentPayload,
+      "trace-issue"
+    );
+
+    expect(result).toEqual({ outcome: "skipped", skip_reason: "sender_insufficient_permission" });
+    expect(checkSenderPermission).toHaveBeenCalledWith(
+      "test-installation-token",
+      "acme",
+      "widgets",
+      "bob",
+      "Open-Inspect"
+    );
+    expect(sessionFlowCalls(env)).toHaveLength(0);
+  });
+
+  it("ignores the bot's own comment", async () => {
+    const env = createMockEnv();
+    const payload: IssueCommentPayload = {
+      ...plainIssueCommentPayload,
+      sender: {
+        login: "test-bot[bot]",
+        id: 2001,
+        avatar_url: "https://avatars.githubusercontent.com/u/2001",
+      },
+    };
+
+    const result = await handleIssueComment(env, createMockLogger(), payload, "trace-issue");
+
+    expect(result).toEqual({ outcome: "skipped", skip_reason: "self_comment" });
+    expect(generateInstallationToken).not.toHaveBeenCalled();
+  });
+
+  it("passes commentActionInstructions into the issue prompt", async () => {
+    vi.mocked(getGitHubConfig).mockResolvedValue({
+      ...defaultConfig,
+      commentActionInstructions: "ISSUE_CUSTOM_MARKER",
+    });
+    const env = createMockEnv();
+
+    await handleIssueComment(env, createMockLogger(), plainIssueCommentPayload, "trace-issue");
+
+    expect(promptSendBody(getControlPlaneFetch(env)).content).toContain("ISSUE_CUSTOM_MARKER");
+  });
+
+  it("returns early if no @mention on a plain issue", async () => {
+    const env = createMockEnv();
+    const log = createMockLogger();
+    const payload: IssueCommentPayload = {
+      ...plainIssueCommentPayload,
+      comment: { ...plainIssueCommentPayload.comment, body: "just a regular comment" },
+    };
+
+    const result = await handleIssueComment(env, log, payload, "trace-2");
+
+    expect(result).toEqual({ outcome: "skipped", skip_reason: "no_mention" });
+    expect(generateInstallationToken).not.toHaveBeenCalled();
   });
 });
 

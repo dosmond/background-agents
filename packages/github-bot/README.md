@@ -1,12 +1,14 @@
 # GitHub Bot
 
 A stateless Cloudflare Worker that translates GitHub webhook events into Open-Inspect coding agent
-sessions. It provides two capabilities:
+sessions. It provides three capabilities:
 
 1. **Code Review** — Review newly opened PRs when auto-review is enabled and submit structured
    feedback.
 2. **Comment-Triggered Actions** — @mention the bot in a PR comment; it reads the PR context and
    responds with analysis, a summary comment, or a review-thread reply.
+3. **Issue-Triggered Actions** — @mention the bot in a comment on a plain issue; it investigates
+   from the default branch and either answers or opens a pull request that references the issue.
 
 For day-to-day usage, see the user-facing
 [GitHub integration guide](../../docs/integrations/GITHUB.md).
@@ -159,7 +161,7 @@ access model and can authenticate auxiliary private repos on the configured SCM 
 | ----------------------------- | ------------------ | --------------------------- | ------------------------- |
 | `pull_request`                | `opened`           | Non-draft PR opened         | `handlePullRequestOpened` |
 | `pull_request`                | `review_requested` | Compatibility event path    | `handleReviewRequested`   |
-| `issue_comment`               | `created`          | @mention in a PR comment    | `handleIssueComment`      |
+| `issue_comment`               | `created`          | @mention in a PR or issue   | `handleIssueComment`      |
 | `pull_request_review_comment` | `created`          | @mention in a review thread | `handleReviewComment`     |
 
 All events are processed asynchronously via `executionCtx.waitUntil()`. The webhook endpoint
@@ -202,10 +204,16 @@ its re-request button names that App rather than the webhook App; both logins ar
 
 **Issue Comment:**
 
-1. Check `issue.pull_request` exists — ignore non-PR comments
-2. Check comment body contains `@{GITHUB_BOT_USERNAME}` — ignore if no mention
-3. Check `sender.login` is not `GITHUB_BOT_USERNAME` (case-insensitive) — prevent loops
-4. Strip @mention, post eyes reaction, create session, send comment action prompt
+1. Check comment body contains `@{GITHUB_BOT_USERNAME}` — ignore if no mention
+2. Check `sender.login` is not `GITHUB_BOT_USERNAME` (case-insensitive) — prevent loops
+3. Apply the same trigger-user gate as every other handler (`allowedTriggerUsers`, or write access
+   plus `additionalTriggerUsers`)
+4. On a PR (`issue.pull_request` set), a bare `review` command starts a code review; otherwise strip
+   the @mention, post eyes reaction, create session, send comment action prompt
+5. On a plain issue, strip the @mention, post eyes reaction, create a session (action
+   `issue_comment`, titled `GitHub: Issue #N comment`), and send the issue action prompt. The
+   routing lookup omits `pullNumber`, so the session routes by sender membership; a bare `review` is
+   treated as an ordinary mention.
 
 **Review Comment:** Same as issue comment, but the prompt additionally includes `filePath`,
 `diffHunk`, and `commentId` for thread-specific context and reply threading.
@@ -259,7 +267,7 @@ body, and asserted actor, and is sent in the `X-OpenInspect-Service-Signature` h
 
 ## Prompt Construction
 
-Two prompt templates in `src/prompts.ts`:
+Three prompt templates in `src/prompts.ts`:
 
 **`buildCodeReviewPrompt`** — Includes PR title, body, author, branches, and instructions to:
 
@@ -274,6 +282,13 @@ instructions to:
 - Make code changes and push, or respond with analysis
 - Post a summary comment via `gh api .../issues/{n}/comments`
 - Reply to a specific review thread (when `commentId` is present)
+
+**`buildIssueActionPrompt`** — Wraps the issue title, description, and the user's request (with
+@mention stripped) in untrusted `<user_content>` blocks, and instructs the agent to:
+
+- Check prior conversation via `gh issue view --comments`
+- Make code changes on a new branch and open a PR referencing the issue, or respond with analysis
+- Post a summary comment on the issue via `gh api .../issues/{n}/comments`
 
 The prompts embed only metadata from the webhook payload. The agent gathers everything else.
 

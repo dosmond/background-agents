@@ -237,13 +237,22 @@ Each accepted GitHub webhook starts a new Open-Inspect session. GitHub comments 
 existing session the way Slack thread replies do. The agent still reads the current PR conversation
 when it needs context.
 
-Comment-triggered actions only run on pull requests. Mentions on ordinary GitHub issues are ignored.
-Comments from the bot itself are also ignored so the bot does not respond to its own output.
+Comments from the bot itself are ignored so the bot does not respond to its own output.
+
+### Issue Comments
+
+Mention the bot in a comment on an ordinary GitHub issue to have it investigate the issue. The
+prompt includes the issue title, description, and your request, all wrapped as untrusted content.
+The session starts from the default branch; the agent reads the issue conversation, then either
+answers in an issue comment or, when code changes are needed, pushes a new branch, opens a pull
+request that references the issue, and links it in a summary comment. Trigger-user checks and
+`!model` / `!reasoning` flags apply as for PR mentions. On an issue, `@my-app[bot] review` is an
+ordinary request rather than a code review.
 
 ### Team Routing for Mentions
 
 Before creating a mention session, the bot asks the control plane for ownership using the numeric
-GitHub repository ID and PR number. Routing follows this order:
+GitHub repository ID and, for a PR, its number. Routing follows this order:
 
 1. If the PR is linked to an existing Open-Inspect session, use that session's owning team (or
    workspace ownership). This is only a routing hint: it neither resumes nor grants access to that
@@ -444,8 +453,7 @@ Important limitations:
 - Auto-review skips draft PRs. An explicitly allowed App bot can trigger a self-review, which is
   comment-only unless a separate reviewer App submits it. Manual `@mention` triggers still pass the
   repository and user gates, then team routing and creation checks.
-- The bot ignores bot-authored comments, ordinary issue comments, and comments that do not mention
-  the bot.
+- The bot ignores bot-authored comments and comments that do not mention the bot.
 - If the bot cannot load its GitHub integration settings, it fails closed and does not start direct
   bot sessions.
 - Review and `@mention` sessions never include personal memories; the control plane decides this
@@ -489,9 +497,8 @@ If a PR was converted from draft to ready for review, mention the bot in a PR co
 
 ### A mention did not start a session
 
-Mentions must be in a pull request conversation comment or PR review thread. Mentions on ordinary
-GitHub issues are ignored. Use the bot's full GitHub username, including `[bot]`, such as
-`@my-app[bot]`.
+Mentions must be in a pull request conversation comment, PR review thread, or issue comment. Use the
+bot's full GitHub username, including `[bot]`, such as `@my-app[bot]`.
 
 ### I see an eyes reaction but no follow-up
 

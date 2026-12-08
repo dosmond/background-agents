@@ -59,6 +59,7 @@ export const issueCommentPayloadSchema = z.object({
   issue: z.object({
     number: z.number(),
     title: z.string(),
+    body: z.string().nullish(),
     pull_request: z.object({ url: z.string() }).optional(),
   }),
   comment: z.object({

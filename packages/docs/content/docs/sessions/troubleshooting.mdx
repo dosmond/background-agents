@@ -237,11 +237,11 @@ See [Slack](/integrations/slack).
 </Accordion>
 
 <Accordion title="A GitHub mention was ignored">
-Cause: the mention was on an issue, used the wrong name, or the repository or user is outside the bot's allowed scope.
+Cause: the mention was in an issue description rather than a comment, used the wrong name, or the repository or user is outside the bot's allowed scope.
 
 Check, in order:
 
-1. Mention the bot in a pull request conversation comment or review thread; mentions on ordinary issues are ignored.
+1. Mention the bot in a pull request conversation comment, review thread, or issue comment; a mention in an issue or PR description does not trigger it.
 2. Use the full username including `[bot]`, such as `@my-app[bot]`.
 3. Under Settings › Integrations › GitHub, confirm the repository is in scope and the user is allowed.
 4. An eyes reaction means the request was accepted; open the web session to see progress or failure.

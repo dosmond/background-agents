@@ -43,13 +43,12 @@ async function resolveGitHubRoute(
   env: Env,
   log: Logger,
   traceId: string,
-  params: { repositoryId: number; pullNumber: number; senderId: number }
+  /** `pullNumber` is omitted for a plain issue: only a pull request can link to a prior session. */
+  params: { repositoryId: number; pullNumber?: number; senderId: number }
 ): Promise<z.infer<typeof githubRouteResponseSchema>> {
-  const query = new URLSearchParams({
-    repositoryId: String(params.repositoryId),
-    pullNumber: String(params.pullNumber),
-    sender: `github:${params.senderId}`,
-  });
+  const query = new URLSearchParams({ repositoryId: String(params.repositoryId) });
+  if (params.pullNumber !== undefined) query.set("pullNumber", String(params.pullNumber));
+  query.set("sender", `github:${params.senderId}`);
   try {
     const url = `https://internal/github/route?${query}`;
     const response = await signedControlPlaneFetch(env, { method: "GET", url, traceId });
@@ -159,9 +158,14 @@ export async function startSession(
   params: {
     repository: ReviewRequestedPayload["repository"];
     sender: ReviewRequestedPayload["sender"];
-    pullNumber: number;
+    /**
+     * The pull request's or issue's number. GitHub numbers both in one sequence, so refusal
+     * comments post to `issues/{number}/comments` either way.
+     */
+    number: number;
     title: string;
-    action: "review" | "auto_review" | "comment" | "review_comment";
+    /** `issue_comment` answers a mention on a plain issue; every other action is on a PR. */
+    action: "review" | "auto_review" | "comment" | "review_comment" | "issue_comment";
     reactionPath: string;
     /** `!model` / `!reasoning` flags parsed from the triggering comment, if any. */
     inlineFlags?: ParseInlinePromptFlagsResult;
@@ -170,7 +174,8 @@ export async function startSession(
     buildPrompt: (config: ResolvedGitHubConfig) => string;
   }
 ): Promise<HandlerResult> {
-  const { repository: repo, sender, pullNumber, action } = params;
+  const { repository: repo, sender, number, action } = params;
+  const pullNumber = action === "issue_comment" ? undefined : number;
   const owner = repo.owner.login;
   const repoName = repo.name;
   const repoFullName = `${owner}/${repoName}`.toLowerCase();
@@ -199,7 +204,10 @@ export async function startSession(
   const { ghToken } = gating;
   const repositoryPath = encodeRepositoryPathSegments({ repoOwner: owner, repoName });
   const userAgent = resolveAppName(env);
-  const meta = { trace_id: traceId, repo: repoFullName, pull_number: pullNumber };
+  const meta =
+    pullNumber === undefined
+      ? { trace_id: traceId, repo: repoFullName, issue_number: number }
+      : { trace_id: traceId, repo: repoFullName, pull_number: pullNumber };
 
   const modelSelection = await resolveModelSelection(
     env,
@@ -211,7 +219,7 @@ export async function startSession(
   if (!modelSelection.ok) {
     const posted = await postIssueComment(
       ghToken,
-      `https://api.github.com/repos/${repositoryPath}/issues/${pullNumber}/comments`,
+      `https://api.github.com/repos/${repositoryPath}/issues/${number}/comments`,
       modelSelection.message,
       userAgent
     );
@@ -271,7 +279,7 @@ export async function startSession(
           (status === 403 && code === "not_member") ||
           (status === 409 && (code === "target_team_missing_grant" || code === "team_archived"))
         ) {
-          // A PR comment must not disclose secondary repositories from the environment.
+          // A PR or issue comment must not disclose secondary repositories from the environment.
           const triggerRepo = `${owner}/${repoName}`;
           const comment = {
             not_member:
@@ -282,7 +290,7 @@ export async function startSession(
           }[code];
           const posted = await postIssueComment(
             ghToken,
-            `https://api.github.com/repos/${repositoryPath}/issues/${pullNumber}/comments`,
+            `https://api.github.com/repos/${repositoryPath}/issues/${number}/comments`,
             comment,
             userAgent
           );
@@ -303,7 +311,7 @@ export async function startSession(
           // The control plane names the provider or connection and where to fix it.
           const posted = await postIssueComment(
             ghToken,
-            `https://api.github.com/repos/${repositoryPath}/issues/${pullNumber}/comments`,
+            `https://api.github.com/repos/${repositoryPath}/issues/${number}/comments`,
             `I couldn't start a session. ${creation.message}`,
             userAgent
           );
@@ -351,7 +359,7 @@ export async function startSession(
           const supersession = await supersedeInFlightReview(env, traceId, {
             sessionId,
             repositoryId: repo.id,
-            pullNumber,
+            pullNumber: number,
           });
           log.info("review.superseded_previous", {
             ...meta,
@@ -402,7 +410,7 @@ export async function startSession(
           // The control plane names the provider and where to connect it.
           const posted = await postIssueComment(
             ghToken,
-            `https://api.github.com/repos/${repositoryPath}/issues/${pullNumber}/comments`,
+            `https://api.github.com/repos/${repositoryPath}/issues/${number}/comments`,
             `I couldn't start a session. ${err.refusal}`,
             userAgent
           );

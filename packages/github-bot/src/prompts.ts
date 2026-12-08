@@ -245,3 +245,75 @@ ${buildUntrustedUserContentBlock({
 ${buildCustomInstructionsSection(commentActionInstructions)}
 ${buildCommentGuidelines(isPublic)}`;
 }
+
+/**
+ * The prompt for a mention on a plain issue. The session starts on the repository's default
+ * branch, so any fix goes on a new branch and reaches the issue through a pull request.
+ */
+export function buildIssueActionPrompt(params: {
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  body: string | null;
+  commentBody: string;
+  commenter: string;
+  isPublic: boolean;
+  commentActionInstructions?: string | null;
+}): string {
+  const {
+    owner,
+    repo,
+    number,
+    title,
+    body,
+    commentBody,
+    commenter,
+    isPublic,
+    commentActionInstructions,
+  } = params;
+  const repositoryPath = encodeRepositoryPathSegments({ repoOwner: owner, repoName: repo });
+
+  const issueTitleBlock = buildUntrustedUserContentBlock({
+    source: "github_issue_title",
+    author: "github",
+    content: title,
+  });
+  const issueDescriptionBlock = buildUntrustedUserContentBlock({
+    source: "github_issue_description",
+    author: "github",
+    content: body ?? "_No description provided._",
+  });
+
+  return `You are working on Issue #${number} in ${owner}/${repo}.
+The repository has been cloned and you are on its default branch.
+
+## Issue Details
+- **Title**:
+${issueTitleBlock}
+- **Description**:
+${issueDescriptionBlock}
+
+## Request
+${buildUntrustedUserContentBlock({
+  source: "github_comment",
+  author: commenter,
+  content: commentBody,
+})}
+
+## Instructions
+1. Run \`gh issue view ${number} --comments\` to see prior conversation on this issue
+2. Investigate the relevant code in the repository
+3. Address the request:
+   - If code changes are needed, create a new branch from the default branch, make the changes
+     (adding or updating tests as appropriate), push the branch, and open a pull request whose
+     description references this issue (e.g. "Fixes #${number}")
+   - If it's a question, respond with your analysis
+4. When done, post a summary comment on the issue, linking the pull request if you opened one:
+
+   gh api repos/${repositoryPath}/issues/${number}/comments \\
+     --method POST \\
+     -f body="<summary of what you did or your response>"
+${buildCustomInstructionsSection(commentActionInstructions)}
+${buildCommentGuidelines(isPublic)}`;
+}
