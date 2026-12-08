@@ -23,6 +23,7 @@ import {
   staysInApp,
   statusMap,
   type SessionSummary,
+  type SessionTransition,
 } from "./sessions";
 
 /** How often the app checks for sessions that finished, while signed in. */
@@ -151,13 +152,33 @@ async function pollSessions(): Promise<void> {
     if (!app.isPackaged && process.env.DESKTOP_SMOKE_CAPTURE) {
       console.log(`smoke: poll ${current.map((item) => item.status).join(",")}`);
     }
-    for (const { session, kind } of finishedSince(previousStatuses, current)) notify(session, kind);
+    notifyTransitions(finishedSince(previousStatuses, current));
     previousStatuses = statusMap(current);
     sessions = current;
     updateIndicators();
   } catch {
     // Offline or timed out; the next poll retries.
   }
+}
+
+/** More finishes than this in one poll (say, after the Mac wakes) become one summary notice. */
+const MAX_SEPARATE_NOTICES = 3;
+/** The notice shown for each session, so a newer one replaces it instead of stacking. */
+const notices = new Map<string, Notification>();
+
+function notifyTransitions(transitions: SessionTransition[]): void {
+  if (transitions.length <= MAX_SEPARATE_NOTICES) {
+    for (const { session, kind } of transitions) notify(session, kind);
+    return;
+  }
+  if (!Notification.isSupported()) return;
+  const failed = transitions.filter((t) => t.kind === "failed").length;
+  const summary = new Notification({
+    title: `${transitions.length} agents finished`,
+    body: failed ? `${failed} failed` : "All completed",
+  });
+  summary.on("click", () => showWindow(config.origin));
+  summary.show();
 }
 
 function notify(session: SessionSummary, kind: "completed" | "failed"): void {
@@ -174,6 +195,11 @@ function notify(session: SessionSummary, kind: "completed" | "failed"): void {
     silent: false,
   });
   notification.on("click", () => showWindow(sessionUrl(session.id)));
+  notices.get(session.id)?.close();
+  notices.set(session.id, notification);
+  notification.on("close", () => {
+    if (notices.get(session.id) === notification) notices.delete(session.id);
+  });
   notification.show();
 }
 
