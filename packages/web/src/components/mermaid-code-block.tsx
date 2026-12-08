@@ -4,6 +4,7 @@ import { cloneElement, createContext, useContext, useEffect, useState } from "re
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 import type { ExtraProps } from "react-markdown";
 import { useTheme } from "next-themes";
+import { colorSchemeOf } from "@/lib/color-themes";
 import type { MermaidImage } from "@/lib/mermaid-renderer";
 
 export const MermaidMarkdownContext = createContext(false);
@@ -42,7 +43,8 @@ function MermaidDiagram({
   fallback: ReactElement<ComponentPropsWithoutRef<"pre">>;
 }) {
   const { resolvedTheme } = useTheme();
-  const dark = resolvedTheme === "dark";
+  const colorScheme = colorSchemeOf(resolvedTheme);
+  const dark = colorScheme === "dark";
   const key = diagramKey(source, dark);
   const [result, setResult] = useState(() => ({
     source,
@@ -51,7 +53,7 @@ function MermaidDiagram({
   const [failedImage, setFailedImage] = useState<string>();
 
   useEffect(() => {
-    if (resolvedTheme !== "light" && resolvedTheme !== "dark") return;
+    if (!colorScheme) return;
     let cancelled = false;
     void loadDiagram(source, dark).then((image) => {
       if (!cancelled) setResult({ source, image });
@@ -59,7 +61,7 @@ function MermaidDiagram({
     return () => {
       cancelled = true;
     };
-  }, [source, dark, resolvedTheme]);
+  }, [source, dark, colorScheme]);
 
   // Keep the last diagram during a theme change, but never show an old source's image.
   const image = result.source === source ? result.image : undefined;

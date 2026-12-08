@@ -3,7 +3,8 @@
 @plugin "@tailwindcss/typography";
 @plugin "tailwindcss-animate";
 
-@custom-variant dark (&:is(.dark *));
+/* Named palettes are dark themes too; keep this list in sync with src/lib/color-themes.ts. */
+@custom-variant dark (&:is(.dark *, .theme-tokyonight *, .theme-catppuccin *, .theme-gruvbox *, .theme-kanagawa *, .theme-onedark *));
 
 @theme {
   --color-background: var(--background);
@@ -233,8 +234,18 @@ pre code.hljs {
   }
 }
 
-/* Dark mode via class (authoritative when next-themes is loaded) */
-.dark {
+/*
+ * Dark mode via class (authoritative when next-themes is loaded).
+ * Named palettes inherit these dark defaults (charts, overlay) and override the rest below.
+ */
+.dark,
+.theme-tokyonight,
+.theme-catppuccin,
+.theme-gruvbox,
+.theme-kanagawa,
+.theme-onedark {
+  color-scheme: dark;
+
   --background: #1a1a1a;
   --foreground: #f8f8f6;
 
@@ -293,6 +304,189 @@ pre code.hljs {
 
   /* Overlay */
   --overlay: rgba(0, 0, 0, 0.5);
+}
+
+/*
+ * Named color palettes (LazyVim-style editor themes).
+ *
+ * Each palette is a dark theme applied to <html> as `theme-<id>` by next-themes and maps onto
+ * the same tokens as the default palette. Declared after `.dark` so palette values win.
+ * Keep in sync with PALETTE_THEMES in src/lib/color-themes.ts.
+ */
+
+/* Tokyo Night */
+.theme-tokyonight {
+  --background: #1a1b26;
+  --foreground: #c0caf5;
+  --card: #1f2335;
+  --card-foreground: #c0caf5;
+  --popover: #1f2335;
+  --popover-foreground: #c0caf5;
+  --primary: #c0caf5;
+  --primary-foreground: #1a1b26;
+  --secondary: rgba(65, 72, 104, 0.42);
+  --accent: #7aa2f7;
+  --accent-foreground: #1a1b26;
+  --accent-muted: rgba(122, 162, 247, 0.18);
+  --muted: rgba(65, 72, 104, 0.42);
+  --muted-foreground: #9aa5ce;
+  --secondary-foreground: #6f7dab;
+  --border: rgba(122, 162, 247, 0.22);
+  --border-muted: rgba(122, 162, 247, 0.12);
+  --input: #16161e;
+  --ring: #7aa2f7;
+  --success: #9ece6a;
+  --success-muted: rgba(158, 206, 106, 0.18);
+  --warning: #e0af68;
+  --warning-foreground: #1a1b26;
+  --warning-muted: rgba(224, 175, 104, 0.2);
+  --destructive: #f7768e;
+  --destructive-foreground: #1a1b26;
+  --destructive-muted: rgba(247, 118, 142, 0.2);
+  --info: #7dcfff;
+  --info-foreground: #1a1b26;
+  --info-muted: rgba(125, 207, 255, 0.2);
+  --destructive-border: rgba(247, 118, 142, 0.4);
+}
+
+/* Catppuccin */
+.theme-catppuccin {
+  --background: #1e1e2e;
+  --foreground: #cdd6f4;
+  --card: #313244;
+  --card-foreground: #cdd6f4;
+  --popover: #313244;
+  --popover-foreground: #cdd6f4;
+  --primary: #cdd6f4;
+  --primary-foreground: #1e1e2e;
+  --secondary: rgba(69, 71, 90, 0.44);
+  --accent: #89b4fa;
+  --accent-foreground: #1e1e2e;
+  --accent-muted: rgba(137, 180, 250, 0.18);
+  --muted: rgba(69, 71, 90, 0.44);
+  --muted-foreground: #a6adc8;
+  --secondary-foreground: #9399b2;
+  --border: rgba(137, 180, 250, 0.22);
+  --border-muted: rgba(137, 180, 250, 0.12);
+  --input: #181825;
+  --ring: #89b4fa;
+  --success: #a6e3a1;
+  --success-muted: rgba(166, 227, 161, 0.18);
+  --warning: #f9e2af;
+  --warning-foreground: #1e1e2e;
+  --warning-muted: rgba(249, 226, 175, 0.22);
+  --destructive: #f38ba8;
+  --destructive-foreground: #1e1e2e;
+  --destructive-muted: rgba(243, 139, 168, 0.22);
+  --info: #89dceb;
+  --info-foreground: #1e1e2e;
+  --info-muted: rgba(137, 220, 235, 0.2);
+  --destructive-border: rgba(243, 139, 168, 0.4);
+}
+
+/* Gruvbox */
+.theme-gruvbox {
+  --background: #282828;
+  --foreground: #ebdbb2;
+  --card: #32302f;
+  --card-foreground: #ebdbb2;
+  --popover: #32302f;
+  --popover-foreground: #ebdbb2;
+  --primary: #ebdbb2;
+  --primary-foreground: #282828;
+  --secondary: rgba(80, 73, 69, 0.5);
+  --accent: #83a598;
+  --accent-foreground: #1d2021;
+  --accent-muted: rgba(131, 165, 152, 0.2);
+  --muted: rgba(80, 73, 69, 0.5);
+  --muted-foreground: #bdae93;
+  --secondary-foreground: #a89984;
+  --border: rgba(168, 153, 132, 0.28);
+  --border-muted: rgba(168, 153, 132, 0.16);
+  --input: #1d2021;
+  --ring: #83a598;
+  --success: #b8bb26;
+  --success-muted: rgba(184, 187, 38, 0.2);
+  --warning: #fabd2f;
+  --warning-foreground: #1d2021;
+  --warning-muted: rgba(250, 189, 47, 0.22);
+  --destructive: #fb4934;
+  --destructive-foreground: #1d2021;
+  --destructive-muted: rgba(251, 73, 52, 0.22);
+  --info: #83a598;
+  --info-foreground: #1d2021;
+  --info-muted: rgba(131, 165, 152, 0.2);
+  --destructive-border: rgba(251, 73, 52, 0.4);
+}
+
+/* Kanagawa */
+.theme-kanagawa {
+  --background: #1f1f28;
+  --foreground: #dcd7ba;
+  --card: #2a2a37;
+  --card-foreground: #dcd7ba;
+  --popover: #2a2a37;
+  --popover-foreground: #dcd7ba;
+  --primary: #dcd7ba;
+  --primary-foreground: #1f1f28;
+  --secondary: rgba(84, 84, 109, 0.44);
+  --accent: #7e9cd8;
+  --accent-foreground: #1f1f28;
+  --accent-muted: rgba(126, 156, 216, 0.2);
+  --muted: rgba(84, 84, 109, 0.44);
+  --muted-foreground: #a6a69c;
+  --secondary-foreground: #8a8a87;
+  --border: rgba(126, 156, 216, 0.24);
+  --border-muted: rgba(126, 156, 216, 0.14);
+  --input: #16161d;
+  --ring: #7e9cd8;
+  --success: #98bb6c;
+  --success-muted: rgba(152, 187, 108, 0.2);
+  --warning: #ffa066;
+  --warning-foreground: #1f1f28;
+  --warning-muted: rgba(255, 160, 102, 0.22);
+  --destructive: #e46876;
+  --destructive-foreground: #1f1f28;
+  --destructive-muted: rgba(228, 104, 118, 0.22);
+  --info: #7fb4ca;
+  --info-foreground: #1f1f28;
+  --info-muted: rgba(127, 180, 202, 0.2);
+  --destructive-border: rgba(228, 104, 118, 0.4);
+}
+
+/* One Dark */
+.theme-onedark {
+  --background: #282c34;
+  --foreground: #abb2bf;
+  --card: #2f333d;
+  --card-foreground: #abb2bf;
+  --popover: #2f333d;
+  --popover-foreground: #abb2bf;
+  --primary: #abb2bf;
+  --primary-foreground: #282c34;
+  --secondary: rgba(72, 78, 91, 0.48);
+  --accent: #61afef;
+  --accent-foreground: #0f1115;
+  --accent-muted: rgba(97, 175, 239, 0.18);
+  --muted: rgba(72, 78, 91, 0.48);
+  --muted-foreground: #9aa2b1;
+  --secondary-foreground: #7f8793;
+  --border: rgba(97, 175, 239, 0.24);
+  --border-muted: rgba(97, 175, 239, 0.14);
+  --input: #21252b;
+  --ring: #61afef;
+  --success: #98c379;
+  --success-muted: rgba(152, 195, 121, 0.2);
+  --warning: #e5c07b;
+  --warning-foreground: #0f1115;
+  --warning-muted: rgba(229, 192, 123, 0.22);
+  --destructive: #e06c75;
+  --destructive-foreground: #0f1115;
+  --destructive-muted: rgba(224, 108, 117, 0.22);
+  --info: #56b6c2;
+  --info-foreground: #0f1115;
+  --info-muted: rgba(86, 182, 194, 0.2);
+  --destructive-border: rgba(224, 108, 117, 0.4);
 }
 
 /*

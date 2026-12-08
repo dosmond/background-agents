@@ -9,14 +9,50 @@ import { AppearanceSettings } from "./appearance-settings";
 
 expect.extend(matchers);
 
-vi.mock("next-themes", () => ({
-  useTheme: () => ({ theme: "system", setTheme: vi.fn() }),
-}));
+const themeState = vi.hoisted(() => ({ theme: "system", setTheme: vi.fn() }));
+vi.mock("next-themes", () => ({ useTheme: () => themeState }));
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  themeState.theme = "system";
+  themeState.setTheme.mockReset();
+});
 afterEach(cleanup);
 
+function storedColorSchemeMode() {
+  return JSON.parse(localStorage.getItem("syntax-highlight-preferences:v1") ?? "{}")
+    .colorSchemeMode;
+}
+
 describe("AppearanceSettings", () => {
+  it("applies a named palette as a dark theme", async () => {
+    const user = userEvent.setup();
+    render(<AppearanceSettings />);
+    expect(screen.getByLabelText("Color palette")).toHaveTextContent("Default");
+
+    await user.click(screen.getByLabelText("Color palette"));
+    await user.click(await screen.findByRole("option", { name: "Tokyo Night" }));
+
+    expect(themeState.setTheme).toHaveBeenCalledWith("tokyonight");
+    expect(storedColorSchemeMode()).toBe("dark");
+  });
+
+  it("shows an active palette as dark and restores the default palette", async () => {
+    themeState.theme = "gruvbox";
+    const user = userEvent.setup();
+    render(<AppearanceSettings />);
+    expect(screen.getByLabelText("Color palette")).toHaveTextContent("Gruvbox");
+    expect(screen.getByRole("radio", { name: "Dark" })).toHaveAttribute("aria-checked", "true");
+
+    await user.click(screen.getByLabelText("Color palette"));
+    await user.click(await screen.findByRole("option", { name: "Default" }));
+    expect(themeState.setTheme).toHaveBeenLastCalledWith("dark");
+
+    await user.click(screen.getByRole("radio", { name: "Light" }));
+    expect(themeState.setTheme).toHaveBeenLastCalledWith("light");
+    expect(storedColorSchemeMode()).toBe("light");
+  });
+
   it("changes and persists the light and dark themes through their labeled triggers", async () => {
     const user = userEvent.setup();
     const { unmount } = render(<AppearanceSettings />);

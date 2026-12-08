@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
+import { colorSchemeOf } from "@/lib/color-themes";
 import { mutate } from "swr";
 import useSWR from "swr";
 import { useEffect, useId, useRef, useState } from "react";
@@ -453,7 +454,7 @@ export function SessionChangesPanel({
                 patch={patch}
                 diffStyle={effectiveDiffStyle}
                 wrap={wrap}
-                themeType={resolvedTheme === "dark" ? "dark" : "light"}
+                themeType={colorSchemeOf(resolvedTheme) ?? "light"}
               />
             ) : (
               <PanelMessage>This patch is empty.</PanelMessage>

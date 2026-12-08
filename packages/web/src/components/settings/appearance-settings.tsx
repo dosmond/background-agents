@@ -18,12 +18,79 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { SunIcon, MoonIcon, MonitorIcon } from "@/components/ui/icons";
+import {
+  PALETTE_THEMES,
+  colorSchemeOf,
+  isPaletteTheme,
+  paletteThemeClass,
+  type PaletteThemeId,
+} from "@/lib/color-themes";
 
 const COLOR_SCHEME_OPTIONS: { value: ColorSchemeMode; label: string; icon: typeof SunIcon }[] = [
   { value: "light", label: "Light", icon: SunIcon },
   { value: "dark", label: "Dark", icon: MoonIcon },
   { value: "system", label: "System", icon: MonitorIcon },
 ];
+
+const DEFAULT_PALETTE = "default";
+type PaletteChoice = PaletteThemeId | typeof DEFAULT_PALETTE;
+
+const SWATCH_TOKENS = ["--background", "--accent", "--success", "--warning", "--destructive"];
+
+/**
+ * Renders swatches from the palette's own CSS variables by scoping its theme class locally.
+ * Reads the raw tokens because Tailwind's `--color-*` aliases resolve at :root.
+ */
+function PaletteSwatches({ id }: { id: PaletteThemeId }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`${paletteThemeClass(id)} inline-flex shrink-0 overflow-hidden rounded-sm border border-border`}
+    >
+      {SWATCH_TOKENS.map((token) => (
+        <span key={token} className="h-3 w-3" style={{ backgroundColor: `var(${token})` }} />
+      ))}
+    </span>
+  );
+}
+
+function PaletteRow({
+  value,
+  onChange,
+}: {
+  value: PaletteChoice;
+  onChange: (value: PaletteChoice) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <label htmlFor={id} className="text-sm text-foreground">
+          Color palette
+        </label>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          Editor palettes are dark; choosing Light or System restores the default
+        </p>
+      </div>
+      <Select value={value} onValueChange={(next) => onChange(next as PaletteChoice)}>
+        <SelectTrigger id={id} className="w-full sm:w-auto">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={DEFAULT_PALETTE}>Default</SelectItem>
+          {PALETTE_THEMES.map((palette) => (
+            <SelectItem key={palette.id} value={palette.id}>
+              <span className="flex items-center gap-2">
+                <PaletteSwatches id={palette.id} />
+                {palette.label}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
 
 function ThemeRow({
   label,
@@ -67,7 +134,25 @@ export function AppearanceSettings() {
   const { colorSchemeMode, preferredLightTheme, preferredDarkTheme, update } =
     useSyntaxHighlightPreferences();
   const { theme, setTheme } = useTheme();
-  const selectedColorScheme = (theme ?? colorSchemeMode) as ColorSchemeMode;
+  const activePalette: PaletteChoice = isPaletteTheme(theme) ? theme : DEFAULT_PALETTE;
+  // Palettes are dark themes, so the scheme toggle shows Dark while one is active.
+  const selectedColorScheme: ColorSchemeMode =
+    theme === "system" ? "system" : (colorSchemeOf(theme) ?? colorSchemeMode);
+
+  const selectColorScheme = (mode: ColorSchemeMode) => {
+    setTheme(mode);
+    update({ colorSchemeMode: mode });
+  };
+
+  const selectPalette = (palette: PaletteChoice) => {
+    if (palette === DEFAULT_PALETTE) {
+      selectColorScheme("dark");
+      return;
+    }
+    setTheme(palette);
+    // Keeps the code-highlighting theme on its dark variant.
+    update({ colorSchemeMode: "dark" });
+  };
 
   return (
     <div>
@@ -76,11 +161,11 @@ export function AppearanceSettings() {
         Customize the appearance of the application.
       </p>
 
-      {/* Code Highlighting section */}
-      <div>
-        <h3 className="text-base font-medium text-foreground mb-1">Code highlighting</h3>
+      {/* Theme section */}
+      <div className="mb-8">
+        <h3 className="text-base font-medium text-foreground mb-1">Theme</h3>
         <p className="text-sm text-muted-foreground mb-4">
-          Customize how code is displayed in sessions.
+          Choose the color scheme and palette for the application.
         </p>
 
         <div className="divide-y divide-border-muted overflow-hidden rounded-xl border border-border-muted bg-card">
@@ -99,10 +184,7 @@ export function AppearanceSettings() {
               value={selectedColorScheme}
               className="self-start"
               onValueChange={(value) => {
-                if (!value) return;
-                const nextMode = value as ColorSchemeMode;
-                setTheme(nextMode);
-                update({ colorSchemeMode: nextMode });
+                if (value) selectColorScheme(value as ColorSchemeMode);
               }}
             >
               {COLOR_SCHEME_OPTIONS.map((opt) => {
@@ -117,6 +199,18 @@ export function AppearanceSettings() {
             </ToggleGroup>
           </div>
 
+          <PaletteRow value={activePalette} onChange={selectPalette} />
+        </div>
+      </div>
+
+      {/* Code Highlighting section */}
+      <div>
+        <h3 className="text-base font-medium text-foreground mb-1">Code highlighting</h3>
+        <p className="text-sm text-muted-foreground mb-4">
+          Customize how code is displayed in sessions.
+        </p>
+
+        <div className="divide-y divide-border-muted overflow-hidden rounded-xl border border-border-muted bg-card">
           <ThemeRow
             label="Light theme"
             description="Used when color scheme is light"
