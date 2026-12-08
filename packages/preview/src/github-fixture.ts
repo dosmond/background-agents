@@ -1,5 +1,8 @@
 import { createPublicKey, verify } from "node:crypto";
 
+/** Stored as the preview's Anthropic provider key; never valid against the real API. */
+export const PREVIEW_INERT_ANTHROPIC_KEY = "preview-inert-anthropic-key";
+
 export const FIXTURE_REPOSITORY = {
   id: 90001,
   name: "preview-app",
@@ -94,6 +97,20 @@ export function installGitHubFixture(options: {
     if (clientMetadata && request.method === "GET") {
       requests.push(`${request.method} ${url.href}`);
       return Response.json(clientMetadata);
+    }
+    // AI session titles call Anthropic with the stored provider key. Answer as overloaded so
+    // the control plane takes its prompt-text fallback, exactly as without a key.
+    if (
+      url.origin === "https://api.anthropic.com" &&
+      url.pathname === "/v1/messages" &&
+      request.method === "POST" &&
+      request.headers.get("x-api-key") === PREVIEW_INERT_ANTHROPIC_KEY
+    ) {
+      requests.push(`${request.method} ${url.origin}${url.pathname}`);
+      return Response.json(
+        { type: "error", error: { type: "overloaded_error", message: "preview fixture" } },
+        { status: 529 }
+      );
     }
     if (url.origin !== "https://api.github.com") return reject(request);
     requests.push(`${request.method} ${url.pathname}${url.search}`);

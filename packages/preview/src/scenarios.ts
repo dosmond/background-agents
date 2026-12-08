@@ -1,5 +1,5 @@
 import { DEFAULT_MODEL } from "@open-inspect/shared/models";
-import { FIXTURE_REPOSITORY } from "./github-fixture";
+import { FIXTURE_REPOSITORY, PREVIEW_INERT_ANTHROPIC_KEY } from "./github-fixture";
 import { waitFor } from "./process";
 import type { Persona, Scenario } from "./ready";
 
@@ -21,7 +21,7 @@ export async function expectJson<T>(response: Response): Promise<T> {
  * calls a provider. Connecting each provider the picker offers lets every model start a turn.
  */
 const INERT_PROVIDER_API_KEYS = {
-  anthropic: { ANTHROPIC_API_KEY: "preview-inert-anthropic-key" },
+  anthropic: { ANTHROPIC_API_KEY: PREVIEW_INERT_ANTHROPIC_KEY },
   openai: { OPENAI_API_KEY: "preview-inert-openai-key" },
   xai: { XAI_API_KEY: "preview-inert-xai-key" },
 };
