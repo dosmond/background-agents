@@ -226,12 +226,13 @@ function FileRow({
 }
 
 export default function SessionScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `?tab=changes` opens straight onto the changes, for links that point at them.
+  const { id, tab: initialTab } = useLocalSearchParams<{ id: string; tab?: string }>();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { api, connection } = useApi();
   const { data, error, loading, refreshing, refresh } = useSessionSnapshot(id);
-  const [tab, setTab] = useState<Tab>("chat");
+  const [tab, setTab] = useState<Tab>(initialTab === "changes" ? "changes" : "chat");
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);

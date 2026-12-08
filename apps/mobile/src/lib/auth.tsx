@@ -85,9 +85,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     loadConnection()
-      .then((connection) =>
-        setState(connection ? { status: "signed-in", connection } : { status: "signed-out" })
-      )
+      .then((saved) => {
+        // In development with a dev token set (see connect.tsx), a connection saved for another
+        // token is from an earlier local server; drop it so the connect screen signs in afresh.
+        const devToken = process.env.EXPO_PUBLIC_DEV_TOKEN;
+        const connection = __DEV__ && devToken && saved?.token !== devToken ? null : saved;
+        setState(connection ? { status: "signed-in", connection } : { status: "signed-out" });
+      })
       .catch(() => setState({ status: "signed-out" }));
   }, []);
 
