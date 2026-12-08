@@ -238,6 +238,10 @@
       "import": "./dist/types/keyboard-shortcuts.js",
       "types": "./dist/types/keyboard-shortcuts.d.ts"
     },
+    "./types/session-folders": {
+      "import": "./dist/types/session-folders.js",
+      "types": "./dist/types/session-folders.d.ts"
+    },
     "./types/prompts": {
       "import": "./dist/types/prompts.js",
       "types": "./dist/types/prompts.d.ts"

@@ -1,7 +1,11 @@
 "use client";
 
 import { Fragment } from "react";
-import { SessionListItem, ChildSessionListItem } from "@/components/session-list-item";
+import {
+  SessionListItem,
+  ChildSessionListItem,
+  type SessionFolderMenu,
+} from "@/components/session-list-item";
 import type { SessionItem } from "@/hooks/use-sidebar-sessions";
 
 export function SessionWithChildren({
@@ -15,6 +19,7 @@ export function SessionWithChildren({
   onSessionSelect,
   onMarkLatestMessageRead,
   onMarkHierarchyRead,
+  folderMenu,
 }: {
   session: SessionItem;
   environmentName?: string;
@@ -26,6 +31,7 @@ export function SessionWithChildren({
   onSessionSelect?: () => void;
   onMarkLatestMessageRead: (sessionId: string) => Promise<void>;
   onMarkHierarchyRead: (rootSessionId: string) => Promise<void>;
+  folderMenu?: SessionFolderMenu;
 }) {
   return (
     <>
@@ -39,6 +45,7 @@ export function SessionWithChildren({
         onSessionSelect={onSessionSelect}
         onMarkLatestMessageRead={onMarkLatestMessageRead}
         onMarkHierarchyRead={onMarkHierarchyRead}
+        folderMenu={folderMenu}
       />
       <ChildSessionTree
         parentId={session.id}

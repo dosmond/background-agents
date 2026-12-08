@@ -356,6 +356,53 @@ describe("mergeUsers", () => {
     ).toEqual({ shortcuts: "{}" });
   });
 
+  it("moves session folders and keeps the survivor's filing of a shared session", async () => {
+    await insertCanonicalUser({ id: SURVIVOR, email: "person@example.com" });
+    await insertCanonicalUser({ id: LOSER, email: null });
+    await insertSession("session-shared", SURVIVOR);
+    await insertSession("session-loser-only", LOSER);
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO session_folders (id, user_id, name, created_at, updated_at)
+         VALUES ('folder-survivor', ?, 'Kept', ?, ?), ('folder-loser', ?, 'Moved', ?, ?)`
+      ).bind(SURVIVOR, SEED_NOW_MS, SEED_NOW_MS, LOSER, SEED_NOW_MS, SEED_NOW_MS),
+      env.DB.prepare(
+        `INSERT INTO session_folder_assignments (user_id, session_id, folder_id, updated_at)
+         VALUES (?, 'session-shared', 'folder-survivor', ?),
+                (?, 'session-shared', 'folder-loser', ?),
+                (?, 'session-loser-only', 'folder-loser', ?)`
+      ).bind(SURVIVOR, SEED_NOW_MS, LOSER, SEED_NOW_MS, LOSER, SEED_NOW_MS),
+    ]);
+
+    const preview = await mergeUsers(env.DB, {
+      survivorId: SURVIVOR,
+      loserId: LOSER,
+      dryRun: true,
+    });
+    expect(preview.counts).toMatchObject({
+      sessionFoldersRepointed: 1,
+      sessionFolderAssignmentsDeduped: 1,
+      sessionFolderAssignmentsRepointed: 1,
+    });
+
+    const result = await mergeUsers(env.DB, { survivorId: SURVIVOR, loserId: LOSER });
+    expect(result.counts).toEqual(preview.counts);
+    const assignments = await env.DB.prepare(
+      `SELECT user_id, session_id, folder_id FROM session_folder_assignments ORDER BY session_id`
+    ).all();
+    expect(assignments.results).toEqual([
+      { user_id: SURVIVOR, session_id: "session-loser-only", folder_id: "folder-loser" },
+      { user_id: SURVIVOR, session_id: "session-shared", folder_id: "folder-survivor" },
+    ]);
+    const folders = await env.DB.prepare(
+      `SELECT id, user_id FROM session_folders ORDER BY id`
+    ).all();
+    expect(folders.results).toEqual([
+      { id: "folder-loser", user_id: SURVIVOR },
+      { id: "folder-survivor", user_id: SURVIVOR },
+    ]);
+  });
+
   it("preserves canonical attribution across provider accounts and managed skills", async () => {
     await insertCanonicalUser({ id: SURVIVOR, email: "person@example.com" });
     await insertCanonicalUser({ id: LOSER, email: null });

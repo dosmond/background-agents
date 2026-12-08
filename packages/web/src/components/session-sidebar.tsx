@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useMemo, useCallback, useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import type { SessionFolder } from "@open-inspect/shared/types/session-folders";
 import { useAuthSession } from "@/lib/auth-session";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { useIsMobile } from "@/hooks/use-media-query";
@@ -15,11 +17,24 @@ import {
   SearchIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  FolderIcon,
+  MoreIcon,
 } from "@/components/ui/icons";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { PRIMARY_APP_DESTINATIONS, SETTINGS_DESTINATION } from "@/components/app-destinations";
 import { Button } from "@/components/ui/button";
 import { useEnvironments } from "@/hooks/use-environments";
 import { SessionWithChildren } from "@/components/session-with-children";
+import type { SessionFolderMenu } from "@/components/session-list-item";
+import { SessionFolderNameDialog } from "@/components/session-folder-name-dialog";
+import { ConfirmationDialog } from "@/components/confirmation-dialog";
+import { useSessionFolders } from "@/hooks/use-session-folders";
+import { arrangeSessionsInFolders } from "@/lib/session-folders";
 import { MarkAllReadButton } from "@/components/mark-all-read-button";
 import { UserMenu } from "@/components/sidebar-user-menu";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
@@ -37,6 +52,37 @@ const DEFAULT_SESSION_GROUP_EXPANDED_STATE: Record<SessionGroupId, boolean> = {
   recent: true,
 };
 const SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX = "open-inspect-session-sidebar-expanded:";
+/** Folder sections share the expanded-state storage, keyed by folder ID. */
+const FOLDER_GROUP_ID_PREFIX = "folder:";
+
+type FolderDialogState =
+  { mode: "create"; fileSessionId?: string } | { mode: "rename"; folder: SessionFolder };
+
+interface SessionGroupPagination {
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMore: () => void;
+  error?: unknown;
+  retry: () => Promise<unknown>;
+}
+
+const NO_PAGINATION: SessionGroupPagination = {
+  hasMore: false,
+  loadingMore: false,
+  loadMore: () => {},
+  retry: async () => undefined,
+};
+
+function readStoredExpanded(groupId: string): boolean {
+  try {
+    return (
+      localStorage.getItem(`${SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX}${groupId}`) !== "false"
+    );
+  } catch {
+    // Storage is optional; groups stay expanded when unavailable.
+    return true;
+  }
+}
 /** Varied title widths so the placeholder rows read as a list rather than a block. */
 const SESSION_SKELETON_TITLE_WIDTHS = [
   "w-3/4",
@@ -133,23 +179,17 @@ export function SessionSidebar({
   const isMobile = useIsMobile();
 
   const currentSessionId = pathname?.startsWith("/session/") ? pathname.split("/")[2] : null;
-  const [expandedGroups, setExpandedGroups] = useState(DEFAULT_SESSION_GROUP_EXPANDED_STATE);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
+    DEFAULT_SESSION_GROUP_EXPANDED_STATE
+  );
 
   useEffect(() => {
-    try {
-      setExpandedGroups({
-        "needs-attention":
-          localStorage.getItem(`${SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX}needs-attention`) !==
-          "false",
-        "in-progress":
-          localStorage.getItem(`${SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX}in-progress`) !==
-          "false",
-        recent:
-          localStorage.getItem(`${SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX}recent`) !== "false",
-      });
-    } catch {
-      // Storage is optional; all groups stay expanded when unavailable.
-    }
+    setExpandedGroups((previous) => ({
+      ...previous,
+      "needs-attention": readStoredExpanded("needs-attention"),
+      "in-progress": readStoredExpanded("in-progress"),
+      recent: readStoredExpanded("recent"),
+    }));
   }, []);
 
   const {
@@ -170,6 +210,71 @@ export function SessionSidebar({
     handleMarkHierarchyRead,
     handleMarkAllAttentionRead,
   } = useSidebarSessions();
+  const { folders, assignments, createFolder, renameFolder, deleteFolder, moveSession } =
+    useSessionFolders();
+  const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
+  const [folderPendingDelete, setFolderPendingDelete] = useState<SessionFolder | null>(null);
+  const foldered = useMemo(
+    () => arrangeSessionsInFolders({ folders, assignments, needsAttention, inProgress, finished }),
+    [folders, assignments, needsAttention, inProgress, finished]
+  );
+
+  // Folders appear after mount, so their stored expanded state is read once each arrives.
+  useEffect(() => {
+    setExpandedGroups((previous) => {
+      const missing = folders.filter(
+        (folder) => previous[`${FOLDER_GROUP_ID_PREFIX}${folder.id}`] === undefined
+      );
+      if (missing.length === 0) return previous;
+      const next = { ...previous };
+      for (const folder of missing) {
+        const groupId = `${FOLDER_GROUP_ID_PREFIX}${folder.id}`;
+        next[groupId] = readStoredExpanded(groupId);
+      }
+      return next;
+    });
+  }, [folders]);
+
+  const handleMoveSession = useCallback(
+    (sessionId: string, folderId: string | null) => {
+      moveSession(sessionId, folderId).catch((cause: unknown) => {
+        toast.error(cause instanceof Error ? cause.message : "Failed to move session");
+      });
+    },
+    [moveSession]
+  );
+
+  const folderMenu = useMemo<SessionFolderMenu>(
+    () => ({
+      folders,
+      folderIdBySessionId: foldered.folderIdBySessionId,
+      onMove: handleMoveSession,
+      onMoveToNewFolder: (sessionId) =>
+        setFolderDialog({ mode: "create", fileSessionId: sessionId }),
+    }),
+    [folders, foldered.folderIdBySessionId, handleMoveSession]
+  );
+
+  const handleFolderDialogSubmit = async (name: string) => {
+    if (!folderDialog) return;
+    if (folderDialog.mode === "rename") {
+      await renameFolder(folderDialog.folder.id, name);
+      return;
+    }
+    const folder = await createFolder(name);
+    if (folderDialog.fileSessionId) {
+      handleMoveSession(folderDialog.fileSessionId, folder.id);
+    }
+  };
+
+  const handleConfirmDeleteFolder = () => {
+    const folder = folderPendingDelete;
+    setFolderPendingDelete(null);
+    if (!folder) return;
+    deleteFolder(folder.id).catch((cause: unknown) => {
+      toast.error(cause instanceof Error ? cause.message : "Failed to delete folder");
+    });
+  };
   const activeTeamName = teams.find((team) => team.id === activeTeamId)?.name;
   const attentionScopeLabel =
     [
@@ -212,24 +317,36 @@ export function SessionSidebar({
   const SettingsDestinationIcon = SETTINGS_DESTINATION.icon;
 
   const renderSessionGroup = (
-    groupId: SessionGroupId,
+    groupId: SessionGroupId | `${typeof FOLDER_GROUP_ID_PREFIX}${string}`,
     title: string,
     groupSessions: SessionItem[],
-    pagination: {
-      hasMore: boolean;
-      loadingMore: boolean;
-      loadMore: () => void;
-      error?: unknown;
-      retry: () => Promise<unknown>;
-    },
-    emphasize = false,
-    headerAction?: ReactNode
+    {
+      pagination = NO_PAGINATION,
+      emphasize = false,
+      headerAction,
+      icon,
+      emptyLabel,
+    }: {
+      pagination?: SessionGroupPagination;
+      emphasize?: boolean;
+      headerAction?: ReactNode;
+      icon?: ReactNode;
+      /** Shown when the group has no rows; without it an empty group is hidden. */
+      emptyLabel?: string;
+    } = {}
   ) => {
-    if (groupSessions.length === 0 && !pagination.error) return null;
+    if (
+      groupSessions.length === 0 &&
+      !pagination.error &&
+      !pagination.hasMore &&
+      emptyLabel === undefined
+    ) {
+      return null;
+    }
 
-    const headingId = `session-group-${groupId}`;
+    const headingId = `session-group-${groupId.replace(":", "-")}`;
     const contentId = `${headingId}-content`;
-    const expanded = expandedGroups[groupId];
+    const expanded = expandedGroups[groupId] ?? true;
 
     return (
       <section aria-labelledby={headingId}>
@@ -265,7 +382,8 @@ export function SessionSidebar({
                   <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 )}
               </span>
-              {title}
+              {icon}
+              <span className="truncate">{title}</span>
             </button>
           </h2>
           {headerAction && (
@@ -292,8 +410,12 @@ export function SessionSidebar({
                   onSessionSelect={onSessionSelect}
                   onMarkLatestMessageRead={handleMarkLatestMessageRead}
                   onMarkHierarchyRead={handleMarkHierarchyRead}
+                  folderMenu={folderMenu}
                 />
               ))}
+              {groupSessions.length === 0 && emptyLabel !== undefined && (
+                <div className="px-4 py-2 pl-9 text-xs text-muted-foreground">{emptyLabel}</div>
+              )}
               {Boolean(pagination.error) && (
                 <div className="mx-3 my-1 flex items-center justify-between gap-2 px-1 py-2 text-xs text-destructive">
                   <span>Unable to load {title.toLowerCase()}</span>
@@ -430,29 +552,66 @@ export function SessionSidebar({
               )
             ) : (
               <>
-                {renderSessionGroup(
-                  "needs-attention",
-                  "Needs attention",
-                  needsAttention,
-                  sectionPagination.needsAttention,
-                  true,
+                {renderSessionGroup("needs-attention", "Needs attention", needsAttention, {
+                  pagination: sectionPagination.needsAttention,
+                  emphasize: true,
                   // Rows can come from the stored selection before memberships confirm the
                   // scope this confirmation names.
-                  needsAttention.length > 0 && !loadingTeams && (
+                  headerAction: needsAttention.length > 0 && !loadingTeams && (
                     <MarkAllReadButton
                       count={sectionPagination.needsAttention.hasMore ? null : attentionUnreadCount}
                       scopeLabel={attentionScopeLabel}
                       onConfirm={handleMarkAllAttentionRead}
                     />
-                  )
-                )}
-                {renderSessionGroup(
-                  "in-progress",
-                  "In progress",
-                  inProgress,
-                  sectionPagination.inProgress
-                )}
-                {renderSessionGroup("recent", "Recent", finished, sectionPagination.finished)}
+                  ),
+                })}
+                {foldered.folderGroups.map(({ folder, sessions: folderSessions }) => (
+                  <div key={folder.id}>
+                    {renderSessionGroup(
+                      `${FOLDER_GROUP_ID_PREFIX}${folder.id}`,
+                      folder.name,
+                      folderSessions,
+                      {
+                        icon: (
+                          <FolderIcon
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                          />
+                        ),
+                        emptyLabel: "No sessions",
+                        headerAction: (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                aria-label={`Folder actions for ${folder.name}`}
+                                className="flex h-6 w-6 items-center justify-center text-muted-foreground opacity-0 transition hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
+                              >
+                                <MoreIcon className="h-4 w-4" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onSelect={() => setFolderDialog({ mode: "rename", folder })}
+                              >
+                                Rename
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => setFolderPendingDelete(folder)}>
+                                Delete
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ),
+                      }
+                    )}
+                  </div>
+                ))}
+                {renderSessionGroup("in-progress", "In progress", foldered.inProgress, {
+                  pagination: sectionPagination.inProgress,
+                })}
+                {renderSessionGroup("recent", "Recent", foldered.finished, {
+                  pagination: sectionPagination.finished,
+                })}
               </>
             )}
 
@@ -466,6 +625,14 @@ export function SessionSidebar({
                 Archived
               </Link>
             )}
+            <button
+              type="button"
+              onClick={() => setFolderDialog({ mode: "create" })}
+              className="flex w-full items-center gap-1 px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-secondary-foreground transition hover:bg-muted hover:text-foreground"
+            >
+              <PlusIcon className="h-3.5 w-3.5" />
+              New folder
+            </button>
           </>
         )}
       </div>
@@ -473,6 +640,34 @@ export function SessionSidebar({
       <div className="border-t border-border-muted p-2">
         <UserMenu user={authSession?.user} />
       </div>
+
+      <SessionFolderNameDialog
+        open={folderDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setFolderDialog(null);
+        }}
+        title={folderDialog?.mode === "rename" ? "Rename folder" : "New folder"}
+        description={
+          folderDialog?.mode === "rename"
+            ? "Folders are private to you."
+            : folderDialog?.fileSessionId
+              ? "Create a private folder and move this session into it."
+              : "Create a private folder to organize your sidebar."
+        }
+        actionLabel={folderDialog?.mode === "rename" ? "Rename" : "Create"}
+        initialName={folderDialog?.mode === "rename" ? folderDialog.folder.name : ""}
+        onSubmit={handleFolderDialogSubmit}
+      />
+      <ConfirmationDialog
+        open={folderPendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setFolderPendingDelete(null);
+        }}
+        title="Delete folder"
+        description={`Delete "${folderPendingDelete?.name ?? ""}"? Its sessions move back to their usual groups.`}
+        actionLabel="Delete"
+        onConfirm={handleConfirmDeleteFolder}
+      />
     </aside>
   );
 }

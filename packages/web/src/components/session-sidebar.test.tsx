@@ -8,13 +8,15 @@ import { SessionSidebar } from "./session-sidebar";
 
 expect.extend(matchers);
 
-const { mockHook, authorization, teamContext } = vi.hoisted(() => ({
+const { mockHook, mockFoldersHook, authorization, teamContext } = vi.hoisted(() => ({
   mockHook: vi.fn(),
+  mockFoldersHook: vi.fn(),
   authorization: { permissions: null as Set<string> | null },
   teamContext: { loading: false },
 }));
 
 vi.mock("@/hooks/use-sidebar-sessions", () => ({ useSidebarSessions: mockHook }));
+vi.mock("@/hooks/use-session-folders", () => ({ useSessionFolders: mockFoldersHook }));
 vi.mock("@/hooks/use-active-team", () => ({
   useActiveTeam: () => ({
     activeTeamId: null,
@@ -122,7 +124,35 @@ beforeEach(() => {
     handleMarkLatestMessageRead: vi.fn(),
     handleMarkAllAttentionRead: vi.fn(async () => 1),
   });
+  mockFoldersHook.mockReturnValue({
+    folders: [],
+    assignments: [],
+    loading: false,
+    error: undefined,
+    createFolder: vi.fn(async (name: string) => ({
+      id: "new-folder",
+      name,
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+    renameFolder: vi.fn(async () => undefined),
+    deleteFolder: vi.fn(async () => undefined),
+    moveSession: vi.fn(async () => undefined),
+  });
 });
+
+function withFolders() {
+  const value = mockFoldersHook();
+  mockFoldersHook.mockReturnValue({
+    ...value,
+    folders: [
+      { id: "folder-1", name: "Backlog", createdAt: 1, updatedAt: 1 },
+      { id: "folder-2", name: "Someday", createdAt: 1, updatedAt: 1 },
+    ],
+    assignments: [{ sessionId: "running", folderId: "folder-1" }],
+  });
+  return value;
+}
 
 afterEach(() => {
   cleanup();
@@ -350,5 +380,84 @@ describe("SessionSidebar", () => {
     expect(screen.queryByText("No sessions yet")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(refreshSnapshot).toHaveBeenCalledOnce();
+  });
+
+  it("shows filed sessions in their folder instead of their status group", () => {
+    withFolders();
+    render(<SessionSidebar />);
+
+    const folder = screen.getByRole("heading", { name: "Backlog" }).closest("section")!;
+    expect(within(folder).getByText("Implementing inbox")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "In progress" })).not.toBeInTheDocument();
+    const empty = screen.getByRole("heading", { name: "Someday" }).closest("section")!;
+    expect(within(empty).getByText("No sessions")).toBeInTheDocument();
+    // Needs attention and recent sessions are unaffected.
+    expect(screen.getByText("Needs review")).toBeInTheDocument();
+    expect(screen.getByText("Finished work")).toBeInTheDocument();
+  });
+
+  it("collapses a folder and remembers it", () => {
+    withFolders();
+    render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Backlog" }));
+    expect(screen.queryByText("Implementing inbox")).not.toBeInTheDocument();
+    expect(localStorage.getItem("open-inspect-session-sidebar-expanded:folder:folder-1")).toBe(
+      "false"
+    );
+  });
+
+  it("creates a folder from the sidebar", async () => {
+    render(<SessionSidebar />);
+    const { createFolder } = mockFoldersHook();
+
+    fireEvent.click(screen.getByRole("button", { name: "New folder" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Folder name" }), {
+      target: { value: "  Ideas " },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(createFolder).toHaveBeenCalledWith("Ideas"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("keeps the folder dialog open with the server's error", async () => {
+    const value = mockFoldersHook();
+    mockFoldersHook.mockReturnValue({
+      ...value,
+      createFolder: vi.fn(async () => {
+        throw new Error("A folder with this name already exists");
+      }),
+    });
+    render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "New folder" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Folder name" }), {
+      target: { value: "Backlog" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "A folder with this name already exists"
+    );
+  });
+
+  it("confirms before deleting a folder", async () => {
+    withFolders();
+    render(<SessionSidebar />);
+    const { deleteFolder } = mockFoldersHook();
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Folder actions for Backlog" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByText(/Its sessions move back/)).toBeInTheDocument();
+    expect(deleteFolder).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deleteFolder).toHaveBeenCalledWith("folder-1"));
   });
 });

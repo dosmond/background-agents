@@ -155,6 +155,9 @@ export const USER_MERGE_COUNT_KEYS = [
   "skillCatalogGenerationsAdvanced",
   "keyboardShortcutPreferencesDeduped",
   "keyboardShortcutPreferencesRepointed",
+  "sessionFoldersRepointed",
+  "sessionFolderAssignmentsDeduped",
+  "sessionFolderAssignmentsRepointed",
   "auditEventsCreated",
   "canonicalEmailBackfilled",
   "usersDeleted",
@@ -366,6 +369,18 @@ const FINAL_REPOINT_OPERATIONS = [
     repointKey: "keyboardShortcutPreferencesRepointed",
     table: "keyboard_shortcut_preferences",
     collision: `EXISTS (SELECT 1 FROM keyboard_shortcut_preferences WHERE user_id = ?)`,
+  }),
+  // Folder names may then repeat for the survivor; the store rejects only new duplicates.
+  regularRepoint("sessionFoldersRepointed", "session_folders"),
+  ...dedupeThenRepoint({
+    dedupeKey: "sessionFolderAssignmentsDeduped",
+    repointKey: "sessionFolderAssignmentsRepointed",
+    table: "session_folder_assignments",
+    collision: `EXISTS (
+      SELECT 1 FROM session_folder_assignments AS survivor_assignment
+      WHERE survivor_assignment.user_id = ?
+        AND survivor_assignment.session_id = session_folder_assignments.session_id
+    )`,
   }),
 ] as const satisfies readonly MergeOperation[];
 

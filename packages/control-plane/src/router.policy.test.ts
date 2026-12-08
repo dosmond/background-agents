@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(278);
+    expect(routes).toHaveLength(283);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(214);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(278);
+    expect(new Set(paths).size).toBe(217);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(283);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -493,6 +493,19 @@ describe("route policy table", () => {
     expect(routeFor("PUT", "/keyboard-shortcuts")?.authorization).toEqual({
       kind: "active-self",
       auditAllowed: true,
+    });
+    expect(routeFor("GET", "/session-folders")?.authorization).toEqual({
+      kind: "active-self",
+      auditAllowed: false,
+    });
+    expect(routeFor("DELETE", "/session-folders/folder-1")?.authorization).toEqual({
+      kind: "active-self",
+      auditAllowed: true,
+    });
+    // Filing a session requires reading it.
+    expect(routeFor("PUT", "/sessions/session-1/folder")?.authorization).toMatchObject({
+      kind: "active-user",
+      allOf: [{ kind: "session", sessionIdParam: "id", action: "read" }],
     });
     expect(routeFor("GET", "/model-preferences")?.authorization).toMatchObject({
       kind: "active-global",

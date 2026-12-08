@@ -42,6 +42,7 @@ import { rbacRoutes } from "./rbac";
 import { reposRoutes } from "./repos";
 import { scmSettingsRoutes } from "./scm-settings";
 import { secretsRoutes } from "./secrets";
+import { sessionFolderRoutes } from "./session-folders";
 import { sessionRoutes } from "./sessions";
 import { slackNotifyRoutes } from "./slack-notify";
 import { signInProviderRoutes } from "./sign-in-providers";
@@ -132,6 +133,9 @@ export const catalog: readonly RouteModule[] = [
 
   // Personal keyboard shortcuts
   keyboardShortcutRoutes,
+
+  // Personal sidebar session folders
+  sessionFolderRoutes,
 
   // Personal and shared memories, preferences, and new-session previews
   memoryRoutes,

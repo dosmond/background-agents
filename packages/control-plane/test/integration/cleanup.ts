@@ -38,6 +38,8 @@ export async function cleanD1TablesWithoutProviders(): Promise<void> {
     DELETE FROM automations;
     DELETE FROM pr_autofix_feedback;
     DELETE FROM session_model_provider_auth;
+    DELETE FROM session_folder_assignments;
+    DELETE FROM session_folders;
     DELETE FROM session_read_states;
     DELETE FROM session_pull_requests;
     DELETE FROM session_usage_daily;

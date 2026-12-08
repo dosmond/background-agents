@@ -253,6 +253,11 @@ exports[`route admission matrix > admits the workspace owner through every brows
   "DELETE /skill-profiles/:id owner=404",
   "GET /keyboard-shortcuts owner=200",
   "PUT /keyboard-shortcuts owner=400",
+  "GET /session-folders owner=200",
+  "POST /session-folders owner=400",
+  "PATCH /session-folders/:folderId owner=400",
+  "DELETE /session-folders/:folderId owner=404",
+  "PUT /sessions/:id/folder owner=400",
   "GET /memory-preferences owner=200",
   "PUT /memory-preferences owner=400",
   "POST /memories/preview owner=200",
@@ -529,6 +534,11 @@ exports[`route admission matrix > rejects every credentialed route anonymously b
   "DELETE /skill-profiles/:id anonymous=401",
   "GET /keyboard-shortcuts anonymous=401",
   "PUT /keyboard-shortcuts anonymous=401",
+  "GET /session-folders anonymous=401",
+  "POST /session-folders anonymous=401",
+  "PATCH /session-folders/:folderId anonymous=401",
+  "DELETE /session-folders/:folderId anonymous=401",
+  "PUT /sessions/:id/folder anonymous=401",
   "GET /memory-preferences anonymous=401",
   "PUT /memory-preferences anonymous=401",
   "POST /memories/preview anonymous=401",
@@ -693,6 +703,7 @@ exports[`route admission sentinel > conceals all team item routes from another t
   "GET /sessions/:id/children/:childId other-team=404",
   "POST /sessions/:id/children/:childId/cancel other-team=404",
   "POST /sessions/:id/slack-notify other-team=404",
+  "PUT /sessions/:id/folder other-team=404",
 ]
 `;
 
@@ -736,6 +747,7 @@ exports[`route admission sentinel > reports action denials for a same-team Viewe
   "GET /sessions/:id/children/:childId same-team-viewer=200",
   "POST /sessions/:id/children/:childId/cancel same-team-viewer=403",
   "POST /sessions/:id/slack-notify same-team-viewer=403",
+  "PUT /sessions/:id/folder same-team-viewer=200",
 ]
 `;
 

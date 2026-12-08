@@ -7,17 +7,40 @@ import { archiveSession } from "@/lib/archive-session";
 import { pullRequestSummaryDisplay } from "@/lib/pr-summary";
 import { PullRequestStateIcon } from "@/components/pr-state-icon";
 import { formatRelativeTime } from "@/lib/time";
-import { MoreIcon, ArchiveIcon, BranchIcon, BoxIcon } from "@/components/ui/icons";
+import {
+  MoreIcon,
+  ArchiveIcon,
+  BranchIcon,
+  BoxIcon,
+  CheckIcon,
+  FolderIcon,
+  PlusIcon,
+} from "@/components/ui/icons";
 import { formatSessionRepositoriesLabel } from "@/lib/repo-label";
 import { useSessionRename } from "@/hooks/use-session-rename";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { SessionItem } from "@/hooks/use-sidebar-sessions";
 import { buildSessionHref } from "@/lib/session-list";
+import type { SessionFolder } from "@open-inspect/shared/types/session-folders";
+
+/** The viewer's personal folders, offered from a session row's actions menu. */
+export interface SessionFolderMenu {
+  folders: readonly SessionFolder[];
+  folderIdBySessionId: ReadonlyMap<string, string>;
+  /** Files the session into a folder, or back into the default groups with `null`. */
+  onMove: (sessionId: string, folderId: string | null) => void;
+  /** Asks for a new folder's name, then files the session into it. */
+  onMoveToNewFolder: (sessionId: string) => void;
+}
 
 const MOBILE_LONG_PRESS_MS = 450;
 const MOBILE_LONG_PRESS_MOVE_THRESHOLD_PX = 10;
@@ -35,6 +58,7 @@ export function SessionListItem({
   onSessionSelect,
   onMarkLatestMessageRead,
   onMarkHierarchyRead,
+  folderMenu,
 }: {
   session: SessionItem;
   environmentName?: string;
@@ -47,6 +71,7 @@ export function SessionListItem({
   onMarkLatestMessageRead: (sessionId: string) => Promise<void>;
   /** Marks this session and every session nested under it as read. */
   onMarkHierarchyRead?: (rootSessionId: string) => Promise<void>;
+  folderMenu?: SessionFolderMenu;
 }) {
   const canManageLifecycle = session.capabilities?.canManageLifecycle ?? false;
   const canRead = session.capabilities?.canRead === true;
@@ -54,7 +79,10 @@ export function SessionListItem({
   // Only offered when it reaches beyond what "Mark as read" covers.
   const canMarkHierarchyRead = canRead && onMarkHierarchyRead !== undefined && hasUnreadDescendants;
   const hasUnread = session.readState.unread || canMarkHierarchyRead;
-  const hasActions = canManageLifecycle || canMarkRead || canMarkHierarchyRead;
+  // Filing needs only read access: folders are the viewer's own organization.
+  const canFile = canRead && folderMenu !== undefined;
+  const currentFolderId = folderMenu?.folderIdBySessionId.get(session.id) ?? null;
+  const hasActions = canManageLifecycle || canMarkRead || canMarkHierarchyRead || canFile;
   const timestamp = session.updatedAt || session.createdAt;
   const relativeTime = formatRelativeTime(timestamp);
   const repoInfo = formatSessionRepositoriesLabel(
@@ -368,6 +396,40 @@ export function SessionListItem({
                     disabled={isMarkingRead}
                   >
                     Mark all as read
+                  </DropdownMenuItem>
+                )}
+                {canFile && folderMenu && (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <FolderIcon className="w-4 h-4" />
+                      Move to folder
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      {folderMenu.folders.map((folder) => (
+                        <DropdownMenuItem
+                          key={folder.id}
+                          disabled={folder.id === currentFolderId}
+                          onSelect={() => folderMenu.onMove(session.id, folder.id)}
+                        >
+                          {folder.id === currentFolderId ? (
+                            <CheckIcon className="w-4 h-4" />
+                          ) : (
+                            <FolderIcon className="w-4 h-4" />
+                          )}
+                          <span className="truncate">{folder.name}</span>
+                        </DropdownMenuItem>
+                      ))}
+                      {folderMenu.folders.length > 0 && <DropdownMenuSeparator />}
+                      <DropdownMenuItem onSelect={() => folderMenu.onMoveToNewFolder(session.id)}>
+                        <PlusIcon className="w-4 h-4" />
+                        New folder…
+                      </DropdownMenuItem>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )}
+                {canFile && folderMenu && currentFolderId && (
+                  <DropdownMenuItem onSelect={() => folderMenu.onMove(session.id, null)}>
+                    Remove from folder
                   </DropdownMenuItem>
                 )}
                 {canManageLifecycle && (

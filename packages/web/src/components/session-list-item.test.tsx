@@ -174,3 +174,52 @@ it("keeps an open child session menu trigger measurable", async () => {
   expect(trigger).toHaveClass("flex");
   expect(trigger).not.toHaveClass("hidden");
 });
+
+function folderMenu(folderIdBySessionId: Map<string, string> = new Map()) {
+  return {
+    folders: [
+      { id: "folder-1", name: "Backlog", createdAt: 1, updatedAt: 1 },
+      { id: "folder-2", name: "Bugs", createdAt: 1, updatedAt: 1 },
+    ],
+    folderIdBySessionId,
+    onMove: vi.fn(),
+    onMoveToNewFolder: vi.fn(),
+  };
+}
+
+function renderWithFolders(menu: ReturnType<typeof folderMenu>) {
+  render(
+    <SessionListItem
+      session={session()}
+      isActive={false}
+      isMobile={false}
+      onArchive={vi.fn()}
+      onMarkLatestMessageRead={vi.fn()}
+      folderMenu={menu}
+    />
+  );
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Session actions" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+}
+
+it("offers folder moves to a reader without lifecycle access", async () => {
+  const menu = folderMenu();
+  renderWithFolders(menu);
+
+  const moveTrigger = await screen.findByRole("menuitem", { name: "Move to folder" });
+  expect(screen.queryByRole("menuitem", { name: "Remove from folder" })).not.toBeInTheDocument();
+
+  fireEvent.keyDown(moveTrigger, { key: "ArrowRight" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Bugs" }));
+  expect(menu.onMove).toHaveBeenCalledWith("session-1", "folder-2");
+});
+
+it("offers removal from the session's current folder", async () => {
+  const menu = folderMenu(new Map([["session-1", "folder-1"]]));
+  renderWithFolders(menu);
+
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from folder" }));
+  expect(menu.onMove).toHaveBeenCalledWith("session-1", null);
+});
