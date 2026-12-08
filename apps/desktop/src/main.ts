@@ -140,12 +140,17 @@ async function pollSessions(): Promise<void> {
       `${config.origin}/api/sessions?limit=50`,
       {
         headers: { Accept: "application/json" },
+        // Chromium would otherwise answer repeat polls from its HTTP cache and miss status changes.
+        cache: "no-store",
         signal: AbortSignal.timeout(SESSION_POLL_TIMEOUT_MS),
       }
     );
     // Signed out (401) or the deployment is unreachable: keep the last list, try again later.
     if (!response.ok) return;
     const current = parseSessionList(await response.json());
+    if (!app.isPackaged && process.env.DESKTOP_SMOKE_CAPTURE) {
+      console.log(`smoke: poll ${current.map((item) => item.status).join(",")}`);
+    }
     for (const { session, kind } of finishedSince(previousStatuses, current)) notify(session, kind);
     previousStatuses = statusMap(current);
     sessions = current;
@@ -156,6 +161,9 @@ async function pollSessions(): Promise<void> {
 }
 
 function notify(session: SessionSummary, kind: "completed" | "failed"): void {
+  if (!app.isPackaged && process.env.DESKTOP_SMOKE_CAPTURE) {
+    console.log(`smoke: notify ${kind} ${session.id} supported=${Notification.isSupported()}`);
+  }
   if (!Notification.isSupported()) return;
   const repo =
     session.repoOwner && session.repoName ? `${session.repoOwner}/${session.repoName}` : undefined;
@@ -288,7 +296,10 @@ function createTray(): void {
 function startPolling(): void {
   if (pollTimer) clearInterval(pollTimer);
   void pollSessions();
-  pollTimer = setInterval(() => void pollSessions(), SESSION_POLL_INTERVAL_MS);
+  // DESKTOP_SMOKE_POLL_MS shortens the interval for scripted checks of an unpackaged build.
+  const smokeInterval = Number(process.env.DESKTOP_SMOKE_POLL_MS);
+  const interval = !app.isPackaged && smokeInterval > 0 ? smokeInterval : SESSION_POLL_INTERVAL_MS;
+  pollTimer = setInterval(() => void pollSessions(), interval);
 }
 
 ipcMain.handle("desktop:connect", async (event, input: unknown) => {
