@@ -1,0 +1,124 @@
+packages/web/src/app/native-auth/mobile/client.json/route.ts
+  s_3e245be56df099::t_df6048aa5570b2 6-11,13-16
+  s_3e245be56df099::t_851b7aa16290de 1-5,12
+apps/mobile/README.md
+  s_3e245be56df099::t_5b18299f70691c 1,6,8-10,13,17,19-21,23,25-30,32-33,35,37,39-40,46,48-49,51-57,63-65,67,69,71
+  s_3e245be56df099::t_5b1d2abeef2c13 2,5,7,16,18,22,24,31,34,36,38,41,45,47,50,58,62,66,68,70,72
+  s_3e245be56df099::t_42c48232267bfe 3-4,11-12,14-15,42-44,59-61,73-74
+apps/mobile/src/lib/format.ts
+  s_3e245be56df099::t_bf4bd8254f12ce 26-31,41-44,47-50,63-67
+  s_3e245be56df099::t_5a9cff6aa9fc64 1-25,32-40,45-46,51-62
+apps/mobile/src/components/ui.tsx
+  s_3e245be56df099::t_d37b22b0d970be 1-44,52-57,67-88,94-107,113-116,126-132,142-203
+  s_3e245be56df099::t_bf4bd8254f12ce 45-51,58-66,89-93,108-112,117-125,133-141
+apps/mobile/src/app/new.tsx
+  s_3e245be56df099::t_2ee72d61cf6902 1-55,59-60,65-71,75-99,109-130,134,143-148,152-157,164-170,177-207,215-220,228-266
+  s_3e245be56df099::t_bf4bd8254f12ce 56-58,61-64,72-74,100-108,131-133,135-142,149-151,158-163,171-176,208-214,221-227
+apps/mobile/src/lib/timeline.test.ts
+  s_3e245be56df099::t_e74eb1c5181b1b 1-20,28-35,52-54,61-74,83-88,95-110
+  s_3e245be56df099::t_bf4bd8254f12ce 21-27,36-51,55-60,75-82,89-94
+packages/web/src/lib/native-auth.test.ts
+  s_3e245be56df099::t_6384fa04a81b76 1-7,9-52,56-58,76-77
+  s_3e245be56df099::t_851b7aa16290de 8,53-55,59-75
+apps/mobile/src/app/index.tsx
+  s_3e245be56df099::t_bf4bd8254f12ce 8-15
+  s_3e245be56df099::t_704540001158b5 1-7,16-19
+apps/mobile/.gitignore
+  s_3e245be56df099::t_5b1d2abeef2c13 1-43
+apps/mobile/src/app/settings.tsx
+  s_3e245be56df099::t_5beb1c2e019a6f 47-48
+  s_3e245be56df099::t_f546cfcae33d67 1-11,20-33,36-46,49-70,73-81,97-107,115
+  s_3e245be56df099::t_bf4bd8254f12ce 12-19,34-35,71-72,82-96,108-114
+apps/mobile/assets/expo.icon/icon.json
+  s_3e245be56df099::t_5b1d2abeef2c13 1,4,6,8,14-16,19-20,24,28-30,34
+  s_3e245be56df099::t_bf4bd8254f12ce 2-3,5,7,9-13,17-18,21-23,25-27,31-33,35
+"apps/mobile/assets/expo.icon/Assets/expo-symbol 2.svg"
+  s_3e245be56df099::t_5b1d2abeef2c13 1-3
+apps/mobile/src/lib/api-types.ts
+  s_3e245be56df099::t_eab07e13f9d496 1-7,10-80,88-98,107-118,126-190
+  s_3e245be56df099::t_bf4bd8254f12ce 8-9,81-87,99-106,119-125
+apps/mobile/package.json
+  s_3e245be56df099::t_5beb1c2e019a6f 2,43-44
+  s_3e245be56df099::t_07df5b3b17efe1 9,13,17
+  s_3e245be56df099::t_5b1d2abeef2c13 1,3-8,10-12,14-16,18-34,37-42,46-48
+  s_3e245be56df099::t_05b0c3ca02ef1e 35-36,45
+apps/mobile/src/lib/auth.tsx
+  s_3e245be56df099::t_bf4bd8254f12ce 3-20,124-127,194-198
+  s_3e245be56df099::t_c7a9433c7e6eaf 1-2,21-123,128-193,199-202
+apps/mobile/app.json
+  s_3e245be56df099::t_5beb1c2e019a6f 3-4,8-9,11-13,17,22-23,26,34,44-45
+  s_3e245be56df099::t_07df5b3b17efe1 38-39
+  s_3e245be56df099::t_5b1d2abeef2c13 1-2,5-7,10,14-16,18-21,24-25,27-33,35-37,40-43,46-47
+apps/mobile/src/lib/api.ts
+  s_3e245be56df099::t_18497ffe34ec07 1-194
+apps/mobile/src/lib/pkce.ts
+  s_3e245be56df099::t_bf4bd8254f12ce 10-14
+  s_3e245be56df099::t_08eb5635b4b267 1-9,15-60
+apps/mobile/src/lib/timeline.ts
+  s_3e245be56df099::t_95817e1496416b 1-16,24,36-84,92-96,103-114,118-135,142-151,159-161,168-170,178-181,189-197
+  s_3e245be56df099::t_bf4bd8254f12ce 17-23,25-35,85-91,97-102,115-117,136-141,152-158,162-167,171-177,182-188
+apps/mobile/src/lib/theme.ts
+  s_3e245be56df099::t_9792298963f39c 1-33
+apps/mobile/AGENTS.md
+  s_3e245be56df099::t_bf4bd8254f12ce 1-2,6-7,11-13,32-34,40-43,47-54
+  s_3e245be56df099::t_5b1d2abeef2c13 3-5,8-10,14-31,35-39,44-46
+apps/mobile/tsconfig.json
+  s_3e245be56df099::t_bf4bd8254f12ce 6-7,10
+  s_3e245be56df099::t_5b1d2abeef2c13 1-5,8-9,11
+apps/mobile/src/lib/hooks.ts
+  s_3e245be56df099::t_64fffcea61a387 11-13,121
+  s_3e245be56df099::t_b41cc044de6699 1-10,14-120,122-131,134,138-161
+  s_3e245be56df099::t_bf4bd8254f12ce 132-133,135-137
+apps/mobile/src/app/connect.tsx
+  s_3e245be56df099::t_99ddfa19410864 11-24,42-59,64-103,106-164
+  s_3e245be56df099::t_bf4bd8254f12ce 2-10,37-39,60-63,104-105
+  s_3e245be56df099::t_5e8eec00b3548c 1,25-36,40-41
+apps/mobile/src/app/sessions/index.tsx
+  s_3e245be56df099::t_4ebe0346e8b4d2 131
+  s_3e245be56df099::t_ddd4fa351639b9 1-2,12-95,99,103-130,132,145-161,168-172,179-199
+  s_3e245be56df099::t_bf4bd8254f12ce 3-11,96-98,100-102,133-144,162-167,173-178
+apps/mobile/src/app/sessions/[id]/diff.tsx
+  s_3e245be56df099::t_383fe54ad55113 1-54,58-62,72-102,112,127
+  s_3e245be56df099::t_bf4bd8254f12ce 55-57,63-71,103-111,113-126
+packages/web/src/lib/native-auth.ts
+  s_3e245be56df099::t_a45a7542352a84 1-14,16-17,19-30,51-53,55-96
+  s_3e245be56df099::t_9bb7ad853823f6 15,18,50,54
+  s_3e245be56df099::t_851b7aa16290de 31-49
+apps/mobile/src/lib/format.test.ts
+  s_3e245be56df099::t_45c6cc1dca7e1e 1-28,39-50
+  s_3e245be56df099::t_bf4bd8254f12ce 29-38
+packages/web/src/app/native-auth/mobile/callback/route.ts
+  s_3e245be56df099::t_df6048aa5570b2 1-16
+packages/web/src/app/native-auth/mobile/config/route.ts
+  s_3e245be56df099::t_851b7aa16290de 2,9
+  s_3e245be56df099::t_df6048aa5570b2 1,3-8,10-13
+apps/mobile/src/app/sessions/[id]/index.tsx
+  s_3e245be56df099::t_bf4bd8254f12ce 1-575
+apps/mobile/src/lib/diff.ts
+  s_3e245be56df099::t_bf4bd8254f12ce 3-8,39-44
+  s_3e245be56df099::t_f368abba3cce2d 1-2,9-38,45-48
+apps/mobile/src/app/_layout.tsx
+  s_3e245be56df099::t_386253cbf15140 27
+  s_3e245be56df099::t_bf8982348f750a 1-5,7-8,12-26,28-33,36-41,43-57,67-71
+  s_3e245be56df099::t_5b1d2abeef2c13 6,9-11,42,72-73
+  s_3e245be56df099::t_8cd83073d2c49e 62
+  s_3e245be56df099::t_bf4bd8254f12ce 34-35,58-61,63-66
+apps/mobile/package-lock.json
+  s_3e245be56df099::t_bf4845c427e7ff 1-8983
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "03460fcc009c8a5e2792400e5bf2efb87a184c2f",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
