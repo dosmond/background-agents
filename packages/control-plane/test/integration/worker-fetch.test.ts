@@ -1,20 +1,10 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { SELF, env } from "cloudflare:test";
-import { generateInternalToken } from "../../src/auth/internal";
-import { cleanD1Tables } from "./cleanup";
-
-async function authHeaders(): Promise<Record<string, string>> {
-  const token = await generateInternalToken(env.INTERNAL_CALLBACK_SECRET!);
-  return { Authorization: `Bearer ${token}` };
-}
+import { describe, it, expect } from "vitest";
+import { SELF } from "cloudflare:test";
+import { serviceFetch } from "./helpers";
 
 describe("Worker fetch handler", () => {
-  beforeEach(cleanD1Tables);
-
   it("returns 404 for unknown authenticated paths", async () => {
-    const response = await SELF.fetch("https://test.local/unknown-path", {
-      headers: await authHeaders(),
-    });
+    const response = await serviceFetch("https://test.local/unknown-path");
     expect(response.status).toBe(404);
     const body = await response.json<{ error: string }>();
     expect(body.error).toBe("Not found");
@@ -42,14 +32,5 @@ describe("Worker fetch handler", () => {
     const response = await SELF.fetch("https://test.local/health");
     expect(response.headers.get("x-request-id")).toBeTruthy();
     expect(response.headers.get("x-trace-id")).toBeTruthy();
-  });
-
-  it("proxies git changes route for sessions", async () => {
-    const response = await SELF.fetch("https://test.local/sessions/test-session/git/changes", {
-      headers: await authHeaders(),
-    });
-    expect(response.status).toBe(503);
-    const body = await response.json<{ error: string }>();
-    expect(body.error).toContain("Sandbox not ready");
   });
 });

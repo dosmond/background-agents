@@ -13,22 +13,16 @@ variable "cloudflare_account_id" {
   type        = string
 }
 
-variable "cloudflare_zone_id" {
-  description = "Cloudflare zone ID (optional, for custom domains)"
-  type        = string
-  default     = null
-}
-
 variable "cloudflare_worker_subdomain" {
   description = "Cloudflare Workers account subdomain (e.g. 'myaccount' — .workers.dev is appended automatically)"
   type        = string
 }
 
 variable "vercel_api_token" {
-  description = "Vercel API token (required only when web_platform = 'vercel'). Do NOT set to empty string — the Vercel provider validates this on init even when no Vercel resources are created. Leave unset to use the dummy default."
+  description = "Vercel API token (required only when web_platform = 'vercel'). Do NOT set to empty string — the Vercel provider validates this on init even when no Vercel resources are created. Leave unset to use the built-in dummy token for Cloudflare-only deployments."
   type        = string
   sensitive   = true
-  default     = "unused"
+  default     = "000000000000000000000000"
 }
 
 variable "vercel_team_id" {
@@ -44,8 +38,8 @@ variable "modal_token_id" {
   default     = ""
 
   validation {
-    condition     = var.sandbox_provider != "modal" || length(var.modal_token_id) > 0
-    error_message = "modal_token_id must be set when sandbox_provider = 'modal'."
+    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || length(var.modal_token_id) > 0
+    error_message = "modal_token_id must be set when sandbox_provider is 'modal' or 'modal-vm'."
   }
 }
 
@@ -56,235 +50,87 @@ variable "modal_token_secret" {
   default     = ""
 
   validation {
-    condition     = var.sandbox_provider != "modal" || length(var.modal_token_secret) > 0
-    error_message = "modal_token_secret must be set when sandbox_provider = 'modal'."
+    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || length(var.modal_token_secret) > 0
+    error_message = "modal_token_secret must be set when sandbox_provider is 'modal' or 'modal-vm'."
   }
 }
 
 variable "modal_workspace" {
-  description = "Modal workspace name (used in endpoint URLs)"
+  description = "Modal workspace name"
   type        = string
   default     = ""
 
   validation {
-    condition     = var.sandbox_provider != "modal" || length(var.modal_workspace) > 0
-    error_message = "modal_workspace must be set when sandbox_provider = 'modal'."
+    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || length(var.modal_workspace) > 0
+    error_message = "modal_workspace must be set when sandbox_provider is 'modal' or 'modal-vm'."
   }
 }
 
-variable "cloudflare_ai_search_autorag_name" {
-  description = "Cloudflare AI Search AutoRAG name for context retrieval (optional)"
+variable "modal_environment" {
+  description = "Modal environment name used by the Modal CLI"
+  type        = string
+  default     = "main"
+
+  validation {
+    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || (length(trimspace(var.modal_environment)) > 0 && can(regex("^[^:/\\\\]+$", var.modal_environment)))
+    error_message = "modal_environment must be set and must not contain colons, slashes, or backslashes when sandbox_provider is 'modal' or 'modal-vm'."
+  }
+}
+
+variable "modal_environment_web_suffix" {
+  description = "Modal environment web suffix used in endpoint URLs. Use lowercase letters, digits, and dashes, or leave empty for the environment with no web suffix."
   type        = string
   default     = ""
-}
 
-variable "cloudflare_ai_search_api_token" {
-  description = "Cloudflare API token used to query AI Search AutoRAG (optional)"
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "context_retrieval_enabled" {
-  description = "Enable contextual retrieval in prompt preprocessing"
-  type        = bool
-  default     = false
-}
-
-variable "context_indexing_enabled" {
-  description = "Enable async context indexing into Cloudflare AI Search"
-  type        = bool
-  default     = true
+  validation {
+    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || can(regex("^$|^[a-z0-9-]+$", var.modal_environment_web_suffix))
+    error_message = "modal_environment_web_suffix must be empty or contain only lowercase letters, digits, and dashes when sandbox_provider is 'modal' or 'modal-vm'."
+  }
 }
 
 # =============================================================================
-# GitHub OAuth App Credentials
+# Bots
 # =============================================================================
-
-variable "github_client_id" {
-  description = "GitHub OAuth App client ID"
-  type        = string
-}
-
-variable "github_client_secret" {
-  description = "GitHub OAuth App client secret"
-  type        = string
-  sensitive   = true
-}
-
-# =============================================================================
-# GitHub App Credentials (for Modal sandbox)
-# =============================================================================
-
-variable "github_app_id" {
-  description = "GitHub App ID"
-  type        = string
-}
-
-variable "github_app_private_key" {
-  description = "GitHub App private key (PKCS#8 format)"
-  type        = string
-  sensitive   = true
-}
-
-variable "github_app_installation_id" {
-  description = "GitHub App installation ID"
-  type        = string
-}
-
-# =============================================================================
-# GitHub Bot Configuration
-# =============================================================================
+# Each enabled bot gets a Worker script, a KV namespace and its queues. Its
+# credentials and settings are Worker configuration, which the Cloudflare
+# deploy validates and uploads (scripts/cloudflare-deploy).
 
 variable "enable_github_bot" {
-  description = "Enable the GitHub bot worker. Requires github_webhook_secret and github_bot_username."
+  description = "Provision the GitHub bot Worker script, KV namespace and autofix queues. Must match ENABLE_GITHUB_BOT for the Cloudflare deploy."
   type        = bool
   default     = false
-
-  validation {
-    condition     = var.enable_github_bot == false || (length(var.github_webhook_secret) > 0 && length(var.github_bot_username) > 0)
-    error_message = "When enable_github_bot is true, github_webhook_secret and github_bot_username must be non-empty."
-  }
 }
-
-variable "github_webhook_secret" {
-  description = "Shared secret for verifying GitHub webhook signatures (generate with: openssl rand -hex 32)"
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
-variable "github_bot_username" {
-  description = "GitHub App bot username for @mention detection (e.g., 'my-app[bot]')"
-  type        = string
-  default     = ""
-}
-
-# =============================================================================
-# Slack App Credentials
-# =============================================================================
 
 variable "enable_slack_bot" {
-  description = "Enable the Slack bot worker. Set to false to skip deployment."
+  description = "Provision the Slack bot Worker script, KV namespace and completion queues. Must match ENABLE_SLACK_BOT for the Cloudflare deploy."
   type        = bool
   default     = true
-
-  validation {
-    condition     = var.enable_slack_bot == false || (length(var.slack_bot_token) > 0 && length(var.slack_signing_secret) > 0)
-    error_message = "When enable_slack_bot is true, slack_bot_token and slack_signing_secret must be non-empty."
-  }
 }
-
-variable "slack_bot_token" {
-  description = "Slack Bot OAuth token (xoxb-...)"
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
-variable "slack_signing_secret" {
-  description = "Slack app signing secret"
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
-# =============================================================================
-# Linear Agent Credentials
-# =============================================================================
 
 variable "enable_linear_bot" {
-  description = "Enable the Linear bot worker. Requires linear_client_id, linear_client_secret, and linear_webhook_secret."
+  description = "Provision the Linear bot Worker script and KV namespace. Must match ENABLE_LINEAR_BOT for the Cloudflare deploy."
   type        = bool
   default     = false
-
-  validation {
-    condition = var.enable_linear_bot == false || (
-      length(var.linear_client_id) > 0 &&
-      length(var.linear_client_secret) > 0 &&
-      length(var.linear_webhook_secret) > 0
-    )
-    error_message = "When enable_linear_bot is true, linear_client_id, linear_client_secret, and linear_webhook_secret must be non-empty."
-  }
-}
-
-variable "linear_client_id" {
-  description = "Linear OAuth Application Client ID (from Settings → API → Applications)"
-  type        = string
-  default     = ""
-}
-
-variable "linear_client_secret" {
-  description = "Linear OAuth Application Client Secret"
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "linear_webhook_secret" {
-  description = "Linear webhook signing secret (from the OAuth Application config)"
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "linear_api_key" {
-  description = "Linear API key for fallback comment posting"
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-# =============================================================================
-# API Keys
-# =============================================================================
-
-variable "anthropic_api_key" {
-  description = "Anthropic API key for Claude"
-  type        = string
-  sensitive   = true
-}
-
-variable "cursor_api_key" {
-  description = "Cursor API key used by Cursor CLI in sandbox runtime"
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "cursor_cli_enabled" {
-  description = "Enable Cursor CLI path for cursor-routed prompts"
-  type        = bool
-  default     = true
-}
-
-variable "doppler_token" {
-  description = "Doppler service token for sandbox runtime CLI access"
-  type        = string
-  default     = ""
-  sensitive   = true
 }
 
 # =============================================================================
 # Security Secrets
 # =============================================================================
 
-variable "token_encryption_key" {
-  description = "Key for encrypting tokens (generate with: openssl rand -base64 32)"
+variable "provider_accounts_encryption_key" {
+  description = "Optional existing key for provider account credentials; when blank, Terraform generates and persists a dedicated key. Exposed through the generated_worker_secrets output for the Cloudflare deploy."
   type        = string
   sensitive   = true
-}
+  nullable    = false
+  default     = ""
 
-variable "repo_secrets_encryption_key" {
-  description = "Key for encrypting repo secrets in D1 (generate with: openssl rand -base64 32)"
-  type        = string
-  sensitive   = true
-}
-
-variable "internal_callback_secret" {
-  description = "Shared secret for internal service communication (generate with: openssl rand -base64 32)"
-  type        = string
-  sensitive   = true
+  validation {
+    condition = (
+      trimspace(var.provider_accounts_encryption_key) == "" ||
+      can(regex("^[A-Za-z0-9+/]{43}=$", trimspace(var.provider_accounts_encryption_key)))
+    )
+    error_message = "provider_accounts_encryption_key must be blank or a Base64-encoded 32-byte key."
+  }
 }
 
 variable "modal_api_secret" {
@@ -294,8 +140,8 @@ variable "modal_api_secret" {
   default     = ""
 
   validation {
-    condition     = var.sandbox_provider != "modal" || length(var.modal_api_secret) > 0
-    error_message = "modal_api_secret must be set when sandbox_provider = 'modal'."
+    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || length(var.modal_api_secret) > 0
+    error_message = "modal_api_secret must be set when sandbox_provider is 'modal' or 'modal-vm'."
   }
 }
 
@@ -307,6 +153,14 @@ variable "daytona_api_url" {
   validation {
     condition     = var.sandbox_provider != "daytona" || length(var.daytona_api_url) > 0
     error_message = "daytona_api_url must be set when sandbox_provider = 'daytona'."
+  }
+
+  # Daytona credentials outlive the backend that used them: the control plane
+  # keeps reclaiming sandboxes and snapshots after a provider switch, and it
+  # refuses to build a Daytona client unless both the URL and the key are set.
+  validation {
+    condition     = trimspace(var.daytona_api_key) == "" || length(trimspace(var.daytona_api_url)) > 0
+    error_message = "daytona_api_url must be set whenever daytona_api_key is set, so the control plane can still reclaim existing Daytona sandboxes after switching sandbox_provider."
   }
 }
 
@@ -323,7 +177,7 @@ variable "daytona_api_key" {
 }
 
 variable "daytona_base_snapshot" {
-  description = "Named Daytona snapshot used for fresh sandbox creation"
+  description = "Name prefix for the Terraform-managed Daytona base snapshot"
   type        = string
   default     = ""
 
@@ -333,16 +187,156 @@ variable "daytona_base_snapshot" {
   }
 }
 
+variable "daytona_base_snapshot_memory_gib" {
+  description = "Memory in GiB reserved by sandboxes created from the Daytona base snapshot"
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.daytona_base_snapshot_memory_gib >= 1 && var.daytona_base_snapshot_memory_gib == floor(var.daytona_base_snapshot_memory_gib)
+    error_message = "daytona_base_snapshot_memory_gib must be a positive integer."
+  }
+}
+
 variable "daytona_target" {
   description = "Optional Daytona target name"
   type        = string
   default     = ""
 }
 
-variable "nextauth_secret" {
-  description = "NextAuth.js secret (generate with: openssl rand -base64 32)"
+variable "vercel_sandbox_token" {
+  description = "Vercel API token for the Vercel Sandbox API"
   type        = string
   sensitive   = true
+  default     = ""
+
+  validation {
+    condition     = var.sandbox_provider != "vercel" || length(var.vercel_sandbox_token) > 0
+    error_message = "vercel_sandbox_token must be set when sandbox_provider = 'vercel'."
+  }
+}
+
+variable "vercel_sandbox_project_id" {
+  description = "Vercel project ID used to scope Sandbox API calls"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.sandbox_provider != "vercel" || length(var.vercel_sandbox_project_id) > 0
+    error_message = "vercel_sandbox_project_id must be set when sandbox_provider = 'vercel'."
+  }
+}
+
+variable "vercel_sandbox_team_id" {
+  description = "Optional Vercel team ID used to scope Sandbox API calls"
+  type        = string
+  default     = ""
+}
+
+variable "vercel_sandbox_api_base_url" {
+  description = "Optional Vercel Sandbox API base URL override"
+  type        = string
+  default     = ""
+}
+
+variable "vercel_base_snapshot_id" {
+  description = "Optional manual Vercel Sandbox snapshot ID containing the Open-Inspect base runtime. When set, Terraform skips managed Vercel base snapshot builds."
+  type        = string
+  default     = ""
+}
+
+variable "vercel_sandbox_runtime" {
+  description = "Vercel Sandbox runtime identifier"
+  type        = string
+  default     = "node24"
+}
+
+# -----------------------------------------------------------------------------
+# E2B (only required when sandbox_provider = "e2b")
+# -----------------------------------------------------------------------------
+
+variable "e2b_api_key" {
+  description = "E2B REST API key — runtime (control-plane → E2B API + code-server HMAC)"
+  type        = string
+  sensitive   = true
+  default     = ""
+
+  validation {
+    condition     = var.sandbox_provider != "e2b" || length(var.e2b_api_key) > 0
+    error_message = "e2b_api_key must be set when sandbox_provider = 'e2b'."
+  }
+}
+
+variable "e2b_api_url" {
+  description = "E2B REST API base URL"
+  type        = string
+  default     = "https://api.e2b.app"
+}
+
+variable "e2b_template_id" {
+  description = "E2B template name built by the e2b-infra module and used for fresh sandboxes"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.sandbox_provider != "e2b" || length(var.e2b_template_id) > 0
+    error_message = "e2b_template_id must be set when sandbox_provider = 'e2b'."
+  }
+}
+
+variable "e2b_template_cpu" {
+  description = "vCPU count for the E2B sandbox template (and every sandbox created from it)."
+  type        = number
+  default     = 2
+}
+
+variable "e2b_template_memory_mb" {
+  description = "Memory (MB, even number) for the E2B sandbox template. Default sized for the agent toolchain (OpenCode + code-server + builds); lower it on plans that cap sandbox memory. The full invariant (positive, even, integral) is validated at the e2b-infra module boundary."
+  type        = number
+  default     = 4096
+}
+
+# -----------------------------------------------------------------------------
+# Boat (only required when sandbox_provider = "boat")
+# -----------------------------------------------------------------------------
+
+variable "boat_api_key" {
+  description = "Boat REST API key — runtime (control-plane → Boat API + sandbox access password HMAC) and snapshot build"
+  type        = string
+  sensitive   = true
+  default     = ""
+
+  validation {
+    condition     = var.sandbox_provider != "boat" || length(var.boat_api_key) > 0
+    error_message = "boat_api_key must be set when sandbox_provider = 'boat'."
+  }
+}
+
+variable "boat_api_url" {
+  description = "Boat REST API base URL"
+  type        = string
+  default     = "https://boat.dev/api/v1"
+}
+
+variable "boat_base_snapshot" {
+  description = "Prefix of the Boat base snapshots built by Terraform. Older bases under this prefix are pruned by the Cloudflare deploy after it deploys the control plane (BOAT_BASE_SNAPSHOT must match), keeping the deployed base and the actually replaced base confirmed by Cloudflare deployment history. Use a unique prefix per deployment sharing a Boat account or organization wallet."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = var.sandbox_provider != "boat" || (
+      can(regex("^[a-z0-9][a-z0-9-]{0,45}$", var.boat_base_snapshot)) &&
+      var.boat_base_snapshot != "oi-img" &&
+      !startswith(var.boat_base_snapshot, "oi-img-")
+    )
+    error_message = "boat_base_snapshot must be 1-46 lowercase letters, digits or dashes, starting with a letter or digit, when sandbox_provider = 'boat'. It must not be 'oi-img' or start with 'oi-img-', which is reserved for control-plane prebuilt snapshots."
+  }
+}
+
+variable "boat_org" {
+  description = "Optional Boat organization sandboxes and the saved snapshot are billed to; empty uses the account's active wallet"
+  type        = string
+  default     = ""
 }
 
 # =============================================================================
@@ -350,13 +344,13 @@ variable "nextauth_secret" {
 # =============================================================================
 
 variable "sandbox_provider" {
-  description = "Sandbox backend for session execution: 'modal' or 'daytona'"
+  description = "Sandbox backend for session execution: 'modal', 'modal-vm', 'daytona', 'vercel', 'e2b', or 'boat'"
   type        = string
   default     = "modal"
 
   validation {
-    condition     = contains(["modal", "daytona"], var.sandbox_provider)
-    error_message = "sandbox_provider must be 'modal' or 'daytona'."
+    condition     = contains(["modal", "modal-vm", "daytona", "vercel", "e2b", "boat"], var.sandbox_provider)
+    error_message = "sandbox_provider must be 'modal', 'modal-vm', 'daytona', 'vercel', 'e2b', or 'boat'."
   }
 }
 
@@ -371,45 +365,32 @@ variable "web_platform" {
   }
 }
 
+variable "web_serverless_region" {
+  description = "Vercel function region for the web project only; requires a web redeploy after apply. Unused when web_platform is cloudflare."
+  type        = string
+  default     = "iad1"
+
+  validation {
+    condition     = can(regex("^[a-z]{3}[0-9]$", var.web_serverless_region))
+    error_message = "web_serverless_region must be a Vercel region ID: three lowercase letters followed by one digit."
+  }
+}
+
 variable "deployment_name" {
   description = "Unique deployment name used in URLs and resource names. Use something unique like your GitHub username or company name (e.g., 'acme', 'johndoe'). This will create URLs like: open-inspect-{deployment_name}.vercel.app"
   type        = string
 }
 
-variable "vercel_custom_domain" {
-  description = "Optional custom domain for callback/auth URLs (for example: app.example.com). This does not manage Vercel domain assignment."
+variable "app_name" {
+  description = "Display name shown in the web UI tab title, sign-in page, bot messages (Slack, Linear), PR body footer, and outbound HTTP User-Agent headers."
+  type        = string
+  default     = "Open-Inspect"
+}
+
+variable "app_icon_url" {
+  description = "Optional URL (absolute or root-relative) to a custom logo image for the command menu and browser favicon. Leave empty to use the built-in favicon and default in-app icon."
   type        = string
   default     = ""
-}
-
-variable "enable_durable_object_bindings" {
-  description = "Enable DO bindings. For initial deployment: set to false (applies migrations), then set to true (adds bindings)."
-  type        = bool
-  default     = true
-}
-
-variable "control_plane_migration_tag" {
-  description = "Current migration tag for control plane DO migrations"
-  type        = string
-  default     = "v1"
-}
-
-variable "control_plane_migration_old_tag" {
-  description = "Previous migration tag for control plane DO migrations (null for fresh deployments)"
-  type        = string
-  default     = null
-}
-
-variable "control_plane_new_sqlite_classes" {
-  description = "DO classes new in this control plane migration step (empty means treat all configured classes as new)"
-  type        = list(string)
-  default     = []
-}
-
-variable "enable_service_bindings" {
-  description = "Enable service bindings. Set false for initial deployment if target workers don't exist yet."
-  type        = bool
-  default     = true
 }
 
 variable "project_root" {
@@ -428,18 +409,24 @@ variable "r2_media_location" {
   default     = "ENAM"
 }
 
-# =============================================================================
-# Access Control
-# =============================================================================
-
-variable "allowed_users" {
-  description = "Comma-separated list of GitHub usernames allowed to sign in (empty = allow all)"
+variable "r2_media_bucket_name" {
+  description = "Name of the R2 media bucket Terraform creates and manages. Leave empty to use the default 'open-inspect-media-<deployment_name>'. Changing a managed bucket's name plans replacement, not an in-place rename. Cloudflare rejects deletion while objects remain; Terraform does not empty the bucket. An existing bucket must be imported into module.environment.cloudflare_r2_bucket.media before applying. If that address already tracks another bucket, follow the migration steps in terraform.tfvars.example to migrate objects and replace the state entry first."
   type        = string
   default     = ""
 }
 
-variable "allowed_email_domains" {
-  description = "Comma-separated list of email domains allowed to sign in (e.g., 'example.com,corp.io'). Empty = allow all domains."
+# =============================================================================
+# Documentation Site
+# =============================================================================
+
+variable "docs_site_enabled" {
+  description = "Provision the public documentation site's Vercel project (packages/docs). Requires vercel_api_token and vercel_team_id. The project has no git integration and no workflow publishes to it."
+  type        = bool
+  default     = false
+}
+
+variable "docs_custom_domain" {
+  description = "Production hostname for the documentation site, e.g. 'docs.example.com'. Leave unset to serve the project's vercel.app URL only. Requires docs_site_enabled = true."
   type        = string
-  default     = ""
+  default     = null
 }

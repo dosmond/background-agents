@@ -9,17 +9,78 @@
  * then executes the appropriate side effects (API calls, broadcasts, etc.)
  */
 
-import type { SandboxStatus } from "../../types";
+import type { SandboxStatus, SpawnSource } from "@open-inspect/shared/types/sessions";
+import {
+  MIN_COMPATIBLE_RUNTIME_VERSION,
+  parseRuntimeVersionNumber,
+  providerRuntimeFloor,
+} from "../../image-builds/model";
+
+// ==================== Dead-Sandbox Policy ====================
+
+/**
+ * States in which no live sandbox can legitimately act on the session: spawn
+ * gave up (failed) or the sandbox was shut down (stopped/stale). Deny-list,
+ * not allowlist: an unknown future state is treated as live, so callers fall
+ * through to their own checks (e.g. token comparison) instead of locking out
+ * every sandbox.
+ */
+const DEAD_SANDBOX_STATUSES: ReadonlySet<SandboxStatus> = new Set(["stopped", "stale", "failed"]);
+
+export function isDeadSandboxStatus(status: SandboxStatus): boolean {
+  return DEAD_SANDBOX_STATUSES.has(status);
+}
+
+/**
+ * Whether a sandbox lifecycle state must reject bridge reconnects.
+ *
+ * Failed is intentionally reconnectable: a slow boot can outlive the
+ * connecting watchdog and then self-heal when its bridge arrives.
+ */
+export function isSandboxReconnectBlockedStatus(status: SandboxStatus): boolean {
+  return status === "stopped" || status === "stale";
+}
+
+export type SandboxCommandAvailability = "dispatch" | "booting" | "unavailable";
+
+/** Classify a known sandbox after transport has resolved its authoritative socket. */
+export function evaluateSandboxCommandAvailability(
+  status: SandboxStatus
+): SandboxCommandAvailability {
+  if (isDeadSandboxStatus(status)) {
+    return "unavailable";
+  }
+  return status === "ready" || status === "snapshotting" ? "dispatch" : "booting";
+}
+
+/** Access and ordinary command eligibility intentionally differ during snapshots in C1. */
+export function isSandboxAccessAvailable(status: SandboxStatus | undefined): boolean {
+  return status === "ready";
+}
+
+/** Preserve cancellation's distinct policy: stale becomes stopped, failed stays failed. */
+export function shouldStopSandboxOnSessionCancel(status: SandboxStatus | undefined): boolean {
+  return status !== undefined && status !== "stopped" && status !== "failed";
+}
 
 // ==================== Circuit Breaker ====================
 
 /**
  * Circuit breaker state from the database.
+ *
+ * A failure is an attempt that did not get as far as taking a prompt: the
+ * provider refusing the spawn with a permanent error, the connect watchdog
+ * giving up on the boot, or the runtime reporting a fatal error. The count
+ * clears when a prompt is dispatched to the sandbox, not when the provider
+ * accepts the request or the bridge connects: neither of those has consumed
+ * anything yet, and a fatal report before dispatch re-drives the same prompt.
+ * The window is measured from the latest failure: the streak lives as long
+ * as each failure lands within the window of the one before it.
  */
 export interface CircuitBreakerState {
-  /** Number of consecutive spawn failures */
+  /** Number of consecutive attempts that failed before a prompt was dispatched */
   failureCount: number;
-  /** Timestamp of the last spawn failure */
+  /** Timestamp of the last such failure */
   lastFailureTime: number;
 }
 
@@ -35,6 +96,10 @@ export interface CircuitBreakerConfig {
 
 /**
  * Default circuit breaker configuration.
+ *
+ * The window must outlast one connect-watchdog cycle. Failed attempts bypass
+ * the spawn cooldown, so consecutive watchdog timeouts can arrive one cycle
+ * apart; a shorter window would let every timeout start a fresh count.
  */
 export const DEFAULT_CIRCUIT_BREAKER_CONFIG: CircuitBreakerConfig = {
   threshold: 3,
@@ -121,8 +186,21 @@ export interface SandboxState {
   providerObjectId?: string | null;
   /** Snapshot image ID if available for restore */
   snapshotImageId: string | null;
+  /**
+   * SANDBOX_VERSION of the runtime that produced `snapshotImageId`, or null
+   * when the snapshot predates version recording. Gates restore — see
+   * {@link isSnapshotRuntimeCompatible}.
+   */
+  snapshotRuntimeVersion: string | null;
   /** Whether an active WebSocket connection exists */
   hasActiveWebSocket: boolean;
+  /**
+   * This generation's last bridge heartbeat, or null if its bridge never
+   * connected (the reservation clears it). A connected generation is alive as
+   * far as the provider is concerned, so age alone never justifies replacing
+   * it: a dropped socket is the heartbeat alarm's to judge.
+   */
+  lastHeartbeat: number | null;
 }
 
 /**
@@ -131,36 +209,106 @@ export interface SandboxState {
 export interface SpawnConfig {
   /** Cooldown period in ms between spawn attempts (default: 30s) */
   cooldownMs: number;
-  /** Time to wait for WebSocket after spawn (default: 60s) */
-  readyWaitMs: number;
+  /**
+   * Max time a sandbox may remain in "spawning"/"connecting" before it is
+   * treated as dead and a fresh spawn is allowed. Defaults to
+   * CONNECT_WATCHDOG_MS — see the note there on why the two must agree.
+   *
+   * Guards against spawns interrupted before the sandbox connects (provider
+   * crash, redeploy, cancelled provider call). Such a spawn can leave the
+   * persisted status pinned at "spawning"/"connecting" indefinitely — the
+   * connecting-timeout alarm may never have been scheduled — which otherwise
+   * makes every later spawn attempt skip with "already spawning" forever.
+   */
+  spawningTimeoutMs: number;
 }
+
+/**
+ * How long a sandbox may sit in "spawning"/"connecting" without its bridge ever having connected
+ * before it is treated as dead.
+ *
+ * Single source of truth for two decisions that must agree: the initial-connect watchdog
+ * (DEFAULT_CONNECTING_TIMEOUT_CONFIG) that fails the sandbox, and the staleness bound
+ * (DEFAULT_SPAWN_CONFIG.spawningTimeoutMs) that lets a replacement spawn. Stating the bound
+ * independently is what let them drift: whenever the staleness bound is the shorter of the two, a
+ * healthy sandbox still inside the watchdog window is judged dead and a second sandbox is spawned
+ * alongside it.
+ *
+ * The bridge connects within seconds of the runtime process starting, ahead of the repository
+ * clone and the setup/start hooks, so this bounds only the provider's launch: from the reservation
+ * to the first socket. Once a generation has connected, neither decision applies to it any more —
+ * its liveness is the heartbeat's to judge and its boot length the boot budget's
+ * (DEFAULT_BOOT_BUDGET_CONFIG). Runtimes that predate early connect still boot in full before
+ * connecting, which is why the value keeps its earlier margin rather than shrinking to a launch
+ * bound. See open-inspect/background-agents#1363 for the pending-prompt recovery gap on this path.
+ */
+const CONNECT_WATCHDOG_MS = 240_000;
+
+/** Latest a VM launch may start after reservation; enforced by both launch endpoints. */
+export const PENDING_VM_REFERENCE_LAUNCH_WINDOW_MS = 30_000;
+
+/** Launch window + Modal api_create_sandbox/api_restore_sandbox timeout=150s + 30s margin. */
+export const PENDING_VM_REFERENCE_MATERIALIZE_BOUND_MS = 210_000;
 
 /**
  * Default spawn configuration.
  */
 export const DEFAULT_SPAWN_CONFIG: SpawnConfig = {
   cooldownMs: 30000, // 30 seconds
-  readyWaitMs: 60000, // 60 seconds
+  spawningTimeoutMs: CONNECT_WATCHDOG_MS,
 };
+
+/**
+ * Whether a filesystem snapshot may be booted again.
+ *
+ * A snapshot carries the whole sandbox filesystem, including the pinned agent
+ * binary, so restoring one silently resurrects the runtime that took it. A
+ * runtime fix therefore never reaches a session that keeps restoring — the
+ * failure mode that stranded every pre-existing session on the OpenCode
+ * message-ID wraparound. Bumping MIN_COMPATIBLE_RUNTIME_VERSION now retires
+ * those snapshots the same way it retires prebuilt images.
+ *
+ * Fails closed, matching image selection: a snapshot whose runtime version was
+ * never recorded (taken before this column existed) or does not parse is
+ * treated as below the floor. Incompatibility blocks execution, not retention:
+ * keep the snapshot for operator recovery instead of substituting a clean tree.
+ *
+ * `injectedProviders` (see floorProvidersInEnv) raise the floor to theirs: an older runtime would
+ * leave that provider's credentials in the environment of repo hooks.
+ */
+export function isSnapshotRuntimeCompatible(
+  snapshotRuntimeVersion: string | null,
+  injectedProviders: Iterable<string> = []
+): boolean {
+  if (!snapshotRuntimeVersion) return false;
+  const version = parseRuntimeVersionNumber(snapshotRuntimeVersion);
+  return (
+    version !== null &&
+    version >= Math.max(MIN_COMPATIBLE_RUNTIME_VERSION, providerRuntimeFloor(injectedProviders))
+  );
+}
 
 /**
  * Possible spawn actions.
  */
 export type SpawnAction =
-  | { action: "spawn" }
+  | { action: "spawn"; reason?: string }
+  | { action: "hold"; reason: string }
   | { action: "resume"; providerObjectId: string }
-  | { action: "restore"; snapshotImageId: string }
+  | { action: "restore"; snapshotImageId: string; snapshotRuntimeVersion: string }
   | { action: "skip"; reason: string }
-  | { action: "wait"; reason: string };
+  | { action: "wait"; reason: string }
+  | { action: "await_reconnect"; lastHeartbeat: number };
 
 /**
  * Evaluate what spawn action to take.
  *
  * This function encapsulates the complex spawn decision logic:
- * - Restore from snapshot if available and sandbox is stopped/stale/failed
+ * - Restore from snapshot if available, compatible, and sandbox is
+ *   stopped/stale/failed
+ * - Await reconnect if a live generation's bridge connected and dropped
  * - Skip if already spawning/connecting
  * - Skip if ready with active WebSocket
- * - Wait if ready without WebSocket but recently spawned
  * - Wait during cooldown period (unless failed/stopped)
  * - Skip if already spawning in memory
  * - Spawn if all conditions pass
@@ -174,8 +322,15 @@ export type SpawnAction =
  * @example
  * ```typescript
  * const decision = evaluateSpawnDecision(
- *   { status: "stopped", createdAt: ..., snapshotImageId: "img-123", hasActiveWebSocket: false },
- *   { cooldownMs: 30000, readyWaitMs: 60000 },
+ *   {
+ *     status: "stopped",
+ *     createdAt: ...,
+ *     snapshotImageId: "img-123",
+ *     snapshotRuntimeVersion: "v59-runtime",
+ *     hasActiveWebSocket: false,
+ *     lastHeartbeat: null,
+ *   },
+ *   DEFAULT_SPAWN_CONFIG,
  *   Date.now(),
  *   false
  * );
@@ -193,6 +348,14 @@ export function evaluateSpawnDecision(
 ): SpawnAction {
   const timeSinceLastSpawn = now - state.createdAt;
 
+  // In-memory flag first: it is set synchronously when a spawn/restore starts
+  // and stays up until the provider call resolves. A second evaluation in
+  // that window must not pick resume/restore again, or concurrent prompts
+  // launch duplicate sandboxes.
+  if (isSpawningInMemory) {
+    return { action: "skip", reason: "spawn already in progress (in-memory flag)" };
+  }
+
   if (
     supportsPersistentResume &&
     state.providerObjectId &&
@@ -207,26 +370,56 @@ export function evaluateSpawnDecision(
     state.snapshotImageId &&
     (state.status === "stopped" || state.status === "stale" || state.status === "failed")
   ) {
-    return { action: "restore", snapshotImageId: state.snapshotImageId };
-  }
-
-  // Don't spawn if already spawning or connecting (persisted status)
-  if (state.status === "spawning" || state.status === "connecting") {
-    return { action: "skip", reason: `already ${state.status}` };
-  }
-
-  // Don't spawn if status is "ready" and we have an active WebSocket
-  if (state.status === "ready") {
-    if (state.hasActiveWebSocket) {
-      return { action: "skip", reason: "sandbox ready with active WebSocket" };
-    }
-    // If no WebSocket but was recently spawned, wait for reconnect
-    if (timeSinceLastSpawn < config.readyWaitMs) {
+    if (isSnapshotRuntimeCompatible(state.snapshotRuntimeVersion)) {
       return {
-        action: "wait",
-        reason: `status ready but no WebSocket, last spawn was ${Math.round(timeSinceLastSpawn / 1000)}s ago`,
+        action: "restore",
+        snapshotImageId: state.snapshotImageId,
+        // Non-null: the compatibility check above rejects a missing version.
+        snapshotRuntimeVersion: state.snapshotRuntimeVersion as string,
       };
     }
+    // Never substitute a clean filesystem for retained user state.
+    return {
+      action: "hold",
+      reason: `snapshot runtime ${state.snapshotRuntimeVersion ?? "unknown"} is below the v${MIN_COMPATIBLE_RUNTIME_VERSION} floor`,
+    };
+  }
+
+  // A launched, live generation whose bridge connected and dropped (e.g.
+  // across a control-plane restart) is the heartbeat alarm's to terminalize
+  // (which re-drives the queue), never age's to replace, whatever its status:
+  // a replacement would run alongside a sandbox that may reconnect. "pending"
+  // has launched nothing to wait for.
+  if (
+    !state.hasActiveWebSocket &&
+    state.lastHeartbeat !== null &&
+    state.status !== "pending" &&
+    !isDeadSandboxStatus(state.status)
+  ) {
+    return { action: "await_reconnect", lastHeartbeat: state.lastHeartbeat };
+  }
+
+  if (state.status === "spawning" || state.status === "connecting") {
+    // A booting sandbox with its bridge attached is alive, however long its
+    // boot has run; the ready event will release the queue.
+    if (state.hasActiveWebSocket) {
+      return { action: "skip", reason: `already ${state.status} with a live bridge` };
+    }
+    // Don't spawn if a spawn/connect is genuinely in progress (persisted status).
+    // But a spawn interrupted before the sandbox connects (provider crash,
+    // redeploy, cancelled provider call) can pin the status at "spawning"/
+    // "connecting" forever — the connecting-timeout alarm may never have been
+    // scheduled. Treat a stale spawn/connect as dead so a fresh spawn can recover
+    // the session, instead of skipping indefinitely.
+    if (timeSinceLastSpawn < config.spawningTimeoutMs) {
+      return { action: "skip", reason: `already ${state.status}` };
+    }
+  }
+
+  // Don't spawn if status is "ready" and we have an active WebSocket. Ready
+  // implies a connected bridge, so a dropped one awaited its reconnect above.
+  if (state.status === "ready" && state.hasActiveWebSocket) {
+    return { action: "skip", reason: "sandbox ready with active WebSocket" };
   }
 
   // Cooldown: don't spawn if last spawn was within cooldown period
@@ -240,11 +433,6 @@ export function evaluateSpawnDecision(
       action: "wait",
       reason: `last spawn was ${Math.round(timeSinceLastSpawn / 1000)}s ago, waiting`,
     };
-  }
-
-  // Check in-memory flag for same-request protection
-  if (isSpawningInMemory) {
-    return { action: "skip", reason: "spawn already in progress (in-memory flag)" };
   }
 
   // All checks passed - spawn a new sandbox
@@ -266,10 +454,10 @@ export interface InactivityState {
 }
 
 /**
- * Inactivity timeout configuration.
+ * Inactivity timeout configuration for one session.
  */
 export interface InactivityConfig {
-  /** Time in ms before sandbox stops due to inactivity (default: 10 minutes) */
+  /** Time in ms before sandbox stops due to inactivity */
   timeoutMs: number;
   /** Additional time granted when clients are connected (default: 5 minutes) */
   extensionMs: number;
@@ -278,20 +466,61 @@ export interface InactivityConfig {
 }
 
 /**
+ * Deployment-wide inactivity configuration; `inactivityConfigFor` selects a
+ * session's window from it.
+ */
+export interface InactivityPolicyConfig extends InactivityConfig {
+  /** Time in ms before an unattended session's sandbox stops; never exceeds timeoutMs */
+  unattendedTimeoutMs: number;
+}
+
+/**
  * Default inactivity configuration.
  */
-export const DEFAULT_INACTIVITY_CONFIG: InactivityConfig = {
+export const DEFAULT_INACTIVITY_CONFIG: InactivityPolicyConfig = {
   timeoutMs: 10 * 60 * 1000, // 10 minutes
+  unattendedTimeoutMs: 2 * 60 * 1000, // 2 minutes
   extensionMs: 5 * 60 * 1000, // 5 minutes
   minCheckIntervalMs: 30000, // 30 seconds
 };
+
+// Processing heartbeats renew activity every 30s; leave room between renewals.
+export const MIN_UNATTENDED_INACTIVITY_TIMEOUT_MS = 60_000;
+
+/**
+ * Whether anyone is waiting on a session's sandbox between prompts. This is
+ * idle policy only: analytics counts GitHub bot sessions as human-initiated,
+ * but nobody keeps the sandbox warm for a follow-up after a bot review.
+ */
+const SPAWN_SOURCE_ATTENDANCE: Record<SpawnSource, "attended" | "unattended"> = {
+  user: "attended",
+  "slack-bot": "attended",
+  "linear-bot": "attended",
+  "github-bot": "unattended",
+  agent: "unattended",
+  automation: "unattended",
+};
+
+/**
+ * Select the inactivity window for a session from its spawn source. A session
+ * without a persisted row yet uses the regular window.
+ */
+export function inactivityConfigFor(
+  policy: InactivityPolicyConfig,
+  source: SpawnSource | undefined
+): InactivityConfig {
+  const { unattendedTimeoutMs, ...attended } = policy;
+  return source !== undefined && SPAWN_SOURCE_ATTENDANCE[source] === "unattended"
+    ? { ...attended, timeoutMs: unattendedTimeoutMs }
+    : attended;
+}
 
 /**
  * Possible inactivity actions.
  */
 export type InactivityAction =
-  | { action: "timeout"; shouldSnapshot: boolean }
-  | { action: "extend"; extensionMs: number; shouldWarn: boolean }
+  | { action: "timeout"; idleMs: number }
+  | { action: "extend"; extensionMs: number }
   | { action: "schedule"; nextCheckMs: number };
 
 /**
@@ -316,7 +545,7 @@ export type InactivityAction =
  * );
  * if (decision.action === "extend") {
  *   // Warn user and schedule next check
- *   await scheduleAlarm(now + decision.extensionMs);
+ *   await alarmScheduler.schedule(now + decision.extensionMs);
  * }
  * ```
  */
@@ -326,7 +555,7 @@ export function evaluateInactivityTimeout(
   now: number
 ): InactivityAction {
   // Skip for terminal states - they don't need inactivity monitoring
-  if (state.status === "stopped" || state.status === "failed" || state.status === "stale") {
+  if (isDeadSandboxStatus(state.status)) {
     return { action: "schedule", nextCheckMs: config.minCheckIntervalMs };
   }
 
@@ -335,8 +564,8 @@ export function evaluateInactivityTimeout(
     return { action: "schedule", nextCheckMs: config.minCheckIntervalMs };
   }
 
-  // Only check inactivity for ready or running sandboxes
-  if (state.status !== "ready" && state.status !== "running") {
+  // Only check inactivity for a sandbox that is actually attached
+  if (state.status !== "ready") {
     return { action: "schedule", nextCheckMs: config.minCheckIntervalMs };
   }
 
@@ -350,12 +579,11 @@ export function evaluateInactivityTimeout(
       return {
         action: "extend",
         extensionMs: config.extensionMs,
-        shouldWarn: true,
       };
     }
 
-    // No clients connected - timeout and snapshot
-    return { action: "timeout", shouldSnapshot: true };
+    // No clients connected - end the idle sandbox.
+    return { action: "timeout", idleMs: inactiveTime };
   }
 
   // Not yet timed out - schedule next check at remaining time (minimum interval)
@@ -371,24 +599,30 @@ export function evaluateInactivityTimeout(
 export interface HeartbeatConfig {
   /** Time in ms after which missing heartbeat indicates stale sandbox (default: 90s = 3x 30s interval) */
   timeoutMs: number;
+  /**
+   * How long past `timeoutMs` a booted sandbox's bridge may still reconnect
+   * before the watchdog terminates it. A bridge whose socket dropped retries
+   * with backoff, so its reconnect can land just after the timeout; ending
+   * the sandbox then loses a healthy workspace and its in-flight prompt.
+   */
+  reconnectGraceMs: number;
 }
 
 /**
  * Default heartbeat configuration.
  */
 export const DEFAULT_HEARTBEAT_CONFIG: HeartbeatConfig = {
-  timeoutMs: 90000, // 90 seconds (3x 30s heartbeat interval)
+  // 3x the 30s heartbeat interval. Must exceed the bridge's maximum reconnect
+  // delay plus that interval; mirrored as CONTROL_PLANE_HEARTBEAT_TIMEOUT_SECONDS
+  // in packages/sandbox-runtime/src/sandbox_runtime/reconnect_backoff.py.
+  timeoutMs: 90000,
+  reconnectGraceMs: 60_000,
 };
 
 /**
  * Heartbeat health result.
  */
-export interface HeartbeatHealth {
-  /** Whether the sandbox is considered stale (missed heartbeats) */
-  isStale: boolean;
-  /** Time since last heartbeat in ms (only set if stale) */
-  ageMs?: number;
-}
+export type HeartbeatHealth = { isStale: false } | { isStale: true; ageMs: number };
 
 /**
  * Evaluate heartbeat health.
@@ -437,6 +671,16 @@ export function evaluateHeartbeatHealth(
   return { isStale: false };
 }
 
+/** The earliest time at which `evaluateHeartbeatHealth` judges `lastHeartbeat` stale. */
+export function heartbeatStaleAt(lastHeartbeat: number, config: HeartbeatConfig): number {
+  return lastHeartbeat + config.timeoutMs + 1;
+}
+
+/** The earliest time at which a booted sandbox stale at `lastHeartbeat` is out of reconnect grace. */
+export function heartbeatGraceEndsAt(lastHeartbeat: number, config: HeartbeatConfig): number {
+  return heartbeatStaleAt(lastHeartbeat, config) + config.reconnectGraceMs;
+}
+
 // ==================== Connecting Timeout ====================
 
 /**
@@ -448,12 +692,11 @@ export interface ConnectingTimeoutConfig {
 }
 
 /**
- * Default connecting timeout: 2 minutes.
- * Boot sequence (git clone → setup.sh → start.sh → opencode → bridge connect) typically
- * takes 30–90 seconds. Two minutes provides margin without leaving users waiting too long.
+ * Default connecting timeout for the initial-connect watchdog.
+ * Shares CONNECT_WATCHDOG_MS with DEFAULT_SPAWN_CONFIG.spawningTimeoutMs; see the rationale there.
  */
 export const DEFAULT_CONNECTING_TIMEOUT_CONFIG: ConnectingTimeoutConfig = {
-  timeoutMs: 120_000,
+  timeoutMs: CONNECT_WATCHDOG_MS,
 };
 
 /**
@@ -469,33 +712,103 @@ export interface ConnectingTimeoutResult {
 /**
  * Evaluate whether a sandbox has been stuck in "connecting" too long.
  *
- * After a sandbox is spawned, it must establish a WebSocket connection to the
- * control plane within the configured timeout. If the bridge never connects
- * (crash, network failure, etc.), this function detects the timeout so the
- * alarm handler can fail the sandbox.
+ * After a sandbox is spawned, its bridge must open a WebSocket to the control
+ * plane within the configured timeout. If it never connects (the provider
+ * never started the process, the runtime crashed before its bridge), this
+ * detects the timeout so the alarm handler can fail the sandbox.
+ *
+ * Covers both "connecting" and "spawning": a spawn that is interrupted before
+ * the provider call returns leaves the status at "spawning" (the transition to
+ * "connecting" never happens), so the timeout must apply there too.
+ *
+ * A generation whose bridge has connected (`hasConnected`) is never timed out
+ * here, whatever its age: the bridge attaches ahead of the repository boot,
+ * so the row stays booting for as long as that boot takes, bounded by the
+ * boot budget and watched by the heartbeat alarm.
  *
  * Pure function: no side effects. Safe to call for any status — returns
- * `isTimedOut: false` for non-connecting sandboxes.
+ * `isTimedOut: false` for sandboxes that are not spawning/connecting.
  *
  * @param status - Current sandbox status
  * @param createdAt - Timestamp (ms) when the sandbox was spawned
  * @param config - Connecting timeout configuration
  * @param now - Current timestamp (ms)
- * @returns Whether the sandbox has timed out and how long it's been connecting
+ * @param hasConnected - Whether this generation's bridge has connected at least once
+ * @returns Whether the sandbox has timed out and how long it's been spawning/connecting
  */
 export function evaluateConnectingTimeout(
   status: SandboxStatus,
   createdAt: number,
   config: ConnectingTimeoutConfig,
-  now: number
+  now: number,
+  hasConnected = false
 ): ConnectingTimeoutResult {
-  if (status !== "connecting") {
+  if ((status !== "connecting" && status !== "spawning") || hasConnected) {
     return { isTimedOut: false, elapsedMs: 0 };
   }
 
   const elapsedMs = now - createdAt;
   return {
     isTimedOut: elapsedMs >= config.timeoutMs,
+    elapsedMs,
+  };
+}
+
+// ==================== Boot Budget ====================
+
+/**
+ * Configuration for the boot budget: the longest a connected generation may
+ * stay booting before the control plane gives up on it.
+ */
+export interface BootBudgetConfig {
+  /** Maximum time in ms from the reservation to `ready` */
+  timeoutMs: number;
+}
+
+/**
+ * Default boot budget. Must exceed CONNECT_WATCHDOG_MS: both are measured
+ * from the reservation, and the budget only takes over once the watchdog has
+ * stood down for a connected generation. Overridable per deployment through
+ * SANDBOX_BOOT_TIMEOUT_MS.
+ */
+export const DEFAULT_BOOT_BUDGET_CONFIG: BootBudgetConfig = {
+  timeoutMs: 30 * 60 * 1000, // 30 minutes
+};
+
+/**
+ * Result of boot budget evaluation.
+ */
+export interface BootBudgetResult {
+  /** Whether the boot has run past the budget */
+  isExceeded: boolean;
+  /** Time elapsed since the reservation (ms) */
+  elapsedMs: number;
+}
+
+/**
+ * Evaluate whether a booting sandbox has exhausted its boot budget.
+ *
+ * Applies to the booting statuses only. Unlike the connect watchdog it does
+ * not stand down for a connected generation: it exists for exactly that case,
+ * a runtime that connected and then hung in `setup.sh` on an unattended
+ * session with nobody to press Stop. Named after the phase the runtime last
+ * reported by the caller, which also chooses the recovery.
+ *
+ * Pure function: no side effects.
+ */
+export function evaluateBootBudget(
+  status: SandboxStatus,
+  createdAt: number,
+  config: BootBudgetConfig,
+  now: number
+): BootBudgetResult {
+  if (status !== "connecting" && status !== "spawning") {
+    return { isExceeded: false, elapsedMs: 0 };
+  }
+
+  const elapsedMs = now - createdAt;
+  return {
+    isExceeded: elapsedMs >= config.timeoutMs,
     elapsedMs,
   };
 }
@@ -555,10 +868,7 @@ export interface ExecutionTimeoutConfig {
 }
 
 /**
- * Default: 90 minutes — matches the bridge's PROMPT_MAX_DURATION.
- * The control plane timeout should never preempt the bridge's own timeout for
- * legitimate long-running prompts. It fires only when the bridge is dead and
- * can't enforce its own timeout.
+ * Legacy fallback for sessions without a configured sandbox timeout.
  */
 export const DEFAULT_EXECUTION_TIMEOUT_MS = 90 * 60 * 1000;
 

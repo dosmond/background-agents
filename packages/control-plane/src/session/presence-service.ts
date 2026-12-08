@@ -9,7 +9,35 @@
  */
 
 import type { Logger } from "../logger";
-import type { ClientInfo, ServerMessage, ParticipantPresence } from "../types";
+import type {
+  ParticipantPresence,
+  ServerMessage,
+} from "@open-inspect/shared/types/server-messages";
+import type { ClientInfo } from "../types";
+import type { SessionMessenger } from "./messenger";
+import type { SessionWebSocket } from "../platform-ports";
+
+/** Project one participant per identity from one or more client connections. */
+function projectConnectedParticipants(connections: Iterable<ClientInfo>): ParticipantPresence[] {
+  const participants = new Map<string, ParticipantPresence>();
+  for (const connection of connections) {
+    const existing = participants.get(connection.participantId);
+    if (!existing) {
+      participants.set(connection.participantId, {
+        participantId: connection.participantId,
+        userId: connection.userId,
+        name: connection.name,
+        avatar: connection.avatar,
+        status: connection.status,
+        lastSeen: connection.lastSeen,
+      });
+      continue;
+    }
+    if (connection.status === "active") existing.status = "active";
+    if (connection.lastSeen > existing.lastSeen) existing.lastSeen = connection.lastSeen;
+  }
+  return Array.from(participants.values());
+}
 
 /**
  * Dependencies injected into PresenceService.
@@ -17,12 +45,12 @@ import type { ClientInfo, ServerMessage, ParticipantPresence } from "../types";
  */
 export interface PresenceServiceDeps {
   getAuthenticatedClients: () => IterableIterator<ClientInfo>;
-  getClientInfo: (ws: WebSocket) => ClientInfo | null;
-  broadcast: (message: ServerMessage) => void;
-  send: (ws: WebSocket, message: ServerMessage) => boolean;
-  getSandboxSocket: () => WebSocket | null;
+  messenger: SessionMessenger;
+  send: (ws: SessionWebSocket, message: ServerMessage) => boolean;
+  getSandboxSocket: () => SessionWebSocket | null;
   isSpawning: () => boolean;
-  spawnSandbox: () => Promise<void>;
+  /** Start a sandbox as a typing warm-up; lifecycle announces it only if it launches. */
+  warmSandbox: () => Promise<void>;
   log: Logger;
 }
 
@@ -35,22 +63,19 @@ export class PresenceService {
 
   /**
    * Get list of present participants.
+   *
+   * A single participant can hold multiple WebSocket connections (e.g. two
+   * browser tabs), so we dedupe by participantId: any active socket marks the
+   * participant active, and we take the most recent lastSeen across sockets.
    */
   getPresenceList(): ParticipantPresence[] {
-    return Array.from(this.deps.getAuthenticatedClients()).map((c) => ({
-      participantId: c.participantId,
-      userId: c.userId,
-      name: c.name,
-      avatar: c.avatar,
-      status: c.status,
-      lastSeen: c.lastSeen,
-    }));
+    return projectConnectedParticipants(this.deps.getAuthenticatedClients());
   }
 
   /**
    * Send presence info to a specific client.
    */
-  sendPresence(ws: WebSocket): void {
+  sendPresence(ws: SessionWebSocket): void {
     const participants = this.getPresenceList();
     this.deps.send(ws, { type: "presence_sync", participants });
   }
@@ -60,22 +85,19 @@ export class PresenceService {
    */
   broadcastPresence(): void {
     const participants = this.getPresenceList();
-    this.deps.broadcast({ type: "presence_update", participants });
+    this.deps.messenger.broadcast({ type: "presence_update", participants });
   }
 
   /**
    * Update client presence status and broadcast.
    */
   updatePresence(
-    ws: WebSocket,
+    client: ClientInfo,
     data: { status: "active" | "idle"; cursor?: { line: number; file: string } }
   ): void {
-    const client = this.deps.getClientInfo(ws);
-    if (client) {
-      client.status = data.status;
-      client.lastSeen = Date.now();
-      this.broadcastPresence();
-    }
+    client.status = data.status;
+    client.lastSeen = Date.now();
+    this.broadcastPresence();
   }
 
   /**
@@ -84,8 +106,7 @@ export class PresenceService {
   async handleTyping(): Promise<void> {
     if (!this.deps.getSandboxSocket()) {
       if (!this.deps.isSpawning()) {
-        this.deps.broadcast({ type: "sandbox_warming" });
-        await this.deps.spawnSandbox();
+        await this.deps.warmSandbox();
       }
     }
   }

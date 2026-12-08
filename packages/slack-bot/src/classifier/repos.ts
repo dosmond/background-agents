@@ -6,10 +6,28 @@
  * GitHub App installation to get the list of accessible repositories.
  */
 
-import type { Env, RepoConfig, ControlPlaneRepo, ControlPlaneReposResponse } from "../types";
+import type { Env } from "../types";
 import { normalizeRepoId } from "../utils/repo";
-import { buildInternalAuthHeaders } from "../utils/internal";
+import {
+  normalizeRoutingRules,
+  slackRoutingRuleSchema,
+  type SlackRoutingRule,
+} from "@open-inspect/shared/types/integrations";
+import {
+  controlPlaneReposResponseSchema,
+  repoConfigSchema,
+  type RepoConfig,
+} from "@open-inspect/shared/types/repository-catalog";
+import { createKvCacheStore } from "@open-inspect/shared/cache-store";
+import { createCachedResource } from "./cached-resource";
+import {
+  controlPlaneFetch,
+  fetchControlPlaneJson,
+  KV_CACHE_TTL_MS,
+  LOCAL_CACHE_TTL_MS,
+} from "./control-plane";
 import { createLogger } from "../logger";
+import { z } from "zod";
 
 const log = createLogger("repos");
 
@@ -20,25 +38,45 @@ const log = createLogger("repos");
 const FALLBACK_REPOS: RepoConfig[] = [];
 
 /**
- * Local cache TTL in milliseconds (1 minute).
- * This is shorter than the control plane's 5-minute cache because
- * the slack-bot might be restarted more frequently.
+ * Bound on the catalog fetch, because it sits on the critical path of every
+ * mention and those handlers run inside `waitUntil`. A cold control-plane cache
+ * can make `GET /repos` take tens of seconds; left unbounded it consumes the
+ * whole background-task budget and the platform cancels the remaining work
+ * mid-flight — after the "Working on..." ack has posted but before a session
+ * exists, so the request disappears with neither a session nor an error.
+ *
+ * Giving up early costs a possibly-stale catalog from the KV fallback, which is
+ * a far better outcome than dropping the request. A warm fetch takes well under
+ * a second, so this only trips when something is genuinely wrong.
  */
-const LOCAL_CACHE_TTL_MS = 60 * 1000;
+export const REPOS_FETCH_TIMEOUT_MS = 5_000;
 
 /**
  * Local in-memory cache for repos.
  */
-let localCache: {
-  repos: RepoConfig[];
-  timestamp: number;
-} | null = null;
+const localCache = new Map<
+  string,
+  {
+    repos: RepoConfig[];
+    timestamp: number;
+  }
+>();
+
+const WATCHED_CHANNELS_CACHE_KEY = "slack:watched-channels";
+
+const watchedChannelsSchema = z.array(z.string());
+
+const watchedChannelsResponseSchema = z.object({
+  channels: watchedChannelsSchema.optional(),
+});
+
+type ParsedControlPlaneRepo = z.infer<typeof controlPlaneReposResponseSchema>["repos"][number];
 
 /**
  * Convert a control plane repo to a RepoConfig.
  * Normalizes identifiers to lowercase for consistent comparison.
  */
-function toRepoConfig(repo: ControlPlaneRepo): RepoConfig {
+function toRepoConfig(repo: ParsedControlPlaneRepo): RepoConfig {
   const normalizedOwner = repo.owner.toLowerCase();
   const normalizedName = repo.name.toLowerCase();
 
@@ -64,40 +102,38 @@ function toRepoConfig(repo: ControlPlaneRepo): RepoConfig {
  * 1. Checks local in-memory cache first
  * 2. Calls the control plane GET /repos endpoint
  * 3. Falls back to FALLBACK_REPOS if the API fails
+ * Channel catalogs require a current user and bypass all caches and fallbacks.
  *
  * @param env - Cloudflare Worker environment
  * @returns Array of RepoConfig objects
  */
-export async function getAvailableRepos(env: Env, traceId?: string): Promise<RepoConfig[]> {
+export async function getAvailableRepos(
+  env: Env,
+  traceId?: string,
+  channelId?: string | null,
+  userId?: string
+): Promise<RepoConfig[]> {
+  if (channelId && !userId) return [];
+  const cacheKey = "repos:cache";
+  // Team membership and grants must be checked on every read.
+  const cached = channelId ? undefined : localCache.get(cacheKey);
   // Check local cache first
-  if (localCache && Date.now() - localCache.timestamp < LOCAL_CACHE_TTL_MS) {
-    return localCache.repos;
+  if (cached && Date.now() - cached.timestamp < LOCAL_CACHE_TTL_MS) {
+    return cached.repos;
   }
 
   const startTime = Date.now();
   try {
-    // Use service binding if available, otherwise fall back to HTTP fetch
-    let response: Response;
-
-    // Build headers with auth token if secret is configured
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-      ...(await buildInternalAuthHeaders(env.INTERNAL_CALLBACK_SECRET, traceId)),
-    };
-
-    if (env.CONTROL_PLANE) {
-      response = await env.CONTROL_PLANE.fetch("https://internal/repos", {
-        headers,
-      });
-    } else {
-      const url = `${env.CONTROL_PLANE_URL}/repos`;
-      response = await fetch(url, {
-        headers: {
-          ...headers,
-          "User-Agent": "open-inspect-slack-bot",
-        },
-      });
-    }
+    const path = channelId
+      ? `/repos?channel=${encodeURIComponent(`slack:${channelId}`)}`
+      : "/repos";
+    const response = await controlPlaneFetch(
+      env,
+      path,
+      traceId,
+      REPOS_FETCH_TIMEOUT_MS,
+      channelId ? userId : undefined
+    );
 
     if (!response.ok) {
       log.error("control_plane.fetch_repos", {
@@ -106,29 +142,40 @@ export async function getAvailableRepos(env: Env, traceId?: string): Promise<Rep
         http_status: response.status,
         duration_ms: Date.now() - startTime,
       });
-      return getFromCacheOrFallback(env);
+      return channelId ? [] : getFromCacheOrFallback(env, cacheKey);
     }
 
-    const data = (await response.json()) as ControlPlaneReposResponse;
-    const repos = data.repos.map(toRepoConfig);
-
-    // Update local cache
-    localCache = {
-      repos,
-      timestamp: Date.now(),
-    };
-
-    // Also store in KV for persistence across worker restarts
-    try {
-      await env.SLACK_KV.put("repos:cache", JSON.stringify(repos), {
-        expirationTtl: 300, // 5 minutes
-      });
-    } catch (e) {
-      log.warn("kv.put", {
+    const parsed = controlPlaneReposResponseSchema.safeParse(await response.json());
+    if (!parsed.success) {
+      log.error("control_plane.fetch_repos", {
         trace_id: traceId,
-        key_prefix: "repos_cache",
-        error: e instanceof Error ? e : new Error(String(e)),
+        outcome: "invalid_response",
+        duration_ms: Date.now() - startTime,
       });
+      return channelId ? [] : getFromCacheOrFallback(env, cacheKey);
+    }
+
+    const repos = parsed.data.repos.map(toRepoConfig);
+
+    if (!channelId) {
+      // Update local cache
+      localCache.set(cacheKey, {
+        repos,
+        timestamp: Date.now(),
+      });
+
+      // Also store in KV for persistence across worker restarts
+      try {
+        await createKvCacheStore(env.SLACK_KV).put(cacheKey, JSON.stringify(repos), {
+          ttlMs: KV_CACHE_TTL_MS,
+        });
+      } catch (e) {
+        log.warn("kv.put", {
+          trace_id: traceId,
+          key_prefix: "repos_cache",
+          error: e instanceof Error ? e : new Error(String(e)),
+        });
+      }
     }
 
     log.info("control_plane.fetch_repos", {
@@ -146,19 +193,20 @@ export async function getAvailableRepos(env: Env, traceId?: string): Promise<Rep
       error: e instanceof Error ? e : new Error(String(e)),
       duration_ms: Date.now() - startTime,
     });
-    return getFromCacheOrFallback(env);
+    return channelId ? [] : getFromCacheOrFallback(env, cacheKey);
   }
 }
 
 /**
  * Get repos from KV cache or return fallback.
  */
-async function getFromCacheOrFallback(env: Env): Promise<RepoConfig[]> {
+async function getFromCacheOrFallback(env: Env, cacheKey: string): Promise<RepoConfig[]> {
   try {
-    const cached = await env.SLACK_KV.get("repos:cache", "json");
-    if (cached && Array.isArray(cached)) {
+    const cached = await createKvCacheStore(env.SLACK_KV).get(cacheKey, "json");
+    const parsed = z.array(repoConfigSchema).safeParse(cached);
+    if (parsed.success) {
       log.info("control_plane.fetch_repos", { source: "kv_cache" });
-      return cached as RepoConfig[];
+      return parsed.data;
     }
   } catch (e) {
     log.warn("kv.get", {
@@ -178,49 +226,138 @@ async function getFromCacheOrFallback(env: Env): Promise<RepoConfig[]> {
   return FALLBACK_REPOS;
 }
 
-/**
- * Find a repository by owner and name.
- */
-export async function getRepoByFullName(
-  env: Env,
-  fullName: string,
-  traceId?: string
-): Promise<RepoConfig | undefined> {
-  const repos = await getAvailableRepos(env, traceId);
-  return repos.find((r) => r.fullName.toLowerCase() === fullName.toLowerCase());
+// Validate the response shape without rejecting unknown rule types.
+const routingRulesResponseSchema = z.object({
+  settings: z
+    .object({
+      defaults: z.object({ routingRules: z.array(z.unknown()).optional() }).optional(),
+    })
+    .nullish(),
+});
+
+function parseRoutingRules(value: unknown): SlackRoutingRule[] | null {
+  if (!Array.isArray(value)) return null;
+  const rules = value.flatMap((entry) => {
+    const parsed = slackRoutingRuleSchema.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
+  return normalizeRoutingRules(rules);
 }
 
 /**
- * Find a repository by its ID.
+ * Workspace-wide Slack routing rules (keyword → repository, environment, or no repository)
+ * from the control plane's GET /integration-settings/slack endpoint. Fails
+ * open to an empty list — no rules means no deterministic routing, the safe
+ * default. Normalizes on every path (fresh and KV-fallback) so callers see
+ * one canonical shape.
  */
-export async function getRepoById(
-  env: Env,
-  id: string,
-  traceId?: string
-): Promise<RepoConfig | undefined> {
-  const repos = await getAvailableRepos(env, traceId);
-  return repos.find((r) => r.id.toLowerCase() === id.toLowerCase());
+const routingRules = createCachedResource<SlackRoutingRule[]>({
+  name: "routing_rules",
+  kvKey: "slack:routing-rules",
+  load: async (env, traceId) => {
+    const body = await fetchControlPlaneJson(env, "/integration-settings/slack", traceId);
+    const parsed = routingRulesResponseSchema.safeParse(body);
+    return parsed.success
+      ? (parseRoutingRules(parsed.data.settings?.defaults?.routingRules) ?? [])
+      : [];
+  },
+  deserialize: parseRoutingRules,
+  fallback: [],
+});
+
+export async function getRoutingRules(env: Env, traceId?: string): Promise<SlackRoutingRule[]> {
+  return routingRules.get(env, traceId);
 }
 
 /**
- * Find repositories associated with a Slack channel.
+ * Channel IDs watched by enabled `slack_event` automations, used to pre-filter
+ * inbound channel messages. KV-backed with no in-memory tier: served from the
+ * KV last-known-good copy and refreshed from the control plane on a miss.
+ * **Fails closed** to an empty set — an unknown watch-list forwards no channel
+ * messages, so an outage pauses triggers rather than forwarding every message.
  */
-export async function getReposByChannel(
-  env: Env,
-  channelId: string,
-  traceId?: string
-): Promise<RepoConfig[]> {
-  const repos = await getAvailableRepos(env, traceId);
-  return repos.filter((r) => r.channelAssociations?.includes(channelId));
+export async function getWatchedChannels(env: Env, traceId?: string): Promise<Set<string>> {
+  const kv = createKvCacheStore(env.SLACK_KV);
+
+  try {
+    const cached = await kv.get(WATCHED_CHANNELS_CACHE_KEY, "json");
+    const parsed = watchedChannelsSchema.safeParse(cached);
+    if (parsed.success) {
+      return new Set(parsed.data);
+    }
+  } catch (e) {
+    log.warn("kv.get", {
+      key_prefix: "watched_channels_cache",
+      error: e instanceof Error ? e : new Error(String(e)),
+    });
+  }
+
+  const startTime = Date.now();
+  try {
+    const response = await controlPlaneFetch(
+      env,
+      "/integration-settings/slack/watched-channels",
+      traceId
+    );
+
+    if (!response.ok) {
+      log.warn("control_plane.fetch_watched_channels", {
+        trace_id: traceId,
+        outcome: "error",
+        http_status: response.status,
+        duration_ms: Date.now() - startTime,
+      });
+      return new Set();
+    }
+
+    const parsed = watchedChannelsResponseSchema.safeParse(await response.json());
+    if (!parsed.success) {
+      return new Set();
+    }
+    const channels = parsed.data.channels ?? [];
+
+    try {
+      await kv.put(WATCHED_CHANNELS_CACHE_KEY, JSON.stringify(channels), {
+        ttlMs: KV_CACHE_TTL_MS,
+      });
+    } catch (e) {
+      log.warn("kv.put", {
+        trace_id: traceId,
+        key_prefix: "watched_channels_cache",
+        error: e instanceof Error ? e : new Error(String(e)),
+      });
+    }
+
+    return new Set(channels);
+  } catch (e) {
+    log.warn("control_plane.fetch_watched_channels", {
+      trace_id: traceId,
+      outcome: "error",
+      error: e instanceof Error ? e : new Error(String(e)),
+      duration_ms: Date.now() - startTime,
+    });
+    return new Set();
+  }
 }
 
 /**
- * Build a description string for all available repos.
+ * Filter repos by a free-text query against their full name (case-insensitive).
+ * Returns all repos when the query is empty — the canonical filter shared by the
+ * clarification picker and the App Home branch picker.
+ */
+export function filterReposByQuery(repos: RepoConfig[], query: string | undefined): RepoConfig[] {
+  const normalizedQuery = query?.trim().toLowerCase();
+  if (!normalizedQuery) {
+    return repos;
+  }
+  return repos.filter((repo) => repo.fullName.toLowerCase().includes(normalizedQuery));
+}
+
+/**
+ * Build a description string for the given repos.
  * Used in the classification prompt.
  */
-export async function buildRepoDescriptions(env: Env, traceId?: string): Promise<string> {
-  const repos = await getAvailableRepos(env, traceId);
-
+export function buildRepoDescriptions(repos: RepoConfig[]): string {
   if (repos.length === 0) {
     return "No repositories are currently available.";
   }
@@ -239,8 +376,11 @@ export async function buildRepoDescriptions(env: Env, traceId?: string): Promise
 }
 
 /**
- * Clear local cache (for testing or forced refresh).
+ * Clear this module's in-memory caches — repos and routing rules (for testing
+ * or forced refresh). Environments have their own clear in
+ * classifier/environments.ts.
  */
 export function clearLocalCache(): void {
-  localCache = null;
+  localCache.clear();
+  routingRules.invalidate();
 }

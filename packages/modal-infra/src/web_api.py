@@ -11,26 +11,308 @@ SECURITY: All sensitive endpoints require authentication via HMAC-signed tokens.
 The control plane must include an Authorization header with a valid token.
 """
 
-import os
-import re
+import asyncio
+import math
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Annotated, Any, Self
 
 from fastapi import Header, HTTPException
 from modal import fastapi_endpoint
+from modal.exception import TimeoutError as ModalTimeoutError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from sandbox_runtime.auth import AuthConfigurationError, verify_internal_token
+from sandbox_runtime.repo_config import RepoConfigError, parse_repositories
 
 from .app import (
     app,
     function_image,
-    github_app_secrets,
-    inspect_volume,
     internal_api_secret,
     validate_control_plane_url,
 )
-from .auth import AuthConfigurationError, verify_internal_token
 from .log_config import configure_logging, get_logger
+from .sandbox.launch_policy import (
+    DockerImageUnavailableError,
+    InvalidDockerSettingsError,
+    ModalBackend,
+)
+from .sandbox.manager import VMAllocationOutcome
 
 configure_logging()
 log = get_logger("web_api")
+IMAGE_BUILD_FINALIZATION_GRACE_SECONDS = 10 * 60
+
+
+class _ModalRequestModel(BaseModel):
+    # Ignore new top-level keys so old Modal deployments remain compatible
+    # while control-plane instances roll forward.
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+
+NonEmptyString = Annotated[str, Field(min_length=1)]
+
+
+class SnapshotBuildSandboxRequest(_ModalRequestModel):
+    build_id: NonEmptyString
+    provider_session_id: NonEmptyString
+
+
+class BuildRepositoryRequest(_ModalRequestModel):
+    repo_owner: NonEmptyString
+    repo_name: NonEmptyString
+    branch: NonEmptyString
+    base_sha: str | None = None
+
+
+class CreateBuildSandboxRequest(_ModalRequestModel):
+    scope_kind: NonEmptyString
+    scope_id: NonEmptyString
+    build_id: NonEmptyString
+    repositories: list[BuildRepositoryRequest]
+    callback_url: NonEmptyString
+    failure_callback_url: NonEmptyString
+    clone_token: str | None = None
+    clone_host: NonEmptyString
+    clone_username: NonEmptyString
+    user_env_vars: dict[str, str] | None = None
+    build_execution_timeout_seconds: int | None = None
+    provider_session_timeout_seconds: int | None = None
+    sandbox_settings: dict[str, Any] | None = None
+    sandbox_backend: ModalBackend = "modal"
+
+
+class StartBuildSandboxRequest(_ModalRequestModel):
+    build_id: NonEmptyString
+    provider_session_id: NonEmptyString
+    callback_token: NonEmptyString
+
+
+class TerminateBuildSandboxRequest(_ModalRequestModel):
+    build_id: NonEmptyString
+    provider_session_id: NonEmptyString
+    reason: NonEmptyString
+
+
+class InteractiveRepositoryRequest(_ModalRequestModel):
+    repo_owner: NonEmptyString
+    repo_name: NonEmptyString
+    branch: str | None = None
+    base_sha: str | None = None
+
+
+class RestoreRepositoryRequest(InteractiveRepositoryRequest):
+    model_config = ConfigDict(extra="allow", strict=True)
+
+
+class _RepositoryContextModel(_ModalRequestModel):
+    repo_owner: str | None = None
+    repo_name: str | None = None
+
+    @model_validator(mode="after")
+    def validate_repository_context(self) -> Self:
+        self.repo_owner, self.repo_name = _normalize_optional_repository_context(
+            self.repo_owner, self.repo_name
+        )
+        return self
+
+
+class CreateSandboxRequest(_RepositoryContextModel):
+    session_id: NonEmptyString
+    sandbox_id: str | None = None
+    control_plane_url: NonEmptyString
+    sandbox_auth_token: NonEmptyString
+    clone_host: NonEmptyString
+    clone_username: NonEmptyString
+    agent_session_id: str | None = None
+    opencode_session_id: str | None = None
+    harness: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    branch: str | None = None
+    base_sha: str | None = None
+    mcp_servers: list[dict[str, Any]] | None = None
+    repositories: list[InteractiveRepositoryRequest] | None = None
+    working_branch_name: str | None = None
+    user_env_vars: dict[str, str] | None = None
+    repo_image_id: str | None = None
+    repo_image_sha: str | None = None
+    timeout_seconds: int | None = Field(default=None, gt=0)
+    code_server_enabled: bool = False
+    vnc_enabled: bool | None = None
+    agent_slack_notify_enabled: bool = False
+    sandbox_settings: dict[str, Any] | None = None
+    sandbox_backend: ModalBackend = "modal"
+    retire_sandbox_id: str | None = None
+    launch_deadline_at_ms: int | None = Field(default=None, gt=0)
+
+
+class RestoreSessionConfigRequest(_RepositoryContextModel):
+    # Snapshot SESSION_CONFIG may contain fields introduced by a newer control
+    # plane, so preserve unknown nested keys while validating known launch data.
+    model_config = ConfigDict(extra="allow", strict=True)
+
+    session_id: str | None = None
+    branch: str | None = None
+    base_sha: str | None = None
+    agent_session_id: str | None = None
+    opencode_session_id: str | None = None
+    harness: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    mcp_servers: list[dict[str, Any]] | None = None
+    repositories: list[RestoreRepositoryRequest] | None = None
+    working_branch_name: str | None = None
+
+
+class RestoreSandboxRequest(_ModalRequestModel):
+    snapshot_image_id: NonEmptyString
+    session_config: RestoreSessionConfigRequest
+    sandbox_id: str | None = None
+    control_plane_url: NonEmptyString
+    sandbox_auth_token: NonEmptyString
+    clone_host: NonEmptyString
+    clone_username: NonEmptyString
+    user_env_vars: dict[str, str] | None = None
+    timeout_seconds: int | None = Field(default=None, gt=0)
+    code_server_enabled: bool = False
+    vnc_enabled: bool | None = None
+    agent_slack_notify_enabled: bool = False
+    sandbox_settings: dict[str, Any] | None = None
+    sandbox_backend: ModalBackend = "modal"
+    retire_sandbox_id: str | None = None
+    launch_deadline_at_ms: int | None = Field(default=None, gt=0)
+
+
+class ResolveVMSandboxRequest(_ModalRequestModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    session_id: NonEmptyString
+    sandbox_id: NonEmptyString
+
+
+@dataclass
+class _EndpointExecution:
+    endpoint_name: str
+    trace_id: str | None
+    request_id: str | None
+    log_fields: dict[str, object] = field(default_factory=dict)
+    start_time: float = field(default_factory=time.time)
+    http_status: int = 500
+    outcome: str = "error"
+
+
+@asynccontextmanager
+async def _execute_endpoint(
+    *,
+    endpoint_name: str,
+    authorization: str | None,
+    trace_id: str | None,
+    request_id: str | None,
+    **log_fields: object,
+) -> AsyncIterator[_EndpointExecution]:
+    execution = _EndpointExecution(
+        endpoint_name=endpoint_name,
+        trace_id=trace_id,
+        request_id=request_id,
+        log_fields=log_fields,
+    )
+    try:
+        require_auth(authorization)
+        yield execution
+        execution.http_status = 200
+        execution.outcome = "success"
+    except asyncio.CancelledError:
+        execution.http_status = 499
+        raise
+    except HTTPException as e:
+        execution.http_status = e.status_code
+        execution.outcome = "error"
+        raise
+    except InvalidDockerSettingsError as e:
+        execution.http_status = 400
+        execution.outcome = "error"
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except DockerImageUnavailableError as e:
+        # Not provisioned on this deployment: a permanent, actionable failure
+        # for the request, never a reason to launch the default sandbox.
+        execution.http_status = 501
+        execution.outcome = "error"
+        raise HTTPException(status_code=501, detail="docker_not_available") from e
+    except VMAllocationOutcome as e:
+        execution.http_status = 409
+        execution.outcome = "error"
+        raise HTTPException(status_code=execution.http_status, detail=e.detail) from e
+    except Exception as e:
+        execution.http_status = 500
+        execution.outcome = "error"
+        log.error(
+            "api.error",
+            exc=e,
+            endpoint_name=execution.endpoint_name,
+            trace_id=execution.trace_id,
+            request_id=execution.request_id,
+            **execution.log_fields,
+        )
+        raise HTTPException(status_code=500, detail="Internal server error") from e
+    finally:
+        log.info(
+            "modal.http_request",
+            http_method="POST",
+            http_path=f"/{execution.endpoint_name}",
+            http_status=execution.http_status,
+            duration_ms=int((time.time() - execution.start_time) * 1000),
+            outcome=execution.outcome,
+            endpoint_name=execution.endpoint_name,
+            trace_id=execution.trace_id,
+            request_id=execution.request_id,
+            **execution.log_fields,
+        )
+
+
+def _parse_request[RequestModelT: BaseModel](
+    model: type[RequestModelT], request: dict[str, object]
+) -> RequestModelT:
+    try:
+        return model.model_validate(request)
+    except ValidationError as e:
+        error = e.errors(include_input=False)[0]
+        location = error["loc"]
+        field = str(location[0]) if location else "request"
+        error_type = error["type"]
+        if field == "repositories":
+            detail = {
+                "list_type": "repositories must be a list",
+                "model_type": "repositories entries must be objects",
+                "missing": "repositories entries require repo_owner, repo_name, and branch",
+                "string_too_short": (
+                    "repositories entries require repo_owner, repo_name, and branch"
+                ),
+                "string_type": "repositories entry fields must be strings",
+            }.get(error_type, "repositories has an invalid value")
+        elif field == "user_env_vars":
+            detail = {
+                "dict_type": "user_env_vars must be an object",
+                "string_type": "user_env_vars values must be strings",
+            }.get(error_type, "user_env_vars has an invalid value")
+        elif field == "timeout_seconds":
+            detail = "timeout_seconds must be a positive integer"
+        elif error_type == "extra_forbidden":
+            detail = f"{field} is not allowed"
+        elif len(location) > 1:
+            detail = f"{field} has an invalid value"
+        else:
+            detail = {
+                "missing": f"{field} is required",
+                "string_too_short": f"{field} is required",
+                "string_type": f"{field} must be a string",
+                "int_type": f"{field} must be an integer",
+                "bool_type": f"{field} must be a boolean",
+            }.get(error_type, f"{field} has an invalid value")
+        raise HTTPException(status_code=400, detail=detail) from None
 
 
 def require_auth(authorization: str | None) -> None:
@@ -57,41 +339,6 @@ def require_auth(authorization: str | None) -> None:
         )
 
 
-def _resolve_clone_token() -> str | None:
-    """Resolve a VCS clone token based on SCM_PROVIDER.
-
-    - "gitlab": reads GITLAB_ACCESS_TOKEN from the environment.
-    - "github" (default): generates a short-lived GitHub App installation token.
-
-    Returns None if credentials are missing or token generation fails.
-    """
-    from .auth import generate_installation_token
-
-    scm_provider = os.environ.get("SCM_PROVIDER", "github")
-
-    if scm_provider == "gitlab":
-        token = os.environ.get("GITLAB_ACCESS_TOKEN")
-        if not token:
-            log.warn("gitlab.token_missing")
-        return token
-
-    try:
-        app_id = os.environ.get("GITHUB_APP_ID")
-        private_key = os.environ.get("GITHUB_APP_PRIVATE_KEY")
-        installation_id = os.environ.get("GITHUB_APP_INSTALLATION_ID")
-
-        if app_id and private_key and installation_id:
-            return generate_installation_token(
-                app_id=app_id,
-                private_key=private_key,
-                installation_id=installation_id,
-            )
-    except Exception as e:
-        log.warn("github.token_error", exc=e)
-
-    return None
-
-
 def require_valid_control_plane_url(url: str | None) -> None:
     """
     Validate control_plane_url, raising HTTPException on failure.
@@ -105,98 +352,53 @@ def require_valid_control_plane_url(url: str | None) -> None:
     if url and not validate_control_plane_url(url):
         raise HTTPException(
             status_code=400,
-            detail=f"Invalid control_plane_url: {url}. URL must match allowed patterns.",
+            detail="Invalid control_plane_url: URL must match allowed patterns.",
         )
 
 
-_PORCELAIN_RE = re.compile(r"^(?P<xy>.{2}) (?P<path>.+)$")
-_NUMSTAT_RE = re.compile(r"^(?P<add>\d+|-)\t(?P<del>\d+|-)\t(?P<path>.+)$")
-
-
-def _normalize_path(raw_path: str) -> tuple[str, str | None]:
-    """Normalize git porcelain paths, including rename syntax."""
-    if " -> " not in raw_path:
-        return raw_path, None
-    old_path, new_path = raw_path.split(" -> ", 1)
-    return new_path, old_path
-
-
-def parse_git_status_porcelain(output: str) -> list[dict]:
-    """Parse `git status --porcelain=v1` output into structured rows."""
-    rows: list[dict] = []
-    for line in output.splitlines():
-        if not line.strip():
-            continue
-        match = _PORCELAIN_RE.match(line)
-        if not match:
-            continue
-
-        xy = match.group("xy")
-        raw_path = match.group("path")
-        path, old_path = _normalize_path(raw_path)
-
-        status_code = "modified"
-        if xy == "??":
-            status_code = "untracked"
-        elif "R" in xy:
-            status_code = "renamed"
-        elif "A" in xy:
-            status_code = "added"
-        elif "D" in xy:
-            status_code = "deleted"
-
-        rows.append(
-            {
-                "filename": path,
-                "old_filename": old_path,
-                "status": status_code,
-            }
+def _normalize_optional_repository_context(
+    repo_owner: str | None, repo_name: str | None
+) -> tuple[str | None, str | None]:
+    normalized_owner = repo_owner.strip() if isinstance(repo_owner, str) else None
+    normalized_name = repo_name.strip() if isinstance(repo_name, str) else None
+    normalized_owner = normalized_owner or None
+    normalized_name = normalized_name or None
+    if (normalized_owner is None) != (normalized_name is None):
+        raise HTTPException(
+            status_code=400,
+            detail="repo_owner and repo_name must be provided together",
         )
-
-    return rows
-
-
-def parse_git_numstat(output: str) -> dict[str, dict[str, int]]:
-    """Parse `git diff --numstat` output into per-file additions/deletions."""
-    stats: dict[str, dict[str, int]] = {}
-    for line in output.splitlines():
-        if not line.strip():
-            continue
-        match = _NUMSTAT_RE.match(line)
-        if not match:
-            continue
-        add_raw = match.group("add")
-        del_raw = match.group("del")
-        path = match.group("path")
-        stats[path] = {
-            "additions": 0 if add_raw == "-" else int(add_raw),
-            "deletions": 0 if del_raw == "-" else int(del_raw),
-        }
-    return stats
+    return normalized_owner, normalized_name
 
 
-def _repo_command(cmd: str) -> str:
+def _session_config_from_create_request(
+    request: dict, *, repo_owner: str | None, repo_name: str | None
+):
+    """Build the create-path SessionConfig from the flat wire request.
+
+    Create is a lossy reconstruction — the manager re-serializes this typed
+    model into SESSION_CONFIG — while restore forwards its session_config
+    dict verbatim. Wire fields share their names with SessionConfig fields,
+    so the model's own field list drives the pickup: a new field only needs
+    the SessionConfig change, not another line here. repo_owner/repo_name
+    are set from the normalized pair, never the raw request.
     """
-    Build a command that resolves repo root under /workspace before running git.
-    """
-    return (
-        "set -euo pipefail; "
-        "repo_dir=$(python - <<'PY'\n"
-        "from pathlib import Path\n"
-        "repo_dirs = list(Path('/workspace').glob('*/.git'))\n"
-        "print(repo_dirs[0].parent if repo_dirs else '')\n"
-        "PY\n"
-        "); "
-        "if [ -z \"$repo_dir\" ]; then echo 'REPO_NOT_FOUND' >&2; exit 2; fi; "
-        'cd "$repo_dir"; '
-        f"{cmd}"
-    )
+    from .sandbox import SessionConfig
+
+    fields = {
+        name: request[name]
+        for name in SessionConfig.model_fields
+        if name in request and request[name] is not None
+    }
+    fields["repo_owner"] = repo_owner
+    fields["repo_name"] = repo_name
+    return SessionConfig(**fields)
 
 
 @app.function(
     image=function_image,
-    volumes={"/data": inspect_volume},
-    secrets=[github_app_secrets, internal_api_secret],
+    secrets=[internal_api_secret],
+    timeout=150,
 )
 @fastapi_endpoint(method="POST")
 async def api_create_sandbox(
@@ -220,57 +422,82 @@ async def api_create_sandbox(
         "repo_name": "...",
         "control_plane_url": "...",
         "sandbox_auth_token": "...",
-        "snapshot_id": null,
+        "clone_host": "github.com",
+        "clone_username": "x-access-token",
         "provider": "anthropic",
-        "model": "claude-sonnet-4-6"
+        "model": "claude-sonnet-5-5"
     }
     """
-    start_time = time.time()
-    http_status = 200
-    outcome = "success"
+    async with _execute_endpoint(
+        endpoint_name="api_create_sandbox",
+        authorization=authorization,
+        trace_id=x_trace_id,
+        request_id=x_request_id,
+        session_id=x_session_id,
+        sandbox_id=x_sandbox_id,
+    ):
+        parsed_request = _parse_request(CreateSandboxRequest, request)
+        require_valid_control_plane_url(parsed_request.control_plane_url)
 
-    require_auth(authorization)
-
-    control_plane_url = request.get("control_plane_url")
-    require_valid_control_plane_url(control_plane_url)
-
-    try:
-        # Import types and manager directly
-        from .sandbox import SessionConfig
-        from .sandbox.manager import SandboxConfig, SandboxManager
+        from .sandbox.manager import (
+            DEFAULT_SANDBOX_TIMEOUT_SECONDS,
+            DEFAULT_VNC_ENABLED,
+            RepositoryImageUnavailableError,
+            SandboxConfig,
+            SandboxManager,
+        )
 
         manager = SandboxManager()
-
-        clone_token = _resolve_clone_token()
-
-        session_config = SessionConfig(
-            session_id=request.get("session_id"),
-            repo_owner=request.get("repo_owner"),
-            repo_name=request.get("repo_name"),
-            branch=request.get("branch"),
-            opencode_session_id=request.get("opencode_session_id"),
-            provider=request.get("provider", "anthropic"),
-            model=request.get("model", "claude-sonnet-4-6"),
+        repo_owner = parsed_request.repo_owner
+        repo_name = parsed_request.repo_name
+        session_config = _session_config_from_create_request(
+            request, repo_owner=repo_owner, repo_name=repo_name
         )
 
         config = SandboxConfig(
-            repo_owner=request.get("repo_owner"),
-            repo_name=request.get("repo_name"),
-            sandbox_id=request.get("sandbox_id"),  # Use control-plane-provided ID for auth
-            snapshot_id=request.get("snapshot_id"),
+            repo_owner=repo_owner,
+            repo_name=repo_name,
+            sandbox_id=parsed_request.sandbox_id,
             session_config=session_config,
-            control_plane_url=control_plane_url,
-            sandbox_auth_token=request.get("sandbox_auth_token"),
-            clone_token=clone_token,
-            user_env_vars=request.get("user_env_vars") or None,
-            mcp_config=request.get("mcp_config") or None,
-            repo_image_id=request.get("repo_image_id") or None,
-            repo_image_sha=request.get("repo_image_sha") or None,
-            code_server_enabled=bool(request.get("code_server_enabled", False)),
-            settings=request.get("sandbox_settings") or None,
+            control_plane_url=parsed_request.control_plane_url,
+            sandbox_auth_token=parsed_request.sandbox_auth_token,
+            clone_host=parsed_request.clone_host,
+            clone_username=parsed_request.clone_username,
+            user_env_vars=parsed_request.user_env_vars or None,
+            repo_image_id=parsed_request.repo_image_id or None,
+            repo_image_sha=parsed_request.repo_image_sha or None,
+            code_server_enabled=parsed_request.code_server_enabled,
+            vnc_enabled=(
+                parsed_request.vnc_enabled
+                if parsed_request.vnc_enabled is not None
+                else DEFAULT_VNC_ENABLED
+            ),
+            agent_slack_notify_enabled=parsed_request.agent_slack_notify_enabled,
+            settings=parsed_request.sandbox_settings or None,
+            sandbox_backend=parsed_request.sandbox_backend,
+            timeout_seconds=(
+                parsed_request.timeout_seconds
+                if parsed_request.timeout_seconds is not None
+                else DEFAULT_SANDBOX_TIMEOUT_SECONDS
+            ),
+            retire_sandbox_id=parsed_request.retire_sandbox_id or None,
+            launch_deadline_at_ms=parsed_request.launch_deadline_at_ms,
         )
 
-        handle = await manager.create_sandbox(config)
+        try:
+            handle = await manager.create_sandbox(config)
+        except RepositoryImageUnavailableError as e:
+            cause = e.__cause__ or e
+            log.error(
+                "sandbox.repository_image_unavailable",
+                cause_type=type(cause).__name__,
+                cause_message=str(cause),
+                trace_id=x_trace_id,
+                request_id=x_request_id,
+                session_id=x_session_id,
+                sandbox_id=x_sandbox_id,
+            )
+            raise HTTPException(status_code=410, detail="Repository image unavailable") from e
 
         return {
             "success": True,
@@ -281,39 +508,18 @@ async def api_create_sandbox(
                 "created_at": handle.created_at,
                 "code_server_url": handle.code_server_url,
                 "code_server_password": handle.code_server_password,
+                "vnc_url": handle.vnc_url,
+                "vnc_password": handle.vnc_password,
                 "ttyd_url": handle.ttyd_url,
                 "tunnel_urls": handle.tunnel_urls,
+                "sandbox_backend": handle.sandbox_backend,
             },
         }
-    except Exception as e:
-        outcome = "error"
-        http_status = 500
-        log.error("api.error", exc=e, endpoint_name="api_create_sandbox")
-        return {"success": False, "error": str(e)}
-    finally:
-        duration_ms = int((time.time() - start_time) * 1000)
-        log.info(
-            "modal.http_request",
-            http_method="POST",
-            http_path="/api_create_sandbox",
-            http_status=http_status,
-            duration_ms=duration_ms,
-            outcome=outcome,
-            endpoint_name="api_create_sandbox",
-            trace_id=x_trace_id,
-            request_id=x_request_id,
-            session_id=x_session_id,
-            sandbox_id=x_sandbox_id,
-        )
 
 
-@app.function(
-    image=function_image,
-    volumes={"/data": inspect_volume},
-    secrets=[internal_api_secret],
-)
+@app.function(image=function_image, secrets=[internal_api_secret], timeout=150)
 @fastapi_endpoint(method="POST")
-async def api_warm_sandbox(
+async def api_resolve_vm_sandbox(
     request: dict,
     authorization: str | None = Header(None),
     x_trace_id: str | None = Header(None),
@@ -321,64 +527,46 @@ async def api_warm_sandbox(
     x_session_id: str | None = Header(None),
     x_sandbox_id: str | None = Header(None),
 ) -> dict:
+    """Authenticated lookup-only VM recovery by session and generation; no create or retire.
+
+    POST body: {"session_id": "...", "sandbox_id": "..."}. No secrets or launch settings.
     """
-    HTTP endpoint to warm a sandbox.
-
-    Requires authentication via Authorization header.
-
-    POST body:
-    {
-        "repo_owner": "...",
-        "repo_name": "...",
-        "control_plane_url": "..."
-    }
-    """
-    start_time = time.time()
-    http_status = 200
-    outcome = "success"
-
-    require_auth(authorization)
-
-    control_plane_url = request.get("control_plane_url", "")
-    require_valid_control_plane_url(control_plane_url)
-
-    try:
+    async with _execute_endpoint(
+        endpoint_name="api_resolve_vm_sandbox",
+        authorization=authorization,
+        trace_id=x_trace_id,
+        request_id=x_request_id,
+        session_id=x_session_id,
+        sandbox_id=x_sandbox_id,
+    ):
+        parsed = _parse_request(ResolveVMSandboxRequest, request)
         from .sandbox.manager import SandboxManager
 
-        manager = SandboxManager()
-        handle = await manager.warm_sandbox(
-            repo_owner=request.get("repo_owner"),
-            repo_name=request.get("repo_name"),
-            control_plane_url=control_plane_url,
-        )
-
+        handle = await SandboxManager().resolve_vm_sandbox(parsed.session_id, parsed.sandbox_id)
         return {
             "success": True,
             "data": {
                 "sandbox_id": handle.sandbox_id,
-                "status": handle.status.value,
+                "modal_object_id": handle.modal_object_id,
+                "code_server_url": handle.code_server_url,
+                "code_server_password": handle.code_server_password,
+                "vnc_url": handle.vnc_url,
+                "vnc_password": handle.vnc_password,
+                "ttyd_url": handle.ttyd_url,
+                "tunnel_urls": handle.tunnel_urls,
+                "sandbox_backend": handle.sandbox_backend,
             },
         }
-    except Exception as e:
-        outcome = "error"
-        http_status = 500
-        log.error("api.error", exc=e, endpoint_name="api_warm_sandbox")
-        return {"success": False, "error": str(e)}
-    finally:
-        duration_ms = int((time.time() - start_time) * 1000)
-        log.info(
-            "modal.http_request",
-            http_method="POST",
-            http_path="/api_warm_sandbox",
-            http_status=http_status,
-            duration_ms=duration_ms,
-            outcome=outcome,
-            endpoint_name="api_warm_sandbox",
-            trace_id=x_trace_id,
-            request_id=x_request_id,
-            session_id=x_session_id,
-            sandbox_id=x_sandbox_id,
-        )
+
+
+@app.function(image=function_image)
+def deployment_vm_image() -> str | None:
+    """Private SDK-only deployment handshake; preserve capability across selector cutover."""
+    import os
+
+    from .images.base import DOCKER_IMAGE_ID_ENV
+
+    return os.environ.get(DOCKER_IMAGE_ID_ENV)
 
 
 @app.function(image=function_image)
@@ -388,63 +576,23 @@ def api_health() -> dict:
     return {"success": True, "data": {"status": "healthy", "service": "open-inspect-modal"}}
 
 
-@app.function(
-    image=function_image,
-    volumes={"/data": inspect_volume},
-    secrets=[internal_api_secret],
-)
-@fastapi_endpoint(method="GET")
-def api_snapshot(
-    repo_owner: str,
-    repo_name: str,
-    authorization: str | None = Header(None),
-    x_trace_id: str | None = Header(None),
-    x_request_id: str | None = Header(None),
-    x_session_id: str | None = Header(None),
-    x_sandbox_id: str | None = Header(None),
-) -> dict:
-    """
-    Get latest snapshot for a repository.
+def _snapshot_timeout_seconds(request: dict[str, Any]) -> float:
+    """Bound a capture by the caller's deadline without extending it."""
+    from .sandbox.manager import SNAPSHOT_FILESYSTEM_TIMEOUT_SECONDS
 
-    Requires authentication via Authorization header.
-
-    Query params: ?repo_owner=...&repo_name=...
-    """
-    start_time = time.time()
-    http_status = 200
-    outcome = "success"
-
-    require_auth(authorization)
-
-    try:
-        from .registry.store import SnapshotStore
-
-        store = SnapshotStore()
-        snapshot = store.get_latest_snapshot(repo_owner, repo_name)
-
-        if snapshot:
-            return {"success": True, "data": snapshot.model_dump()}
-        return {"success": True, "data": None}
-    except Exception as e:
-        outcome = "error"
-        http_status = 500
-        log.error("api.error", exc=e, endpoint_name="api_snapshot")
-        return {"success": False, "error": str(e)}
-    finally:
-        duration_ms = int((time.time() - start_time) * 1000)
-        log.info(
-            "modal.http_request",
-            http_method="GET",
-            http_path="/api_snapshot",
-            http_status=http_status,
-            duration_ms=duration_ms,
-            outcome=outcome,
-            endpoint_name="api_snapshot",
-            trace_id=x_trace_id,
-            request_id=x_request_id,
-            session_id=x_session_id,
-            sandbox_id=x_sandbox_id,
-        )
+    deadline_at_ms = request.get("deadline_at_ms")
+    if deadline_at_ms is None:
+        return SNAPSHOT_FILESYSTEM_TIMEOUT_SECONDS
+    if (
+        isinstance(deadline_at_ms, bool)
+        or not isinstance(deadline_at_ms, (int, float))
+        or not math.isfinite(deadline_at_ms)
+    ):
+        raise HTTPException(status_code=400, detail="deadline_at_ms must be a number")
+    timeout_seconds = (float(deadline_at_ms) / 1000) - time.time()
+    if timeout_seconds <= 0:
+        raise HTTPException(status_code=408, detail="snapshot deadline expired")
+    return timeout_seconds
 
 
 @app.function(image=function_image, secrets=[internal_api_secret])
@@ -468,9 +616,7 @@ async def api_snapshot_sandbox(
 
     POST body:
     {
-        "sandbox_id": "...",
-        "session_id": "...",
-        "reason": "execution_complete" | "pre_timeout" | "heartbeat_timeout"
+        "sandbox_id": "..."
     }
 
     Returns:
@@ -478,74 +624,180 @@ async def api_snapshot_sandbox(
         "success": true,
         "data": {
             "image_id": "...",
-            "sandbox_id": "...",
-            "session_id": "...",
-            "reason": "..."
+            "sandbox_id": "..."
         }
     }
     """
-    start_time = time.time()
-    http_status = 200
-    outcome = "success"
+    async with _execute_endpoint(
+        endpoint_name="api_snapshot_sandbox",
+        authorization=authorization,
+        trace_id=x_trace_id,
+        request_id=x_request_id,
+        session_id=x_session_id,
+        sandbox_id=x_sandbox_id,
+    ) as execution:
+        sandbox_id = request.get("sandbox_id")
+        execution.log_fields["sandbox_id"] = x_sandbox_id or sandbox_id
+        if not sandbox_id:
+            raise HTTPException(status_code=400, detail="sandbox_id is required")
 
-    require_auth(authorization)
-
-    sandbox_id = request.get("sandbox_id")
-    if not sandbox_id:
-        raise HTTPException(status_code=400, detail="sandbox_id is required")
-
-    try:
         from .sandbox.manager import SandboxManager
 
-        session_id = request.get("session_id")
-        reason = request.get("reason", "manual")
+        manager = SandboxManager()
+        deadline_at_ms = request.get("deadline_at_ms")
+        timeout_seconds = _snapshot_timeout_seconds(request)
+        if request.get("sandbox_backend") == "modal-vm":
+            raise HTTPException(status_code=400, detail="Use the VM snapshot endpoint")
+        try:
+            async with asyncio.timeout(timeout_seconds):
+                handle = await manager.get_sandbox_by_id(sandbox_id)
+                if not handle:
+                    raise HTTPException(status_code=404, detail=f"Sandbox not found: {sandbox_id}")
+                if handle.sandbox_backend == "modal-vm":
+                    raise HTTPException(status_code=400, detail="Use the VM snapshot endpoint")
+                if deadline_at_ms is None:
+                    image_id = await manager.take_snapshot(handle)
+                else:
+                    image_id = await manager.take_snapshot(handle, timeout_seconds=timeout_seconds)
+        except (TimeoutError, ModalTimeoutError) as exc:
+            raise HTTPException(status_code=408, detail="snapshot deadline expired") from exc
+        return {
+            "success": True,
+            "data": {
+                "source_stopped": False,
+                "image_id": image_id,
+                "sandbox_id": sandbox_id,
+            },
+        }
+
+
+@app.function(image=function_image, secrets=[internal_api_secret])
+@fastapi_endpoint(method="POST")
+async def api_snapshot_vm_sandbox(
+    request: dict[str, Any],
+    authorization: str | None = Header(None),
+    x_trace_id: str | None = Header(None),
+    x_request_id: str | None = Header(None),
+    x_session_id: str | None = Header(None),
+    x_sandbox_id: str | None = Header(None),
+) -> dict[str, Any]:
+    """Capture a prepared VM without retiring it; the control plane owns retirement."""
+    async with _execute_endpoint(
+        endpoint_name="api_snapshot_vm_sandbox",
+        authorization=authorization,
+        trace_id=x_trace_id,
+        request_id=x_request_id,
+        session_id=x_session_id,
+        sandbox_id=x_sandbox_id,
+    ) as execution:
+        sandbox_id = request.get("sandbox_id")
+        execution.log_fields["sandbox_id"] = x_sandbox_id or sandbox_id
+        if not isinstance(sandbox_id, str) or not sandbox_id:
+            raise HTTPException(status_code=400, detail="sandbox_id is required")
+        if request.get("sandbox_backend") != "modal-vm":
+            raise HTTPException(status_code=400, detail="modal-vm backend confirmation is required")
+
+        from .sandbox.manager import SandboxManager
 
         manager = SandboxManager()
+        timeout_seconds = _snapshot_timeout_seconds(request)
+        try:
+            async with asyncio.timeout(timeout_seconds):
+                handle = await manager.get_sandbox_by_id(sandbox_id)
+                if handle is None or handle.sandbox_backend != "modal-vm":
+                    raise HTTPException(status_code=400, detail="Terminal capture requires a VM")
+                source_id = handle.modal_object_id
+                if not source_id:
+                    raise HTTPException(status_code=500, detail="VM source ID is unavailable")
+                image_id = await manager.take_snapshot(handle, timeout_seconds=timeout_seconds)
+        except (TimeoutError, ModalTimeoutError) as exc:
+            raise HTTPException(status_code=408, detail="snapshot deadline expired") from exc
+        return {
+            "success": True,
+            "data": {
+                "source_stopped": False,
+                "source_id": source_id,
+                "image_id": image_id,
+                "sandbox_id": sandbox_id,
+            },
+        }
 
-        # Get the sandbox handle by ID
-        handle = await manager.get_sandbox_by_id(sandbox_id)
-        if not handle:
-            raise HTTPException(status_code=404, detail=f"Sandbox not found: {sandbox_id}")
 
-        # Take filesystem snapshot using Modal's native API (sync method)
-        image_id = manager.take_snapshot(handle)
+@app.function(image=function_image, secrets=[internal_api_secret])
+@fastapi_endpoint(method="POST")
+async def api_stop_sandbox(
+    request: dict[str, Any],
+    authorization: str | None = Header(None),
+    x_trace_id: str | None = Header(None),
+    x_request_id: str | None = Header(None),
+    x_session_id: str | None = Header(None),
+    x_sandbox_id: str | None = Header(None),
+) -> dict[str, Any]:
+    """Explicitly terminate a session sandbox through the authenticated API."""
+    sandbox_id = request.get("sandbox_id")
+    async with _execute_endpoint(
+        endpoint_name="api_stop_sandbox",
+        authorization=authorization,
+        trace_id=x_trace_id,
+        request_id=x_request_id,
+        session_id=x_session_id,
+        sandbox_id=x_sandbox_id or sandbox_id,
+    ):
+        if not isinstance(sandbox_id, str) or not sandbox_id:
+            raise HTTPException(status_code=400, detail="sandbox_id is required")
+        from .sandbox.manager import PendingVMReferenceNotVisible, SandboxManager
 
+        try:
+            await SandboxManager().stop_sandbox(sandbox_id)
+        except PendingVMReferenceNotVisible as e:
+            raise HTTPException(status_code=409, detail="pending_reference_not_visible") from e
+        return {"success": True, "data": {"terminated": True}}
+
+
+@app.function(image=function_image, secrets=[internal_api_secret])
+@fastapi_endpoint(method="POST")
+async def api_snapshot_build_sandbox(
+    request: dict[str, object],
+    authorization: str | None = Header(None),
+    x_trace_id: str | None = Header(None),
+    x_request_id: str | None = Header(None),
+) -> dict:
+    """Snapshot the exact provider session bound to an image build."""
+    async with _execute_endpoint(
+        endpoint_name="api_snapshot_build_sandbox",
+        authorization=authorization,
+        trace_id=x_trace_id,
+        request_id=x_request_id,
+        build_id=request.get("build_id"),
+        sandbox_id=request.get("provider_session_id"),
+    ) as execution:
+        from .sandbox.build_session import (
+            BuildSessionNotFoundError,
+            ModalBuildSessionService,
+        )
+
+        parsed_request = _parse_request(SnapshotBuildSandboxRequest, request)
+        build_id = parsed_request.build_id
+        provider_session_id = parsed_request.provider_session_id
+        execution.log_fields.update(build_id=build_id, sandbox_id=provider_session_id)
+        try:
+            image_id = await ModalBuildSessionService().snapshot(
+                build_id=build_id,
+                provider_session_id=provider_session_id,
+            )
+        except BuildSessionNotFoundError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
         return {
             "success": True,
             "data": {
                 "image_id": image_id,
-                "sandbox_id": sandbox_id,
-                "session_id": session_id,
-                "reason": reason,
+                "build_id": build_id,
+                "provider_session_id": provider_session_id,
             },
         }
-    except HTTPException as e:
-        outcome = "error"
-        http_status = e.status_code
-        raise
-    except Exception as e:
-        outcome = "error"
-        http_status = 500
-        log.error("api.error", exc=e, endpoint_name="api_snapshot_sandbox")
-        return {"success": False, "error": str(e)}
-    finally:
-        duration_ms = int((time.time() - start_time) * 1000)
-        log.info(
-            "modal.http_request",
-            http_method="POST",
-            http_path="/api_snapshot_sandbox",
-            http_status=http_status,
-            duration_ms=duration_ms,
-            outcome=outcome,
-            endpoint_name="api_snapshot_sandbox",
-            trace_id=x_trace_id,
-            request_id=x_request_id,
-            session_id=x_session_id,
-            sandbox_id=x_sandbox_id or sandbox_id,
-        )
 
 
-@app.function(image=function_image, secrets=[github_app_secrets, internal_api_secret])
+@app.function(image=function_image, secrets=[internal_api_secret], timeout=150)
 @fastapi_endpoint(method="POST")
 async def api_restore_sandbox(
     request: dict,
@@ -572,11 +824,13 @@ async def api_restore_sandbox(
             "repo_owner": "...",
             "repo_name": "...",
             "provider": "anthropic",
-            "model": "claude-sonnet-4-6"
+            "model": "claude-sonnet-5-5"
         },
         "sandbox_id": "...",
         "control_plane_url": "...",
-        "sandbox_auth_token": "..."
+        "sandbox_auth_token": "...",
+        "clone_host": "github.com",
+        "clone_username": "x-access-token"
     }
 
     Returns:
@@ -588,48 +842,53 @@ async def api_restore_sandbox(
         }
     }
     """
-    start_time = time.time()
-    http_status = 200
-    outcome = "success"
+    async with _execute_endpoint(
+        endpoint_name="api_restore_sandbox",
+        authorization=authorization,
+        trace_id=x_trace_id,
+        request_id=x_request_id,
+        session_id=x_session_id,
+        sandbox_id=x_sandbox_id,
+    ):
+        parsed_request = _parse_request(RestoreSandboxRequest, request)
+        require_valid_control_plane_url(parsed_request.control_plane_url)
 
-    require_auth(authorization)
+        from .sandbox.manager import (
+            DEFAULT_SANDBOX_TIMEOUT_SECONDS,
+            DEFAULT_VNC_ENABLED,
+            SandboxManager,
+        )
 
-    control_plane_url = request.get("control_plane_url", "")
-    require_valid_control_plane_url(control_plane_url)
-
-    snapshot_image_id = request.get("snapshot_image_id")
-    if not snapshot_image_id:
-        raise HTTPException(status_code=400, detail="snapshot_image_id is required")
-
-    try:
-        from .sandbox.manager import DEFAULT_SANDBOX_TIMEOUT_SECONDS, SandboxManager
-
-        session_config = request.get("session_config", {})
-        sandbox_id = request.get("sandbox_id")
-        sandbox_auth_token = request.get("sandbox_auth_token", "")
-        user_env_vars = request.get("user_env_vars") or None
-        mcp_config = request.get("mcp_config") or None
-        timeout_seconds = int(request.get("timeout_seconds", DEFAULT_SANDBOX_TIMEOUT_SECONDS))
+        session_config = parsed_request.session_config.model_dump(exclude_unset=True)
 
         manager = SandboxManager()
-        clone_token = _resolve_clone_token()
-
-        code_server_enabled = bool(request.get("code_server_enabled", False))
-        sandbox_settings = request.get("sandbox_settings") or None
 
         # Restore sandbox from snapshot
         handle = await manager.restore_from_snapshot(
-            snapshot_image_id=snapshot_image_id,
+            snapshot_image_id=parsed_request.snapshot_image_id,
             session_config=session_config,
-            sandbox_id=sandbox_id,
-            control_plane_url=control_plane_url,
-            sandbox_auth_token=sandbox_auth_token,
-            clone_token=clone_token,
-            user_env_vars=user_env_vars,
-            mcp_config=mcp_config,
-            timeout_seconds=timeout_seconds,
-            code_server_enabled=code_server_enabled,
-            settings=sandbox_settings,
+            sandbox_id=parsed_request.sandbox_id,
+            control_plane_url=parsed_request.control_plane_url,
+            sandbox_auth_token=parsed_request.sandbox_auth_token,
+            clone_host=parsed_request.clone_host,
+            clone_username=parsed_request.clone_username,
+            user_env_vars=parsed_request.user_env_vars or None,
+            timeout_seconds=(
+                parsed_request.timeout_seconds
+                if parsed_request.timeout_seconds is not None
+                else DEFAULT_SANDBOX_TIMEOUT_SECONDS
+            ),
+            code_server_enabled=parsed_request.code_server_enabled,
+            vnc_enabled=(
+                parsed_request.vnc_enabled
+                if parsed_request.vnc_enabled is not None
+                else DEFAULT_VNC_ENABLED
+            ),
+            agent_slack_notify_enabled=parsed_request.agent_slack_notify_enabled,
+            settings=parsed_request.sandbox_settings or None,
+            sandbox_backend=parsed_request.sandbox_backend,
+            retire_sandbox_id=parsed_request.retire_sandbox_id or None,
+            launch_deadline_at_ms=parsed_request.launch_deadline_at_ms,
         )
 
         return {
@@ -640,343 +899,194 @@ async def api_restore_sandbox(
                 "status": handle.status.value,
                 "code_server_url": handle.code_server_url,
                 "code_server_password": handle.code_server_password,
+                "vnc_url": handle.vnc_url,
+                "vnc_password": handle.vnc_password,
                 "ttyd_url": handle.ttyd_url,
                 "tunnel_urls": handle.tunnel_urls,
+                "sandbox_backend": handle.sandbox_backend,
             },
         }
-    except HTTPException as e:
-        outcome = "error"
-        http_status = e.status_code
-        raise
-    except Exception as e:
-        outcome = "error"
-        http_status = 500
-        log.error("api.error", exc=e, endpoint_name="api_restore_sandbox")
-        return {"success": False, "error": str(e)}
-    finally:
-        duration_ms = int((time.time() - start_time) * 1000)
-        log.info(
-            "modal.http_request",
-            http_method="POST",
-            http_path="/api_restore_sandbox",
-            http_status=http_status,
-            duration_ms=duration_ms,
-            outcome=outcome,
-            endpoint_name="api_restore_sandbox",
-            trace_id=x_trace_id,
-            request_id=x_request_id,
-            session_id=x_session_id,
-            sandbox_id=x_sandbox_id,
-        )
 
 
 @app.function(
     image=function_image,
-    volumes={"/data": inspect_volume},
     secrets=[internal_api_secret],
 )
-@fastapi_endpoint(method="GET")
-async def api_git_changes(
-    sandbox_id: str,
+@fastapi_endpoint(method="POST")
+async def api_create_build_sandbox(
+    request: dict[str, object],
     authorization: str | None = Header(None),
     x_trace_id: str | None = Header(None),
     x_request_id: str | None = Header(None),
-    x_session_id: str | None = Header(None),
-    x_sandbox_id: str | None = Header(None),
 ) -> dict:
-    """
-    Return working-tree git file changes and per-file diffs for a running sandbox.
-
-    Query params: ?sandbox_id=...
-    """
-    start_time = time.time()
-    http_status = 200
-    outcome = "success"
-
-    require_auth(authorization)
-
-    try:
-        from .sandbox.manager import SandboxManager
-
-        manager = SandboxManager()
-        handle = await manager.get_sandbox_by_id(sandbox_id)
-        if not handle:
-            raise HTTPException(status_code=404, detail=f"Sandbox not found: {sandbox_id}")
-
-        status_proc = handle.modal_sandbox.exec(
-            "bash",
-            "-lc",
-            _repo_command("git status --porcelain=v1 --untracked-files=all"),
-            timeout=10,
+    """Create a dormant provider-session build sandbox."""
+    async with _execute_endpoint(
+        endpoint_name="api_create_build_sandbox",
+        authorization=authorization,
+        trace_id=x_trace_id,
+        request_id=x_request_id,
+        build_id=request.get("build_id"),
+        sandbox_id=None,
+    ) as execution:
+        from .sandbox.build_session import (
+            DEFAULT_BUILD_TIMEOUT_SECONDS,
+            MAX_BUILD_TIMEOUT_SECONDS,
+            ModalBuildSessionService,
         )
-        status_proc.wait()
-        status_output = status_proc.stdout.read()
-        status_error = status_proc.stderr.read()
-        if status_proc.returncode != 0:
+
+        parsed_request = _parse_request(CreateBuildSandboxRequest, request)
+        build_id = parsed_request.build_id
+        execution.log_fields["build_id"] = build_id
+        scope_kind = parsed_request.scope_kind
+        scope_id = parsed_request.scope_id
+        if scope_kind not in {"repo", "environment"}:
+            raise HTTPException(status_code=400, detail="scope_kind must be repo or environment")
+        repositories = _validated_build_repositories(parsed_request.repositories)
+        build_execution_timeout_seconds = _validated_timeout_seconds(
+            parsed_request.build_execution_timeout_seconds,
+            default_seconds=DEFAULT_BUILD_TIMEOUT_SECONDS,
+            max_seconds=MAX_BUILD_TIMEOUT_SECONDS,
+        )
+        provider_session_timeout_seconds = _validated_timeout_seconds(
+            parsed_request.provider_session_timeout_seconds,
+            default_seconds=(
+                DEFAULT_BUILD_TIMEOUT_SECONDS + IMAGE_BUILD_FINALIZATION_GRACE_SECONDS
+            ),
+            max_seconds=MAX_BUILD_TIMEOUT_SECONDS + IMAGE_BUILD_FINALIZATION_GRACE_SECONDS,
+        )
+        callback_url = parsed_request.callback_url
+        failure_callback_url = parsed_request.failure_callback_url
+        if not validate_control_plane_url(callback_url) or not validate_control_plane_url(
+            failure_callback_url
+        ):
             raise HTTPException(
-                status_code=500,
-                detail=f"git status failed: {(status_error or '').strip()}",
+                status_code=400, detail="callback URLs must target the control plane"
             )
 
-        changes = parse_git_status_porcelain(status_output)
-        if not changes:
-            return {
-                "success": True,
-                "data": {
-                    "files": [],
-                    "diffs_by_file": {},
-                    "summary": {"total_files": 0, "total_additions": 0, "total_deletions": 0},
-                },
-            }
-
-        numstat_proc = handle.modal_sandbox.exec(
-            "bash",
-            "-lc",
-            _repo_command("git diff --numstat"),
-            timeout=10,
-        )
-        numstat_proc.wait()
-        numstat_output = numstat_proc.stdout.read()
-        numstat_stats = parse_git_numstat(numstat_output)
-
-        total_additions = 0
-        total_deletions = 0
-        files: list[dict] = []
-        diffs_by_file: dict[str, str] = {}
-
-        max_files = 100
-        max_diff_bytes = 50000
-        max_total_diff_bytes = 500000
-        total_diff_bytes = 0
-
-        for change in changes[:max_files]:
-            filename = change["filename"]
-            status = change["status"]
-            old_filename = change.get("old_filename")
-            stats = numstat_stats.get(filename, {"additions": 0, "deletions": 0})
-            additions = stats["additions"]
-            deletions = stats["deletions"]
-
-            if status == "untracked":
-                wc_proc = handle.modal_sandbox.exec(
-                    "bash",
-                    "-lc",
-                    _repo_command(f"wc -l {filename!r}"),
-                    timeout=5,
-                )
-                wc_proc.wait()
-                wc_output = wc_proc.stdout.read().strip()
-                if wc_proc.returncode == 0 and wc_output:
-                    try:
-                        additions = int(wc_output.split()[0])
-                    except (ValueError, IndexError):
-                        additions = 0
-                deletions = 0
-
-            files.append(
-                {
-                    "filename": filename,
-                    "status": status,
-                    "old_filename": old_filename,
-                    "additions": additions,
-                    "deletions": deletions,
-                }
-            )
-            total_additions += additions
-            total_deletions += deletions
-
-            if status == "untracked":
-                diff_proc = handle.modal_sandbox.exec(
-                    "bash",
-                    "-lc",
-                    _repo_command(f"git diff --no-index -- /dev/null {filename!r}"),
-                    timeout=10,
-                )
-            else:
-                diff_proc = handle.modal_sandbox.exec(
-                    "bash",
-                    "-lc",
-                    _repo_command(f"git diff -- {filename!r}"),
-                    timeout=10,
-                )
-            diff_proc.wait()
-            diff_text = diff_proc.stdout.read()
-            if not diff_text:
-                continue
-
-            encoded_len = len(diff_text.encode("utf-8", errors="ignore"))
-            if total_diff_bytes >= max_total_diff_bytes:
-                diffs_by_file[filename] = "# Diff omitted: payload budget exceeded."
-                continue
-            if encoded_len > max_diff_bytes:
-                diff_text = diff_text[:max_diff_bytes] + "\n# Diff truncated.\n"
-                encoded_len = len(diff_text.encode("utf-8", errors="ignore"))
-            total_diff_bytes += encoded_len
-            diffs_by_file[filename] = diff_text
-
-        return {
-            "success": True,
-            "data": {
-                "files": files,
-                "diffs_by_file": diffs_by_file,
-                "summary": {
-                    "total_files": len(files),
-                    "total_additions": total_additions,
-                    "total_deletions": total_deletions,
-                },
-            },
-        }
-    except HTTPException:
-        outcome = "error"
-        raise
-    except Exception as e:
-        outcome = "error"
-        http_status = 500
-        log.error("api.error", exc=e, endpoint_name="api_git_changes")
-        return {"success": False, "error": str(e)}
-    finally:
-        duration_ms = int((time.time() - start_time) * 1000)
-        log.info(
-            "modal.http_request",
-            http_method="GET",
-            http_path="/api_git_changes",
-            http_status=http_status,
-            duration_ms=duration_ms,
-            outcome=outcome,
-            endpoint_name="api_git_changes",
-            trace_id=x_trace_id,
-            request_id=x_request_id,
-            session_id=x_session_id,
-            sandbox_id=x_sandbox_id or sandbox_id,
-        )
-
-
-@app.function(
-    image=function_image,
-    secrets=[internal_api_secret, github_app_secrets],
-)
-@fastapi_endpoint(method="POST")
-async def api_build_repo_image(
-    request: dict,
-    authorization: str | None = Header(None),
-    x_trace_id: str | None = Header(None),
-    x_request_id: str | None = Header(None),
-) -> dict:
-    """
-    Kick off an async image build. Returns immediately.
-    """
-    start_time = time.time()
-    http_status = 200
-    outcome = "success"
-
-    require_auth(authorization)
-
-    try:
-        from .scheduler.image_builder import build_repo_image
-
-        repo_owner = request.get("repo_owner")
-        repo_name = request.get("repo_name")
-        default_branch = request.get("default_branch", "main")
-        build_id = request.get("build_id", "")
-        callback_url = request.get("callback_url", "")
-        user_env_vars = request.get("user_env_vars") or None
-
-        if not repo_owner or not repo_name:
-            raise HTTPException(status_code=400, detail="repo_owner and repo_name are required")
-
-        if not build_id:
-            raise HTTPException(status_code=400, detail="build_id is required")
-
-        await build_repo_image.spawn.aio(
-            repo_owner=repo_owner,
-            repo_name=repo_name,
-            default_branch=default_branch,
-            callback_url=callback_url,
+        launch = await ModalBuildSessionService().create(
             build_id=build_id,
-            user_env_vars=user_env_vars,
+            scope_kind=scope_kind,
+            scope_id=scope_id,
+            repositories=repositories,
+            callback_url=callback_url,
+            failure_callback_url=failure_callback_url,
+            clone_host=parsed_request.clone_host,
+            clone_username=parsed_request.clone_username,
+            clone_token=parsed_request.clone_token or "",
+            user_env_vars=parsed_request.user_env_vars or None,
+            build_execution_timeout_seconds=build_execution_timeout_seconds,
+            timeout_seconds=provider_session_timeout_seconds,
+            sandbox_settings=parsed_request.sandbox_settings or None,
+            sandbox_backend=parsed_request.sandbox_backend,
         )
-
+        execution.log_fields["sandbox_id"] = launch.provider_session_id
         return {
             "success": True,
             "data": {
-                "build_id": build_id,
-                "status": "building",
+                "provider_session_id": launch.provider_session_id,
+                "sandbox_backend": launch.sandbox_backend,
             },
         }
-    except HTTPException:
-        outcome = "error"
-        raise
-    except Exception as e:
-        outcome = "error"
-        http_status = 500
-        log.error("api.error", exc=e, endpoint_name="api_build_repo_image")
-        return {"success": False, "error": str(e)}
-    finally:
-        duration_ms = int((time.time() - start_time) * 1000)
-        log.info(
-            "modal.http_request",
-            http_method="POST",
-            http_path="/api_build_repo_image",
-            http_status=http_status,
-            duration_ms=duration_ms,
-            outcome=outcome,
-            endpoint_name="api_build_repo_image",
-            trace_id=x_trace_id,
-            request_id=x_request_id,
-        )
 
 
-@app.function(
-    image=function_image,
-    secrets=[internal_api_secret],
-)
+@app.function(image=function_image, secrets=[internal_api_secret])
 @fastapi_endpoint(method="POST")
-async def api_delete_provider_image(
-    request: dict,
+async def api_start_build_sandbox(
+    request: dict[str, object],
     authorization: str | None = Header(None),
     x_trace_id: str | None = Header(None),
     x_request_id: str | None = Header(None),
 ) -> dict:
-    """
-    Delete a single provider image (best-effort).
-    """
-    start_time = time.time()
-    http_status = 200
-    outcome = "success"
+    """Start a build only after its provider session is bound in D1."""
+    async with _execute_endpoint(
+        endpoint_name="api_start_build_sandbox",
+        authorization=authorization,
+        trace_id=x_trace_id,
+        request_id=x_request_id,
+        build_id=request.get("build_id"),
+        sandbox_id=request.get("provider_session_id"),
+    ) as execution:
+        from .sandbox.build_session import ModalBuildSessionService
 
-    require_auth(authorization)
-
-    provider_image_id = request.get("provider_image_id")
-    if not provider_image_id:
-        raise HTTPException(status_code=400, detail="provider_image_id is required")
-
-    try:
-        log.info("image.delete_requested", provider_image_id=provider_image_id)
-        return {
-            "success": True,
-            "data": {
-                "provider_image_id": provider_image_id,
-                "deleted": True,
-            },
-        }
-    except HTTPException:
-        outcome = "error"
-        raise
-    except Exception as e:
-        outcome = "error"
-        http_status = 500
-        log.error("api.error", exc=e, endpoint_name="api_delete_provider_image")
-        return {"success": False, "error": str(e)}
-    finally:
-        duration_ms = int((time.time() - start_time) * 1000)
-        log.info(
-            "modal.http_request",
-            http_method="POST",
-            http_path="/api_delete_provider_image",
-            http_status=http_status,
-            duration_ms=duration_ms,
-            outcome=outcome,
-            endpoint_name="api_delete_provider_image",
-            trace_id=x_trace_id,
-            request_id=x_request_id,
+        parsed_request = _parse_request(StartBuildSandboxRequest, request)
+        build_id = parsed_request.build_id
+        provider_session_id = parsed_request.provider_session_id
+        execution.log_fields.update(build_id=build_id, sandbox_id=provider_session_id)
+        await ModalBuildSessionService().start(
+            build_id=build_id,
+            provider_session_id=provider_session_id,
+            callback_token=parsed_request.callback_token,
         )
+        return {"success": True, "data": {"started": True}}
+
+
+@app.function(image=function_image, secrets=[internal_api_secret])
+@fastapi_endpoint(method="POST")
+async def api_terminate_build_sandbox(
+    request: dict[str, object],
+    authorization: str | None = Header(None),
+    x_trace_id: str | None = Header(None),
+    x_request_id: str | None = Header(None),
+) -> dict:
+    """Terminate the exactly tagged provider-session build sandbox."""
+    async with _execute_endpoint(
+        endpoint_name="api_terminate_build_sandbox",
+        authorization=authorization,
+        trace_id=x_trace_id,
+        request_id=x_request_id,
+        build_id=request.get("build_id"),
+        sandbox_id=request.get("provider_session_id"),
+    ) as execution:
+        from .sandbox.build_session import ModalBuildSessionService
+
+        parsed_request = _parse_request(TerminateBuildSandboxRequest, request)
+        build_id = parsed_request.build_id
+        provider_session_id = parsed_request.provider_session_id
+        execution.log_fields.update(build_id=build_id, sandbox_id=provider_session_id)
+        await ModalBuildSessionService().terminate(
+            build_id=build_id,
+            provider_session_id=provider_session_id,
+            reason=parsed_request.reason,
+        )
+        return {"success": True, "data": {"terminated": True}}
+
+
+def _validated_timeout_seconds(
+    value: int | None,
+    *,
+    default_seconds: int,
+    max_seconds: int,
+) -> int:
+    if value is None:
+        return default_seconds
+    return min(max_seconds, max(1, value))
+
+
+def _validated_build_repositories(
+    value: list[BuildRepositoryRequest],
+) -> list[dict[str, str]]:
+    if not value:
+        raise HTTPException(status_code=400, detail="repositories must be a non-empty list")
+
+    request_repositories = [entry.model_dump(exclude_none=True) for entry in value]
+    try:
+        repositories = parse_repositories(
+            {"repositories": request_repositories},
+            workspace_path=Path("/workspace"),
+        )
+    except RepoConfigError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if len(repositories) != len(value):
+        raise HTTPException(
+            status_code=400,
+            detail="repositories entries require repo_owner, repo_name, and branch",
+        )
+    return [
+        {
+            "repo_owner": repository.owner,
+            "repo_name": repository.name,
+            "branch": repository.branch,
+            **({"base_sha": repository.base_sha} if repository.base_sha else {}),
+        }
+        for repository in repositories
+    ]

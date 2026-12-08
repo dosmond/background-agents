@@ -1,185 +1,463 @@
 // @vitest-environment jsdom
 /// <reference types="@testing-library/jest-dom" />
 
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as matchers from "@testing-library/jest-dom/matchers";
-import { SWRConfig } from "swr";
-import { MOBILE_LONG_PRESS_MS, SessionSidebar } from "./session-sidebar";
-import { buildSessionsPageKey, SIDEBAR_SESSIONS_KEY } from "@/lib/session-list";
+import { SessionSidebar } from "./session-sidebar";
 
 expect.extend(matchers);
 
-const { mockUseIsMobile } = vi.hoisted(() => ({
-  mockUseIsMobile: vi.fn(() => false),
+const { mockHook, mockFoldersHook, authorization, teamContext } = vi.hoisted(() => ({
+  mockHook: vi.fn(),
+  mockFoldersHook: vi.fn(),
+  authorization: { permissions: null as Set<string> | null },
+  teamContext: { loading: false },
 }));
 
-vi.mock("next-auth/react", () => ({
-  useSession: () => ({
-    data: {
-      user: {
-        name: "Test User",
-        email: "test@example.com",
-      },
-    },
+vi.mock("@/hooks/use-sidebar-sessions", () => ({ useSidebarSessions: mockHook }));
+vi.mock("@/hooks/use-session-folders", () => ({ useSessionFolders: mockFoldersHook }));
+vi.mock("@/hooks/use-active-team", () => ({
+  useActiveTeam: () => ({
+    activeTeamId: null,
+    scope: undefined,
+    canListAllTeams: false,
+    teams: [],
+    setActiveTeam: vi.fn(),
+    loading: teamContext.loading,
   }),
+}));
+vi.mock("@/lib/auth-session", () => ({
+  useAuthSession: () => ({ data: { user: { name: "Test User", email: "test@example.com" } } }),
   signOut: vi.fn(),
 }));
-
+vi.mock("@/hooks/use-media-query", () => ({ useIsMobile: () => false }));
+vi.mock("@/hooks/use-environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
+vi.mock("@/hooks/use-current-user-authorization", () => ({
+  useCurrentUserAuthorization: () => ({
+    hasPermission: (permission: string) =>
+      authorization.permissions === null || authorization.permissions.has(permission),
+  }),
+}));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
+  useRouter: () => ({ push: vi.fn() }),
 }));
 
-vi.mock("next/link", () => ({
-  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
-    <a href={typeof href === "string" ? href : "#"} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("@/hooks/use-media-query", () => ({
-  useIsMobile: mockUseIsMobile,
-}));
-
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  vi.useRealTimers();
-  mockUseIsMobile.mockReturnValue(false);
-});
-
-function createSession(index: number) {
+function session(id: string, title: string, parentSessionId: string | null = null) {
   return {
-    id: `session-${index}`,
-    title: `Session ${index}`,
+    id,
+    title,
     repoOwner: "open-inspect",
-    repoName: "background-agents",
-    status: "active",
-    createdAt: 1000 + index,
-    updatedAt: 2000 + index,
+    repoName: "open-inspect",
+    model: "test-model",
+    reasoningEffort: null,
+    baseBranch: "main",
+    status: "active" as const,
+    parentSessionId,
+    spawnSource: parentSessionId ? ("agent" as const) : ("user" as const),
+    spawnDepth: parentSessionId ? 1 : 0,
+    automationId: null,
+    automationRunId: null,
+    scmLogin: "octocat",
+    userId: "user_test",
+    totalCost: 0,
+    activeDurationMs: 0,
+    messageCount: 0,
+    prCount: 0,
+    environmentId: null,
+    readState: { latestMessageId: null, version: 0, unread: false } as const,
+    capabilities: {
+      canRead: true,
+      canCollaborate: true,
+      canManageLifecycle: true,
+      canDelete: true,
+      canSandbox: true,
+      canManageCollaborators: true,
+      canChangeVisibility: true,
+    },
+    createdAt: 1,
+    updatedAt: 2,
   };
 }
 
-function jsonResponse(body: unknown) {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
+const noPagination = {
+  hasMore: false,
+  loadingMore: false,
+  loadMore: vi.fn(),
+  retry: vi.fn(async () => undefined),
+};
+
+beforeEach(() => {
+  const values: Record<string, string> = {};
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => values[key] ?? null,
+    setItem: (key: string, value: string) => {
+      values[key] = value;
+    },
   });
+  authorization.permissions = null;
+  teamContext.loading = false;
+  const attention = session("attention", "Needs review");
+  const running = session("running", "Implementing inbox");
+  const child = session("child", "Checking tests", running.id);
+  const recent = { ...session("recent", "Finished work"), status: "completed" as const };
+  mockHook.mockReturnValue({
+    needsAttention: [attention],
+    // One root row whose hierarchy holds two unread sessions.
+    attentionUnreadCount: 2,
+    inProgress: [running],
+    finished: [recent],
+    childrenMap: new Map([[running.id, [child]]]),
+    unreadDescendantRootIds: new Set<string>(),
+    loading: false,
+    sessionsError: undefined,
+    refreshSnapshot: vi.fn(async () => undefined),
+    sectionPagination: {
+      needsAttention: noPagination,
+      inProgress: noPagination,
+      finished: noPagination,
+    },
+    sessionCreatorFilter: "all",
+    setSessionCreatorFilter: vi.fn(),
+    handleSessionArchived: vi.fn(),
+    handleMarkLatestMessageRead: vi.fn(),
+    handleMarkAllAttentionRead: vi.fn(async () => 1),
+  });
+  mockFoldersHook.mockReturnValue({
+    folders: [],
+    assignments: [],
+    loading: false,
+    error: undefined,
+    createFolder: vi.fn(async (name: string) => ({
+      id: "new-folder",
+      name,
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+    renameFolder: vi.fn(async () => undefined),
+    deleteFolder: vi.fn(async () => undefined),
+    moveSession: vi.fn(async () => undefined),
+  });
+});
+
+function withFolders() {
+  const value = mockFoldersHook();
+  mockFoldersHook.mockReturnValue({
+    ...value,
+    folders: [
+      { id: "folder-1", name: "Backlog", createdAt: 1, updatedAt: 1 },
+      { id: "folder-2", name: "Someday", createdAt: 1, updatedAt: 1 },
+    ],
+    assignments: [{ sessionId: "running", folderId: "folder-1" }],
+  });
+  return value;
 }
 
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
 describe("SessionSidebar", () => {
-  it("loads the next page when scrolled near the bottom", async () => {
-    const firstPage = Array.from({ length: 50 }, (_, index) => createSession(index + 1));
-    const secondPage = Array.from({ length: 5 }, (_, index) => createSession(index + 51));
+  it("renders the shared application destinations", () => {
+    render(<SessionSidebar />);
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
+    expect(screen.getByTitle("Settings")).toHaveAttribute("href", "/settings");
+    expect(screen.getByRole("link", { name: "Automations" })).toHaveAttribute(
+      "href",
+      "/automations"
+    );
+    expect(screen.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/analytics");
+  });
 
-      if (url === SIDEBAR_SESSIONS_KEY) {
-        return jsonResponse({ sessions: firstPage, hasMore: true });
-      }
+  it("hides application destinations without their canonical read permission", () => {
+    authorization.permissions = new Set(["automations.read"]);
 
-      if (url === buildSessionsPageKey({ excludeStatus: "archived", offset: 50 })) {
-        return jsonResponse({ sessions: secondPage, hasMore: false });
-      }
+    render(<SessionSidebar />);
 
-      throw new Error(`Unexpected fetch for ${url}`);
-    });
+    expect(screen.getByRole("link", { name: "Automations" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Analytics" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /New session/ })).not.toBeInTheDocument();
+  });
 
-    vi.stubGlobal("fetch", fetchMock);
+  it("renders server-classified sections and nested descendants", () => {
+    render(<SessionSidebar />);
 
-    const { container } = render(
-      <SWRConfig
-        value={{
-          provider: () => new Map(),
-          dedupingInterval: 0,
-          revalidateOnFocus: false,
-          fetcher: async (url: string) => {
-            const response = await fetch(url);
-            return response.json();
-          },
-        }}
-      >
-        <SessionSidebar />
-      </SWRConfig>
+    expect(screen.getByRole("heading", { name: "Needs attention" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "In progress" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Recent" })).toBeInTheDocument();
+    expect(screen.getByText("Checking tests")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Signed in as Test User" })).toBeInTheDocument();
+  });
+
+  it("shows a skeleton list instead of sections while sessions load", () => {
+    mockHook.mockReturnValue({ ...mockHook(), loading: true });
+
+    render(<SessionSidebar />);
+
+    const skeleton = screen.getByRole("status", { name: "Loading sessions" });
+    expect(skeleton).toHaveClass("animate-pulse", "motion-reduce:animate-none");
+    expect(screen.queryByRole("heading", { name: "Needs attention" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Needs review")).not.toBeInTheDocument();
+  });
+
+  it("toggles groups independently with accessible controls and matching chevrons", () => {
+    render(<SessionSidebar />);
+
+    const attentionToggle = screen.getByRole("button", { name: "Needs attention" });
+    const progressToggle = screen.getByRole("button", { name: "In progress" });
+    const recentToggle = screen.getByRole("button", { name: "Recent" });
+
+    expect(attentionToggle).toHaveAttribute("aria-expanded", "true");
+    expect(attentionToggle).toHaveAttribute(
+      "aria-controls",
+      "session-group-needs-attention-content"
+    );
+    expect(attentionToggle.querySelector('path[d="M19 9l-7 7-7-7"]')).toBeInTheDocument();
+    expect(attentionToggle.querySelector("[aria-hidden='true']")).toBeInTheDocument();
+
+    fireEvent.click(attentionToggle);
+
+    expect(attentionToggle).toHaveAttribute("aria-expanded", "false");
+    expect(attentionToggle.querySelector('path[d="M9 5l7 7-7 7"]')).toBeInTheDocument();
+    expect(screen.queryByText("Needs review")).not.toBeInTheDocument();
+    expect(screen.getByText("Implementing inbox")).toBeInTheDocument();
+    expect(recentToggle).toHaveAttribute("aria-expanded", "true");
+    expect(localStorage.getItem("open-inspect-session-sidebar-expanded:needs-attention")).toBe(
+      "false"
+    );
+    expect(localStorage.getItem("open-inspect-session-sidebar-expanded:in-progress")).toBeNull();
+    expect(localStorage.getItem("open-inspect-session-sidebar-expanded:recent")).toBeNull();
+
+    fireEvent.click(progressToggle);
+
+    expect(attentionToggle).toHaveAttribute("aria-expanded", "false");
+    expect(progressToggle).toHaveAttribute("aria-expanded", "false");
+    expect(recentToggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByText("Implementing inbox")).not.toBeInTheDocument();
+    expect(screen.getByText("Finished work")).toBeInTheDocument();
+    expect(localStorage.getItem("open-inspect-session-sidebar-expanded:in-progress")).toBe("false");
+    expect(localStorage.getItem("open-inspect-session-sidebar-expanded:recent")).toBeNull();
+  });
+
+  it("restores collapsed groups after remounting", async () => {
+    const view = render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Recent" }));
+    await waitFor(() =>
+      expect(localStorage.getItem("open-inspect-session-sidebar-expanded:recent")).toBe("false")
     );
 
-    expect(await screen.findByText("Session 1")).toBeInTheDocument();
+    view.unmount();
+    render(<SessionSidebar />);
 
-    const scrollContainer = container.querySelector(".overflow-y-auto") as HTMLDivElement;
-    let scrollTop = 0;
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Recent" })).toHaveAttribute(
+        "aria-expanded",
+        "false"
+      )
+    );
+    expect(screen.queryByText("Finished work")).not.toBeInTheDocument();
+    expect(screen.getByText("Needs review")).toBeInTheDocument();
+  });
 
-    Object.defineProperty(scrollContainer, "scrollHeight", {
-      configurable: true,
-      value: 2000,
-    });
-    Object.defineProperty(scrollContainer, "clientHeight", {
-      configurable: true,
-      value: 400,
-    });
-    Object.defineProperty(scrollContainer, "scrollTop", {
-      configurable: true,
-      get: () => scrollTop,
-      set: (value) => {
-        scrollTop = value;
+  it("loads more only in the requested section", () => {
+    const value = mockHook();
+    const loadMoreRunning = vi.fn();
+    mockHook.mockReturnValue({
+      ...value,
+      sectionPagination: {
+        ...value.sectionPagination,
+        inProgress: { hasMore: true, loadingMore: false, loadMore: loadMoreRunning },
       },
     });
+    render(<SessionSidebar />);
 
-    scrollTop = 1705;
-    fireEvent.scroll(scrollContainer);
-
-    expect(await screen.findByText("Session 55")).toBeInTheDocument();
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        buildSessionsPageKey({ excludeStatus: "archived", offset: 50 })
-      );
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Load more in progress" }));
+    expect(loadMoreRunning).toHaveBeenCalledOnce();
   });
 
-  it("navigates directly on mobile tap without opening rename actions", async () => {
-    mockUseIsMobile.mockReturnValue(true);
-
-    render(
-      <SWRConfig
-        value={{
-          fallback: { [SIDEBAR_SESSIONS_KEY]: { sessions: [createSession(1)], hasMore: false } },
-          dedupingInterval: 0,
-          revalidateOnFocus: false,
-        }}
-      >
-        <SessionSidebar onSessionSelect={vi.fn()} />
-      </SWRConfig>
+  it("routes the archived shortcut to the archived Sessions view", () => {
+    render(<SessionSidebar />);
+    expect(screen.getByRole("link", { name: /Archived/ })).toHaveAttribute(
+      "href",
+      "/sessions?lifecycle=archived"
     );
-
-    const link = await screen.findByRole("link", { name: /session 1/i });
-    fireEvent.click(link);
-
-    expect(screen.queryByText("Rename")).not.toBeInTheDocument();
   });
 
-  it("opens rename actions on mobile long press", async () => {
-    mockUseIsMobile.mockReturnValue(true);
+  it("lists Sessions above Automations and gates it on session read permission", () => {
+    const { unmount } = render(<SessionSidebar />);
+    const links = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(links.indexOf("/sessions")).toBeGreaterThanOrEqual(0);
+    expect(links.indexOf("/sessions")).toBeLessThan(links.indexOf("/automations"));
+    unmount();
 
-    render(
-      <SWRConfig
-        value={{
-          fallback: { [SIDEBAR_SESSIONS_KEY]: { sessions: [createSession(1)], hasMore: false } },
-          dedupingInterval: 0,
-          revalidateOnFocus: false,
-        }}
-      >
-        <SessionSidebar />
-      </SWRConfig>
-    );
+    authorization.permissions = new Set(["automations.read"]);
+    render(<SessionSidebar />);
+    expect(screen.queryByRole("link", { name: "Sessions" })).not.toBeInTheDocument();
+    // Every entry point to discovery sits behind the same permission.
+    expect(screen.queryByRole("link", { name: /Archived/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Automations" })).toBeInTheDocument();
+  });
 
-    const link = await screen.findByRole("link", { name: /session 1/i });
-    vi.useFakeTimers();
-    fireEvent.touchStart(link, { touches: [{ clientX: 20, clientY: 20 }] });
-    act(() => {
-      vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS);
+  it("shows a retry action when one category fails", () => {
+    const value = mockHook();
+    const retry = vi.fn(async () => undefined);
+    mockHook.mockReturnValue({
+      ...value,
+      sessionsError: new Error("attention unavailable"),
+      sectionPagination: {
+        ...value.sectionPagination,
+        needsAttention: { ...noPagination, error: new Error("attention unavailable"), retry },
+      },
     });
+    render(<SessionSidebar />);
 
-    expect(screen.getByText("Rename")).toBeInTheDocument();
+    expect(screen.getByText("Unable to load needs attention")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledOnce();
+    expect(screen.getByRole("heading", { name: "In progress" })).toBeInTheDocument();
+  });
+
+  it("confirms before marking every attention session read", async () => {
+    render(<SessionSidebar />);
+    const { handleMarkAllAttentionRead } = mockHook();
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark all as read" }));
+    expect(await screen.findByText("Mark 2 sessions as read?")).toBeInTheDocument();
+    expect(handleMarkAllAttentionRead).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark read" }));
+    await waitFor(() => expect(handleMarkAllAttentionRead).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.queryByText("Mark 2 sessions as read?")).not.toBeInTheDocument()
+    );
+  });
+
+  it("names the filters and leaves the count open when more attention pages exist", async () => {
+    const value = mockHook();
+    mockHook.mockReturnValue({
+      ...value,
+      sessionCreatorFilter: "mine",
+      sectionPagination: {
+        ...value.sectionPagination,
+        needsAttention: { ...noPagination, hasMore: true },
+      },
+    });
+    render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark all as read" }));
+    const confirmation = await screen.findByRole("dialog");
+    expect(within(confirmation).getByText("Mark all sessions as read?")).toBeInTheDocument();
+    expect(within(confirmation).getByText("Mine")).toBeInTheDocument();
+  });
+
+  it("offers mark all as read only once team filters are validated", () => {
+    teamContext.loading = true;
+    render(<SessionSidebar />);
+
+    expect(screen.getByText("Needs review")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark all as read" })).not.toBeInTheDocument();
+  });
+
+  it("surfaces a retryable error when the initial snapshot fails", () => {
+    const value = mockHook();
+    const refreshSnapshot = vi.fn(async () => undefined);
+    mockHook.mockReturnValue({
+      ...value,
+      needsAttention: [],
+      inProgress: [],
+      finished: [],
+      childrenMap: new Map(),
+      sessionsError: new Error("snapshot unavailable"),
+      refreshSnapshot,
+    });
+    render(<SessionSidebar />);
+
+    expect(screen.getByText("Unable to load sessions")).toBeInTheDocument();
+    expect(screen.queryByText("No sessions yet")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refreshSnapshot).toHaveBeenCalledOnce();
+  });
+
+  it("shows filed sessions in their folder instead of their status group", () => {
+    withFolders();
+    render(<SessionSidebar />);
+
+    const folder = screen.getByRole("heading", { name: "Backlog" }).closest("section")!;
+    expect(within(folder).getByText("Implementing inbox")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "In progress" })).not.toBeInTheDocument();
+    const empty = screen.getByRole("heading", { name: "Someday" }).closest("section")!;
+    expect(within(empty).getByText("No sessions")).toBeInTheDocument();
+    // Needs attention and recent sessions are unaffected.
+    expect(screen.getByText("Needs review")).toBeInTheDocument();
+    expect(screen.getByText("Finished work")).toBeInTheDocument();
+  });
+
+  it("collapses a folder and remembers it", () => {
+    withFolders();
+    render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Backlog" }));
+    expect(screen.queryByText("Implementing inbox")).not.toBeInTheDocument();
+    expect(localStorage.getItem("open-inspect-session-sidebar-expanded:folder:folder-1")).toBe(
+      "false"
+    );
+  });
+
+  it("creates a folder from the sidebar", async () => {
+    render(<SessionSidebar />);
+    const { createFolder } = mockFoldersHook();
+
+    fireEvent.click(screen.getByRole("button", { name: "New folder" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Folder name" }), {
+      target: { value: "  Ideas " },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(createFolder).toHaveBeenCalledWith("Ideas"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("keeps the folder dialog open with the server's error", async () => {
+    const value = mockFoldersHook();
+    mockFoldersHook.mockReturnValue({
+      ...value,
+      createFolder: vi.fn(async () => {
+        throw new Error("A folder with this name already exists");
+      }),
+    });
+    render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "New folder" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Folder name" }), {
+      target: { value: "Backlog" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "A folder with this name already exists"
+    );
+  });
+
+  it("confirms before deleting a folder", async () => {
+    withFolders();
+    render(<SessionSidebar />);
+    const { deleteFolder } = mockFoldersHook();
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Folder actions for Backlog" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByText(/Its sessions move back/)).toBeInTheDocument();
+    expect(deleteFolder).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deleteFolder).toHaveBeenCalledWith("folder-1"));
   });
 });

@@ -9,12 +9,11 @@ import asyncio
 import contextlib
 import json
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 
 from sandbox_runtime.bridge import AgentBridge
-from tests.conftest import MockResponse
+from tests.conftest import MockResponse, wire_opencode_transport
 
 
 class MockHttpClient:
@@ -33,7 +32,7 @@ class MockHttpClient:
         self.post_urls.append(url)
         if self.post_responses:
             return self.post_responses.pop(0)
-        return MockResponse(204)
+        return MockResponse(200, {})
 
     async def get(self, url: str, timeout: float = 10.0) -> Any:
         self._get_call_count += 1
@@ -64,10 +63,9 @@ class MockSSEResponse:
         pass
 
 
-def create_sse_event(event_type: str, properties: dict) -> str:
+def create_sse_event(event_type: str, data: dict) -> str:
     """Create an SSE event string."""
-    data = {"type": event_type, "properties": properties}
-    return f"data: {json.dumps(data)}\n\n"
+    return f"data: {json.dumps({'type': event_type, 'data': data})}\n\n"
 
 
 @pytest.fixture
@@ -79,8 +77,8 @@ def bridge() -> AgentBridge:
         control_plane_url="http://localhost:8787",
         auth_token="test-token",
     )
-    bridge.opencode_session_id = "oc-session-123"
-    bridge.http_client = MockHttpClient()
+    bridge.harness.session_id = "oc-session-123"
+    wire_opencode_transport(bridge, MockHttpClient())
     return bridge
 
 
@@ -90,36 +88,45 @@ class TestHandleStop:
     @pytest.mark.asyncio
     async def test_handle_stop_cancels_current_prompt_task(self, bridge: AgentBridge):
         """When a prompt task is running, _handle_stop should cancel it."""
-        mock_task = MagicMock(spec=asyncio.Task)
-        mock_task.done.return_value = False
-        bridge._current_prompt_task = mock_task
+        task = asyncio.create_task(asyncio.Event().wait())
+        bridge.activity.track_prompt("msg-1", task)
 
         await bridge._handle_stop()
 
-        mock_task.cancel.assert_called_once()
+        with pytest.raises(asyncio.CancelledError):
+            await task
 
     @pytest.mark.asyncio
     async def test_handle_stop_with_no_running_task(self, bridge: AgentBridge):
         """When no prompt task exists, _handle_stop should not error."""
-        assert bridge._current_prompt_task is None
+        assert bridge.activity.current_prompt_task is None
 
         # Should not raise
         await bridge._handle_stop()
 
-        # Still calls opencode abort (best-effort)
+        # Still interrupts the OpenCode session (best-effort)
         http_client = bridge.http_client
-        assert any(url.endswith("/abort") for url in http_client.post_urls)
+        assert any(url.endswith("/interrupt") for url in http_client.post_urls)
 
     @pytest.mark.asyncio
     async def test_handle_stop_with_completed_task(self, bridge: AgentBridge):
         """When prompt task is already done, cancel() should NOT be called."""
-        mock_task = MagicMock(spec=asyncio.Task)
-        mock_task.done.return_value = True
-        bridge._current_prompt_task = mock_task
+        task = asyncio.create_task(
+            asyncio.sleep(
+                0,
+                result={
+                    "type": "execution_complete",
+                    "messageId": "msg-1",
+                    "success": True,
+                },
+            )
+        )
+        await task
+        bridge.activity.track_prompt("msg-1", task)
 
         await bridge._handle_stop()
 
-        mock_task.cancel.assert_not_called()
+        assert not task.cancelled()
 
     @pytest.mark.asyncio
     async def test_prompt_task_cleared_on_completion(self, bridge: AgentBridge):
@@ -128,7 +135,7 @@ class TestHandleStop:
 
         http_client.sse_events = [
             create_sse_event("server.connected", {}),
-            create_sse_event("session.idle", {"sessionID": "oc-session-123"}),
+            create_sse_event("session.execution.succeeded", {"sessionID": "oc-session-123"}),
         ]
 
         # _handle_command returns None for prompts (decoupled from WS lifecycle)
@@ -142,7 +149,7 @@ class TestHandleStop:
         assert result is None
 
         # But _current_prompt_task should be set
-        task = bridge._current_prompt_task
+        task = bridge.activity.current_prompt_task
         assert task is not None
 
         # Wait for task to complete
@@ -151,7 +158,7 @@ class TestHandleStop:
         # Give the done callback a chance to fire
         await asyncio.sleep(0)
 
-        assert bridge._current_prompt_task is None
+        assert bridge.activity.current_prompt_task is None
 
     @pytest.mark.asyncio
     async def test_prompt_task_set_when_created(self, bridge: AgentBridge):
@@ -161,7 +168,7 @@ class TestHandleStop:
         # SSE events that complete immediately
         http_client.sse_events = [
             create_sse_event("server.connected", {}),
-            create_sse_event("session.idle", {"sessionID": "oc-session-123"}),
+            create_sse_event("session.execution.succeeded", {"sessionID": "oc-session-123"}),
         ]
 
         result = await bridge._handle_command(
@@ -176,7 +183,7 @@ class TestHandleStop:
         assert result is None
 
         # But _current_prompt_task should be set
-        task = bridge._current_prompt_task
+        task = bridge.activity.current_prompt_task
         assert task is not None
 
         # Clean up
@@ -189,7 +196,7 @@ class TestHandleStop:
         old_can_finish = asyncio.Event()
         new_can_finish = asyncio.Event()
 
-        async def fake_handle_prompt(cmd: dict[str, Any]) -> None:
+        async def fake_handle_prompt(cmd: dict[str, Any]) -> dict[str, Any]:
             message_id = cmd.get("messageId")
             if message_id == "msg-old":
                 await old_can_finish.wait()
@@ -197,6 +204,7 @@ class TestHandleStop:
                 await new_can_finish.wait()
             else:
                 raise AssertionError(f"Unexpected messageId: {message_id}")
+            return {"type": "execution_complete", "messageId": message_id, "success": True}
 
         bridge._handle_prompt = fake_handle_prompt
 
@@ -207,7 +215,7 @@ class TestHandleStop:
                 "content": "old",
             }
         )
-        old_task = bridge._current_prompt_task
+        old_task = bridge.activity.current_prompt_task
         assert old_task is not None
 
         await bridge._handle_command(
@@ -217,15 +225,15 @@ class TestHandleStop:
                 "content": "new",
             }
         )
-        new_task = bridge._current_prompt_task
+        new_task = bridge.activity.current_prompt_task
         assert new_task is not None
-        assert bridge._current_prompt_task is new_task
+        assert bridge.activity.current_prompt_task is new_task
 
         old_can_finish.set()
         await old_task
         await asyncio.sleep(0)
 
-        assert bridge._current_prompt_task is new_task
+        assert bridge.activity.current_prompt_task is new_task
 
         new_can_finish.set()
         await new_task
@@ -267,7 +275,7 @@ class TestHandleStop:
             }
         )
 
-        task = bridge._current_prompt_task
+        task = bridge.activity.current_prompt_task
         assert task is not None
 
         # Let the task start

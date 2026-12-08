@@ -1,27 +1,43 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TEST_MODELS } from "@open-inspect/shared/models";
+import { describe, expect, it, vi } from "vitest";
 import type { Logger } from "../logger";
 import type { SourceControlProvider } from "../source-control";
-import * as branchResolution from "../source-control/branch-resolution";
-import type { ArtifactRow, SessionRow } from "./types";
+import type { ArtifactRepository, CreateArtifactData } from "./artifact-repository";
 import {
+  PullRequestCreationClaims,
   SessionPullRequestService,
   type CreatePullRequestInput,
-  type PullRequestRepository,
   type PullRequestServiceDeps,
+  type PushBranchResult,
 } from "./pull-request-service";
+import { buildSessionRepositories, type RepoIdentity } from "./repository-target";
+import type { ArtifactRow, SessionRepositoryRow, SessionRow } from "./types";
 
-function createMockLogger(): Logger {
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
+function createInput(overrides: Partial<CreatePullRequestInput> = {}): CreatePullRequestInput {
   return {
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    child: vi.fn(() => createMockLogger()),
+    title: "Test PR",
+    body: "Body text",
+    repoOwner: "acme",
+    repoName: "web",
+    promptingUserId: "user-1",
+    resolvePromptingAuth: async () => ({ auth: null }),
+    sessionUrl: "https://app.example.com/session/session-name-1",
+    ...overrides,
   };
 }
 
-function createSession(overrides: Partial<SessionRow> = {}): SessionRow {
-  return {
+function createTestHarness(
+  repositories: RepoIdentity[] = [{ repoOwner: "acme", repoName: "web" }]
+) {
+  const session: SessionRow = {
     id: "session-1",
     session_name: "session-name-1",
     title: null,
@@ -32,350 +48,213 @@ function createSession(overrides: Partial<SessionRow> = {}): SessionRow {
     branch_name: null,
     base_sha: null,
     current_sha: null,
-    opencode_session_id: null,
-    cursor_session_id: null,
-    model: "anthropic/claude-sonnet-4-5",
+    agent_session_id: null,
+    harness: "opencode",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
-    provider_mode: "cursor",
-    provider_fallback_until_ms: null,
-    provider_fallback_reason: null,
     status: "active",
+    status_revision: 1,
     parent_session_id: null,
-    spawn_source: "user" as const,
+    spawn_source: "user",
     spawn_depth: 0,
     code_server_enabled: 0,
+    vnc_enabled: 0,
     total_cost: 0,
+    max_cost_usd: null,
+    budget_exhausted: 0,
     sandbox_settings: null,
+    environment_id: null,
     created_at: 1,
     updated_at: 1,
-    ...overrides,
   };
-}
-
-function createMockProvider() {
-  return {
-    name: "github",
-    checkRepositoryAccess: vi.fn(),
-    listRepositories: vi.fn(),
-    generatePushAuth: vi.fn(async () => ({ authType: "app", token: "app-token" as const })),
-    getRepository: vi.fn(async () => ({
-      owner: "acme",
-      name: "web",
-      fullName: "acme/web",
+  const repositoryRows: SessionRepositoryRow[] = repositories.map((repo, position) => ({
+    position,
+    repo_owner: repo.repoOwner,
+    repo_name: repo.repoName,
+    repo_id: 123 + position,
+    base_branch: "main",
+    branch_name: null,
+    base_sha: null,
+    current_sha: null,
+  }));
+  const provider = {
+    name: "github" as const,
+    generatePushAuth: vi.fn<SourceControlProvider["generatePushAuth"]>(async () => ({
+      authType: "app",
+      token: "app-token",
+    })),
+    getRepository: vi.fn<SourceControlProvider["getRepository"]>(async (_auth, repo) => ({
+      ...repo,
+      fullName: `${repo.owner}/${repo.name}`,
       defaultBranch: "main",
       isPrivate: true,
-      providerRepoId: 123,
+      providerRepoId: `${repo.owner}/${repo.name}`,
     })),
-    createPullRequest: vi.fn(async () => ({
-      id: 42,
-      webUrl: "https://github.com/acme/web/pull/42",
-      apiUrl: "https://api.github.com/repos/acme/web/pulls/42",
-      state: "open" as const,
-      sourceBranch: "open-inspect/session-name-1",
-      targetBranch: "main",
-    })),
-    buildManualPullRequestUrl: vi.fn(
-      (config: { sourceBranch: string; targetBranch: string }) =>
-        `https://github.com/acme/web/pull/new/${config.targetBranch}...${config.sourceBranch}`
-    ),
-    buildGitPushSpec: vi.fn((config: { targetBranch: string }) => ({
+    buildGitPushSpec: vi.fn<SourceControlProvider["buildGitPushSpec"]>((config) => ({
       remoteUrl: "https://example.invalid/repo.git",
-      redactedRemoteUrl: "https://example.invalid/<redacted>.git",
-      refspec: `HEAD:refs/heads/${config.targetBranch}`,
+      redactedRemoteUrl: "https://example.invalid/repo.git",
+      refspec: `${config.sourceRef}:refs/heads/${config.targetBranch}`,
       targetBranch: config.targetBranch,
-      force: true,
+      repoOwner: config.owner,
+      repoName: config.name,
+      force: config.force ?? false,
     })),
-  } as unknown as SourceControlProvider;
-}
-
-function createInput(overrides: Partial<CreatePullRequestInput> = {}): CreatePullRequestInput {
-  return {
-    title: "Test PR",
-    body: "Body text",
-    promptingUserId: "user-1",
-    promptingAuth: null,
-    sessionUrl: "https://app.example.com/session/session-name-1",
-    ...overrides,
+    createPullRequest: vi.fn<SourceControlProvider["createPullRequest"]>(async (_auth, config) => ({
+      id: 42,
+      webUrl: `https://github.com/${config.repository.fullName}/pull/42`,
+      apiUrl: `https://api.github.com/repos/${config.repository.fullName}/pulls/42`,
+      lifecycleState: "open",
+      isDraft: config.draft ?? false,
+      sourceBranch: config.sourceBranch,
+      targetBranch: config.targetBranch,
+    })),
   };
-}
-
-function createTestHarness() {
-  const log = createMockLogger();
-  const provider = createMockProvider();
   const artifacts: ArtifactRow[] = [];
-  let session: SessionRow | null = createSession();
-
-  const repository: PullRequestRepository = {
-    getSession: () => session,
-    updateSessionBranch: vi.fn((sessionId: string, branchName: string) => {
-      if (session && session.id === sessionId) {
-        session = { ...session, branch_name: branchName };
-      }
-    }),
+  const artifactRepository = {
     listArtifacts: () => [...artifacts],
-    createArtifact: (data) => {
-      artifacts.unshift({
+    createArtifact: (data: CreateArtifactData) => {
+      artifacts.push({
         id: data.id,
         type: data.type,
         url: data.url,
         metadata: data.metadata,
         created_at: data.createdAt,
-      } as ArtifactRow);
+        updated_at: data.createdAt,
+      });
     },
+  } as unknown as ArtifactRepository;
+  const log: Logger = {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    child: () => log,
   };
-
   let idCounter = 0;
   const deps: PullRequestServiceDeps = {
-    repository,
-    sourceControlProvider: provider,
+    repository: {
+      getSession: () => session,
+      getSessionRepositories: () =>
+        buildSessionRepositories({ repoOwner: "acme", repoName: "web" }, repositoryRows),
+      updateSessionBranch: (_sessionId, branchName) => {
+        session.branch_name = branchName;
+      },
+      updateSessionRepositoryBranch: (repoOwner, repoName, branchName) => {
+        const row = repositoryRows.find(
+          (repo) => repo.repo_owner === repoOwner && repo.repo_name === repoName
+        );
+        if (row) row.branch_name = branchName;
+      },
+    },
+    artifactRepository,
+    claims: new PullRequestCreationClaims(),
+    sourceControlProvider: provider as unknown as SourceControlProvider,
+    resolveCredentialScope: async () => ({
+      kind: "repositories",
+      repositoryIds: repositoryRows.map((row) => row.repo_id!),
+    }),
+    resolveScmSettings: async () => ({}),
     log,
     generateId: () => `id-${++idCounter}`,
-    pushBranchToRemote: vi.fn(async () => ({ success: true as const })),
-    broadcastSessionBranch: vi.fn(),
-    broadcastArtifactCreated: vi.fn(),
+    pushBranchToRemote: vi.fn<PullRequestServiceDeps["pushBranchToRemote"]>(async () => ({
+      success: true,
+    })),
+    messenger: { broadcast: vi.fn(), sendToSandbox: async () => {} },
+    appName: "Open-Inspect",
+    sessionPullRequests: { upsert: vi.fn(async () => ({ applied: true })) },
   };
 
-  const service = new SessionPullRequestService(deps);
-
   return {
-    service,
     deps,
     provider,
     artifacts,
-    setSession: (next: SessionRow | null) => {
-      session = next;
-    },
+    // Requests get separate service instances but share the DO-scoped claims.
+    createPullRequest: (input = createInput()) =>
+      new SessionPullRequestService(deps).createPullRequest(input),
   };
 }
 
-describe("SessionPullRequestService", () => {
-  let harness: ReturnType<typeof createTestHarness>;
+describe("SessionPullRequestService in-flight creation claims", () => {
+  it("rejects same-repo requests while the first creation is awaiting push", async () => {
+    const harness = createTestHarness();
+    const push = vi.mocked(harness.deps.pushBranchToRemote);
+    const gate = deferred<PushBranchResult>();
+    push.mockReturnValueOnce(gate.promise);
 
-  beforeEach(() => {
-    harness = createTestHarness();
+    const first = harness.createPullRequest();
+    try {
+      await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+
+      const conflict = {
+        kind: "error",
+        status: 409,
+        error: "A pull request is already being created for acme/web in this session.",
+      };
+      expect(
+        await harness.createPullRequest(
+          createInput({ repoOwner: "ACME", repoName: "WEB", headBranch: "another-head" })
+        )
+      ).toEqual(conflict);
+      // A rejected request must not release the first request's claim.
+      expect(await harness.createPullRequest()).toEqual(conflict);
+      expect(push).toHaveBeenCalledTimes(1);
+      expect(harness.provider.createPullRequest).not.toHaveBeenCalled();
+      expect(harness.artifacts).toHaveLength(0);
+    } finally {
+      gate.resolve({ success: true });
+    }
+
+    expect(await first).toMatchObject({ kind: "created", updated: false });
+    expect(harness.provider.createPullRequest).toHaveBeenCalledTimes(1);
+    expect(harness.artifacts).toHaveLength(1);
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
+  it("releases the claim after push failure so a new request can retry", async () => {
+    const harness = createTestHarness();
+    const push = vi.mocked(harness.deps.pushBranchToRemote);
+    push.mockResolvedValueOnce({ success: false, error: "Failed to push branch: boom" });
 
-  it("returns 404 when session is missing", async () => {
-    harness.setSession(null);
-
-    const result = await harness.service.createPullRequest(createInput());
-
-    expect(result).toEqual({ kind: "error", status: 404, error: "Session not found" });
-  });
-
-  it("returns 409 when PR artifact already exists", async () => {
-    harness.artifacts.push({
-      id: "artifact-pr-existing",
-      type: "pr",
-      url: "https://github.com/acme/web/pull/1",
-      metadata: null,
-      created_at: Date.now(),
-    });
-
-    const result = await harness.service.createPullRequest(createInput());
-
-    expect(result).toEqual({
-      kind: "error",
-      status: 409,
-      error: "A pull request has already been created for this session.",
-    });
-    expect(harness.provider.generatePushAuth).not.toHaveBeenCalled();
-  });
-
-  it("returns 500 when push to remote fails", async () => {
-    harness.deps.pushBranchToRemote = vi.fn(async () => ({
-      success: false as const,
-      error: "Failed to push branch: timeout",
-    }));
-    harness.service = new SessionPullRequestService(harness.deps);
-
-    const result = await harness.service.createPullRequest(
-      createInput({ promptingAuth: { authType: "oauth", token: "user-token" } })
-    );
-
-    expect(result).toEqual({
+    expect(await harness.createPullRequest()).toEqual({
       kind: "error",
       status: 500,
-      error: "Failed to push branch: timeout",
+      error: "Failed to push branch: boom",
     });
-    expect(harness.deps.broadcastSessionBranch).not.toHaveBeenCalled();
-  });
-
-  it("creates PR with app auth when prompting auth is unavailable", async () => {
-    const result = await harness.service.createPullRequest(createInput({ promptingAuth: null }));
-
-    expect(result).toEqual({
-      kind: "created",
-      prNumber: 42,
-      prUrl: "https://github.com/acme/web/pull/42",
-      state: "open",
-    });
-    const createPrCall = (harness.provider.createPullRequest as ReturnType<typeof vi.fn>).mock
-      .calls[0];
-    expect(createPrCall[0]).toEqual({ authType: "app", token: "app-token" });
-    expect(harness.deps.broadcastArtifactCreated).toHaveBeenCalledTimes(1);
-    expect(harness.deps.repository.updateSessionBranch).toHaveBeenCalledWith(
-      "session-1",
-      "open-inspect/session-name-1"
-    );
-    expect(harness.deps.broadcastSessionBranch).toHaveBeenCalledWith("open-inspect/session-name-1");
-  });
-
-  it("uses the sanitized branch for push, PR creation, and branch sync", async () => {
-    const result = await harness.service.createPullRequest(
-      createInput({ headBranch: " Feature/Test " })
-    );
-
-    expect(result).toEqual({
-      kind: "created",
-      prNumber: 42,
-      prUrl: "https://github.com/acme/web/pull/42",
-      state: "open",
-    });
-    expect(harness.provider.buildGitPushSpec).toHaveBeenCalledWith(
-      expect.objectContaining({
-        targetBranch: "feature/test",
-      })
-    );
-    expect(harness.deps.pushBranchToRemote).toHaveBeenCalledWith(
-      "feature/test",
-      expect.objectContaining({
-        targetBranch: "feature/test",
-        refspec: "HEAD:refs/heads/feature/test",
-      })
-    );
-    expect(harness.provider.createPullRequest).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        sourceBranch: "feature/test",
-      })
-    );
-    expect(harness.deps.repository.updateSessionBranch).toHaveBeenCalledWith(
-      "session-1",
-      "feature/test"
-    );
-    expect(harness.deps.broadcastSessionBranch).toHaveBeenCalledWith("feature/test");
-  });
-
-  it("creates PR with OAuth token and stores PR artifact", async () => {
-    const result = await harness.service.createPullRequest(
-      createInput({ promptingAuth: { authType: "oauth", token: "user-token" } })
-    );
-
-    expect(result).toEqual({
-      kind: "created",
-      prNumber: 42,
-      prUrl: "https://github.com/acme/web/pull/42",
-      state: "open",
-    });
-    expect(harness.provider.createPullRequest).toHaveBeenCalledTimes(1);
-    const createPrCall = (harness.provider.createPullRequest as ReturnType<typeof vi.fn>).mock
-      .calls[0];
-    expect(createPrCall[0]).toEqual({ authType: "oauth", token: "user-token" });
-    expect(createPrCall[1].body).toContain(
-      "*Created with [Open-Inspect](https://app.example.com/session/session-name-1)*"
-    );
-    expect(harness.deps.broadcastArtifactCreated).toHaveBeenCalledWith({
-      id: "id-1",
-      type: "pr",
-      url: "https://github.com/acme/web/pull/42",
-      metadata: {
-        number: 42,
-        state: "open",
-        head: "open-inspect/session-name-1",
-        base: "main",
-      },
-      createdAt: expect.any(Number),
-    });
-  });
-
-  it("syncs the branch after push and before PR creation", async () => {
-    await harness.service.createPullRequest(createInput());
-
-    const pushOrder = vi.mocked(harness.deps.pushBranchToRemote).mock.invocationCallOrder[0];
-    const syncOrder = vi.mocked(harness.deps.broadcastSessionBranch).mock.invocationCallOrder[0];
-    const createPrOrder = (harness.provider.createPullRequest as ReturnType<typeof vi.fn>).mock
-      .invocationCallOrder[0];
-
-    expect(pushOrder).toBeLessThan(syncOrder);
-    expect(syncOrder).toBeLessThan(createPrOrder);
-  });
-
-  it("returns 400 when the resolved branch name is invalid after sanitization", async () => {
-    vi.spyOn(branchResolution, "resolveHeadBranchForPr").mockReturnValue({
-      headBranch: "feature invalid",
-      source: "request",
-    });
-
-    const result = await harness.service.createPullRequest(
-      createInput({ headBranch: "feature invalid" })
-    );
-
-    expect(result).toEqual({
-      kind: "error",
-      status: 400,
-      error: "headBranch must be a valid branch name",
-    });
-    expect(harness.provider.buildGitPushSpec).not.toHaveBeenCalled();
-    expect(harness.deps.pushBranchToRemote).not.toHaveBeenCalled();
     expect(harness.provider.createPullRequest).not.toHaveBeenCalled();
-    expect(harness.deps.broadcastSessionBranch).not.toHaveBeenCalled();
-  });
+    expect(harness.artifacts).toHaveLength(0);
 
-  it("skips branch writes when the sanitized branch is unchanged but still broadcasts", async () => {
-    harness.setSession(createSession({ branch_name: "feature/test" }));
-
-    const result = await harness.service.createPullRequest(
-      createInput({ headBranch: " Feature/Test " })
-    );
-
-    expect(result).toEqual({
-      kind: "created",
-      prNumber: 42,
-      prUrl: "https://github.com/acme/web/pull/42",
-      state: "open",
-    });
-    expect(harness.deps.repository.updateSessionBranch).not.toHaveBeenCalled();
-    expect(harness.provider.buildGitPushSpec).toHaveBeenCalledWith(
-      expect.objectContaining({
-        targetBranch: "feature/test",
-      })
-    );
-    expect(harness.deps.pushBranchToRemote).toHaveBeenCalledWith(
-      "feature/test",
-      expect.objectContaining({
-        targetBranch: "feature/test",
-        refspec: "HEAD:refs/heads/feature/test",
-      })
-    );
-    expect(harness.deps.broadcastSessionBranch).toHaveBeenCalledWith("feature/test");
-  });
-
-  it("ignores prior manual branch artifact and creates PR", async () => {
-    harness.artifacts.push({
-      id: "branch-artifact-1",
-      type: "branch",
-      url: "https://github.com/acme/web/pull/new/main...open-inspect/session-name-1",
-      metadata: JSON.stringify({
-        mode: "manual_pr",
-        head: "open-inspect/session-name-1",
-        createPrUrl: "https://existing.example.com/manual-pr",
-      }),
-      created_at: Date.now(),
-    });
-
-    const result = await harness.service.createPullRequest(createInput({ promptingAuth: null }));
-
-    expect(result).toEqual({
-      kind: "created",
-      prNumber: 42,
-      prUrl: "https://github.com/acme/web/pull/42",
-      state: "open",
-    });
+    expect(await harness.createPullRequest()).toMatchObject({ kind: "created", updated: false });
+    expect(push).toHaveBeenCalledTimes(2);
     expect(harness.provider.createPullRequest).toHaveBeenCalledTimes(1);
+    expect(harness.artifacts).toHaveLength(1);
+  });
+
+  it("allows concurrent repositories sharing an owner or a name", async () => {
+    const repositories = [
+      { repoOwner: "acme", repoName: "web" },
+      { repoOwner: "acme", repoName: "backend" },
+      { repoOwner: "other", repoName: "web" },
+    ];
+    const harness = createTestHarness(repositories);
+    const push = vi.mocked(harness.deps.pushBranchToRemote);
+    const gate = deferred<PushBranchResult>();
+    push.mockReturnValue(gate.promise);
+
+    const requests = repositories.map((repo) => harness.createPullRequest(createInput(repo)));
+    try {
+      await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(repositories.length));
+      for (const repo of repositories) {
+        expect(push).toHaveBeenCalledWith(expect.objectContaining(repo));
+      }
+      expect(harness.provider.createPullRequest).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve({ success: true });
+    }
+
+    const results = await Promise.all(requests);
+    expect(results).toEqual(
+      repositories.map(() => expect.objectContaining({ kind: "created", updated: false }))
+    );
+    expect(harness.provider.createPullRequest).toHaveBeenCalledTimes(repositories.length);
+    expect(harness.artifacts).toHaveLength(repositories.length);
   });
 });

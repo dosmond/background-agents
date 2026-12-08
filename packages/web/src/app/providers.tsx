@@ -1,34 +1,36 @@
 "use client";
 
-import { SessionProvider } from "next-auth/react";
+import { ThemeProvider } from "next-themes";
 import { SWRConfig } from "swr";
-import { ThemeProvider } from "@/components/theme-provider";
-import type { ThemeId } from "@/lib/theme";
 import { Toaster } from "@/components/ui/sonner";
 import { SyntaxHighlightTheme } from "@/components/syntax-highlight-theme";
+import { browserApiFetch, type BrowserApiPath } from "@/lib/browser-api-fetch";
+import { SwrFetchError } from "@/lib/swr-fetch-error";
+import { APP_THEMES, APP_THEME_CLASSES } from "@/lib/color-themes";
 
-async function swrFetcher<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
+async function swrFetcher<T>(url: BrowserApiPath): Promise<T> {
+  // SWR falls back to this fetcher for every hook that omits its own, including
+  // hooks whose key is local state rather than a request path.
+  if (!url.startsWith("/api/")) throw new Error(`SWR key is not a BFF API path: ${url}`);
+  const res = await browserApiFetch(url);
+  if (!res.ok) throw new SwrFetchError(res.status);
   return res.json();
 }
 
-export function Providers({
-  children,
-  initialTheme,
-}: {
-  children: React.ReactNode;
-  initialTheme: ThemeId;
-}) {
+export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <SWRConfig value={{ fetcher: swrFetcher, revalidateOnFocus: true, dedupingInterval: 2000 }}>
-      <SessionProvider>
-        <ThemeProvider initialTheme={initialTheme}>
-          {children}
-          <SyntaxHighlightTheme />
-          <Toaster />
-        </ThemeProvider>
-      </SessionProvider>
-    </SWRConfig>
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      enableSystem
+      themes={APP_THEMES}
+      value={APP_THEME_CLASSES}
+    >
+      <SWRConfig value={{ fetcher: swrFetcher, revalidateOnFocus: true, dedupingInterval: 2000 }}>
+        {children}
+        <SyntaxHighlightTheme />
+        <Toaster />
+      </SWRConfig>
+    </ThemeProvider>
   );
 }

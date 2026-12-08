@@ -4,6 +4,9 @@
  * Error classes and types for source control operations.
  */
 
+import type { z } from "zod";
+import { readBoundedBytes } from "../http/bounded-body";
+
 /**
  * Error classification for source control operations.
  *
@@ -36,8 +39,8 @@ export class SourceControlProviderError extends Error {
    * Check if an HTTP status code indicates a transient error.
    */
   static isTransientStatus(status: number): boolean {
-    // 429 = Rate Limited, 502/503/504 = Gateway errors
-    return status === 429 || status === 502 || status === 503 || status === 504;
+    // 429 = Rate Limited; 5xx = upstream/server errors.
+    return status === 429 || (status >= 500 && status <= 599);
   }
 
   /**
@@ -91,4 +94,63 @@ export class SourceControlProviderError extends Error {
       error instanceof Error ? error : undefined
     );
   }
+}
+
+function blobLimitError(
+  blobId: string,
+  actualBytes: number,
+  maxBytes: number
+): SourceControlProviderError {
+  return new SourceControlProviderError(
+    `Blob ${blobId} is ${actualBytes} bytes, over the ${maxBytes}-byte limit`,
+    "permanent",
+    413
+  );
+}
+
+/** Read a response body without ever retaining more than the caller's byte budget. */
+export async function readResponseBytesWithinLimit(
+  response: Response,
+  maxBytes: number,
+  blobId: string
+): Promise<Uint8Array> {
+  const result = await readBoundedBytes(
+    response.body,
+    maxBytes,
+    response.headers.get("content-length")
+  );
+  if (!result.ok) throw blobLimitError(blobId, result.byteLength, maxBytes);
+  return result.bytes;
+}
+
+/**
+ * Parse a provider API response body against its wire schema.
+ *
+ * A body that is not JSON or does not match the schema throws a permanent
+ * SourceControlProviderError naming the offending fields — provider/schema
+ * drift must fail loudly rather than flow onward as apparently-valid state.
+ */
+export async function parseProviderResponse<Schema extends z.ZodType>(
+  response: Response,
+  schema: Schema,
+  context: string
+): Promise<z.output<Schema>> {
+  let raw: unknown;
+  try {
+    raw = await response.json();
+  } catch {
+    throw new SourceControlProviderError(`${context}: response body is not JSON`, "permanent");
+  }
+
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    const fields = [
+      ...new Set(parsed.error.issues.map((issue) => issue.path.join(".") || "(root)")),
+    ].join(", ");
+    throw new SourceControlProviderError(
+      `${context}: unexpected response shape (${fields})`,
+      "permanent"
+    );
+  }
+  return parsed.data;
 }

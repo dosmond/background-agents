@@ -1,31 +1,39 @@
 "use client";
 
 import Link from "next/link";
-import type { AutomationRun } from "@open-inspect/shared";
+import { useState } from "react";
+import {
+  AUTOMATION_RUN_SUPERSEDED_SKIP_REASON,
+  type AutomationInvocation,
+  type AutomationRun,
+} from "@open-inspect/shared/types/automations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ChevronDownIcon, ChevronRightIcon } from "@/components/ui/icons";
+import { formatAnalyticsCost } from "@/lib/analytics";
+import { formatRepoLabel } from "@/lib/repo-label";
+import { useEnvironments } from "@/hooks/use-environments";
+import {
+  AUTOMATION_INVOCATION_STATUS,
+  type AutomationInvocationTone,
+} from "@/lib/automation-invocation-status";
 
-function runStatusBadge(status: AutomationRun["status"]) {
-  switch (status) {
-    case "starting":
-      return <Badge className="bg-muted text-muted-foreground">Starting</Badge>;
-    case "running":
-      return <Badge className="bg-blue-500/10 text-blue-600 dark:text-blue-400">Running</Badge>;
-    case "completed":
-      return <Badge className="bg-success-muted text-success">Completed</Badge>;
-    case "failed":
-      return (
-        <Badge className="bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">
-          Failed
-        </Badge>
-      );
-    case "skipped":
-      return (
-        <Badge className="bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
-          Skipped
-        </Badge>
-      );
-  }
+const BADGE_TONE_CLASSES: Record<AutomationInvocationTone, string> = {
+  neutral: "bg-muted text-muted-foreground",
+  info: "bg-info-muted text-info",
+  success: "bg-success-muted text-success",
+  danger: "bg-destructive-muted text-destructive",
+  warning: "bg-warning-muted text-warning",
+};
+
+// The UI keeps "run" vocabulary while the API speaks invocations: each history
+// row is one invocation (a single firing). A firing with one repository renders
+// exactly like the flat rows always did; a fan-out firing expands into one
+// repository row per child run.
+
+function statusBadge(status: AutomationInvocation["status"] | AutomationRun["status"]) {
+  const presentation = AUTOMATION_INVOCATION_STATUS[status];
+  return <Badge className={BADGE_TONE_CLASSES[presentation.tone]}>{presentation.label}</Badge>;
 }
 
 function formatDuration(startedAt: number | null, completedAt: number | null): string | null {
@@ -41,18 +49,332 @@ function formatDuration(startedAt: number | null, completedAt: number | null): s
   return `${hours}h ${remainingMinutes}m`;
 }
 
+function formatRunReason(reason: string): string {
+  if (reason === "concurrent_run_active")
+    return "Skipped because the concurrent run limit was reached";
+  if (reason === AUTOMATION_RUN_SUPERSEDED_SKIP_REASON) {
+    return "Stopped because a newer event replaced this run";
+  }
+  if (reason === "slack_bot_trigger_limit") {
+    return "Skipped because bot messages reached this automation's hourly run limit";
+  }
+  if (reason === "repo_not_granted") {
+    return "Repository is not granted to the automation's team. No sandbox or session was created.";
+  }
+  return reason;
+}
+
+/**
+ * Why a run failed or was skipped. A run waiting to retry shows why its last launch failed and
+ * when it launches again.
+ */
+function RunReason({ run }: { run: AutomationRun }) {
+  if (run.status === "retrying") {
+    const reason = run.failureReason ? `: ${formatRunReason(run.failureReason)}` : "";
+    const retryAt = run.retryAt ? ` at ${new Date(run.retryAt).toLocaleTimeString()}` : "";
+    return (
+      <p className="mt-1 text-xs text-warning">{`Launch failed${reason}. Retrying${retryAt}.`}</p>
+    );
+  }
+  if (run.failureReason) {
+    return <p className="mt-1 text-xs text-destructive">{formatRunReason(run.failureReason)}</p>;
+  }
+  if (run.skipReason) {
+    return <p className="mt-1 text-xs text-warning">{formatRunReason(run.skipReason)}</p>;
+  }
+  return null;
+}
+
+/** What a run's session and its sub-sessions cost; nothing without a readable session. */
+function RunCost({ cost }: { cost: number | null }) {
+  if (cost === null) return null;
+  return (
+    <span
+      className="text-xs font-medium tabular-nums text-foreground"
+      title="Session cost, with its sub-sessions"
+    >
+      <span className="sr-only">Cost </span>
+      {formatAnalyticsCost(cost)}
+    </span>
+  );
+}
+
+/** A fan-out firing's cost: its runs' readable session costs, or null when none has one. */
+function invocationCost(invocation: AutomationInvocation): number | null {
+  const costs = invocation.runs.flatMap((run) =>
+    run.sessionCost === null ? [] : [run.sessionCost]
+  );
+  return costs.length > 0 ? costs.reduce((sum, cost) => sum + cost, 0) : null;
+}
+
+/** How many launches a run has taken, once it has relaunched. */
+function RunAttempt({ run }: { run: AutomationRun }) {
+  return run.attempt > 1 ? (
+    <span className="text-xs text-muted-foreground">Attempt {run.attempt}</span>
+  ) : null;
+}
+
+function formatRunCounts(runs: AutomationRun[]): string {
+  const count = (status: AutomationRun["status"]) =>
+    runs.filter((run) => run.status === status).length;
+  const active = count("starting") + count("running");
+  const parts = [`${count("completed")} completed`];
+  if (count("failed") > 0) parts.push(`${count("failed")} failed`);
+  if (count("retrying") > 0) parts.push(`${count("retrying")} retrying`);
+  if (count("unauthorized") > 0) parts.push(`${count("unauthorized")} unauthorized`);
+  if (count("skipped") > 0) parts.push(`${count("skipped")} skipped`);
+  if (active > 0) parts.push(`${active} running`);
+  return parts.join(", ");
+}
+
+/** When the firing started doing work: the earliest child launch. */
+function invocationStartedAt(invocation: AutomationInvocation): number | null {
+  const startTimes = invocation.runs
+    .map((run) => run.startedAt)
+    .filter((startedAt): startedAt is number => startedAt !== null);
+  return startTimes.length > 0 ? Math.min(...startTimes) : null;
+}
+
+function firedAtLabel(invocation: AutomationInvocation): string {
+  return new Date(invocation.scheduledAt ?? invocation.createdAt).toLocaleString();
+}
+
+/** A skipped firing: no child runs, only a reason. */
+function SkippedInvocationRow({ invocation }: { invocation: AutomationInvocation }) {
+  return (
+    <div className="px-4 py-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2 min-w-0">{statusBadge(invocation.status)}</div>
+        <span className="text-xs text-muted-foreground shrink-0">{firedAtLabel(invocation)}</span>
+      </div>
+      {invocation.skipReason && (
+        <p className="mt-1 text-xs text-warning">{formatRunReason(invocation.skipReason)}</p>
+      )}
+    </div>
+  );
+}
+
+/** A firing with one repository — flat row, optionally tagged with its repository. */
+function SingleRunRow({
+  invocation,
+  showRunRepository,
+}: {
+  invocation: AutomationInvocation;
+  showRunRepository: boolean;
+}) {
+  const run = invocation.runs[0];
+  const duration = formatDuration(run.startedAt, run.completedAt);
+  const repoLabel =
+    showRunRepository && run.repoOwner && run.repoName
+      ? formatRepoLabel(run.repoOwner, run.repoName)
+      : null;
+  return (
+    <div className="px-4 py-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2 min-w-0">
+          {statusBadge(run.status)}
+          {repoLabel && (
+            <span className="text-xs font-medium text-muted-foreground truncate max-w-[40%]">
+              {repoLabel}
+            </span>
+          )}
+          {run.sessionTitle && (
+            <span className="text-sm text-foreground truncate">{run.sessionTitle}</span>
+          )}
+          {duration && <span className="text-xs text-muted-foreground">{duration}</span>}
+          <RunAttempt run={run} />
+          {run.artifactSummary && (
+            <span className="text-xs text-muted-foreground">{run.artifactSummary}</span>
+          )}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <RunCost cost={run.sessionCost} />
+          <span className="text-xs text-muted-foreground">{firedAtLabel(invocation)}</span>
+          {run.sessionId && (
+            <Link
+              href={`/session/${run.sessionId}`}
+              className="text-xs text-accent hover:underline"
+            >
+              View session
+            </Link>
+          )}
+        </div>
+      </div>
+      <RunReason run={run} />
+    </div>
+  );
+}
+
+/** One target's outcome inside an expanded fan-out firing. */
+function TargetRunRow({
+  run,
+  environmentName,
+}: {
+  run: AutomationRun;
+  environmentName: (environmentId: string) => string;
+}) {
+  const duration = formatDuration(run.startedAt, run.completedAt);
+  const repoLabel = run.environmentId
+    ? environmentName(run.environmentId)
+    : formatRepoLabel(run.repoOwner, run.repoName);
+  return (
+    <div className="flex items-start justify-between gap-4 rounded-sm px-2 py-2 transition-colors hover:bg-muted">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {statusBadge(run.status)}
+          <span className="text-sm font-medium text-foreground truncate">{repoLabel}</span>
+          {run.baseBranch && (
+            <span className="text-xs text-muted-foreground">{run.baseBranch}</span>
+          )}
+          {duration && <span className="text-xs text-muted-foreground">{duration}</span>}
+          <RunAttempt run={run} />
+        </div>
+        {run.sessionTitle && (
+          <p className="mt-1 text-xs text-muted-foreground truncate">{run.sessionTitle}</p>
+        )}
+        {run.artifactSummary && (
+          <p className="mt-1 text-xs text-muted-foreground">{run.artifactSummary}</p>
+        )}
+        <RunReason run={run} />
+      </div>
+      <div className="flex items-center gap-2 shrink-0 mt-0.5">
+        <RunCost cost={run.sessionCost} />
+        {run.sessionId && (
+          <Link
+            href={`/session/${run.sessionId}`}
+            aria-label={`View session for ${repoLabel}`}
+            className="text-xs text-accent hover:underline"
+          >
+            View session
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A fan-out firing: a collapsible row summarizing its repository runs. */
+function FanOutInvocationRow({
+  invocation,
+  expanded,
+  onToggle,
+  environmentName,
+}: {
+  invocation: AutomationInvocation;
+  expanded: boolean;
+  onToggle: () => void;
+  environmentName: (environmentId: string) => string;
+}) {
+  const duration = formatDuration(invocationStartedAt(invocation), invocation.completedAt);
+  return (
+    <div className="px-4 py-3">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-4 text-left"
+        aria-expanded={expanded}
+        onClick={onToggle}
+      >
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+          {expanded ? (
+            <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          ) : (
+            <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          )}
+          {statusBadge(invocation.status)}
+          <span className="text-sm font-medium text-foreground">
+            {invocation.runs.some((run) => run.environmentId)
+              ? `${invocation.runs.length} targets`
+              : `${invocation.runs.length} repositories`}
+          </span>
+          <span className="text-xs text-muted-foreground">{formatRunCounts(invocation.runs)}</span>
+          {duration && <span className="text-xs text-muted-foreground">{duration}</span>}
+        </div>
+        <span className="flex items-center gap-2 shrink-0">
+          <RunCost cost={invocationCost(invocation)} />
+          <span className="text-xs text-muted-foreground">{firedAtLabel(invocation)}</span>
+        </span>
+      </button>
+      {expanded && (
+        <div className="mt-3 space-y-1 border-t border-border-muted pt-3">
+          {invocation.runs.map((run) => (
+            <TargetRunRow key={run.id} run={run} environmentName={environmentName} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SKELETON_ROW_COUNT = 3;
+
+/**
+ * Placeholder rows sized to match `SingleRunRow`. Rendered inside the history
+ * list, after any rows already shown, so a refetch with rows on screen reads as
+ * the next rows arriving.
+ */
+function RunHistorySkeletonRows() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading run history"
+      className="animate-pulse motion-reduce:animate-none divide-y divide-border-muted"
+    >
+      {Array.from({ length: SKELETON_ROW_COUNT }, (_, index) => (
+        <div key={index} className="px-4 py-3">
+          <div className="flex h-5 items-center justify-between gap-4">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="h-5 w-16 bg-muted rounded" />
+              <div className="h-4 w-48 bg-muted rounded" />
+              <div className="h-3 w-10 bg-muted rounded" />
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="h-3 w-32 bg-muted rounded" />
+              <div className="h-3 w-20 bg-muted rounded" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 interface RunHistoryProps {
-  runs: AutomationRun[];
+  invocations: AutomationInvocation[];
   total: number;
   loading: boolean;
+  showRunRepository?: boolean;
   onLoadMore?: () => void;
   hasMore: boolean;
 }
 
-export function RunHistory({ runs, total, loading, onLoadMore, hasMore }: RunHistoryProps) {
-  if (!loading && runs.length === 0) {
+export function RunHistory({
+  invocations,
+  total,
+  loading,
+  showRunRepository = false,
+  onLoadMore,
+  hasMore,
+}: RunHistoryProps) {
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const { environments } = useEnvironments();
+  // Falls back to the raw id when the environment was renamed away or deleted
+  // — history rows must stay identifiable.
+  const environmentName = (environmentId: string) =>
+    environments.find((environment) => environment.id === environmentId)?.name ?? environmentId;
+
+  // Labels follow the firing-time snapshots, so history stays identifiable after targets are edited.
+  const snapshotRepos = new Set(
+    invocations.flatMap((invocation) =>
+      invocation.runs.flatMap((run) =>
+        run.repoOwner && run.repoName ? [`${run.repoOwner}/${run.repoName}`] : []
+      )
+    )
+  );
+  const showRepositoryLabels = showRunRepository || snapshotRepos.size > 1;
+
+  if (!loading && invocations.length === 0) {
     return (
-      <div className="border border-border-muted rounded-md bg-background p-6 text-center">
+      <div className="border border-border-muted rounded-md bg-card p-6 text-center">
         <p className="text-sm text-muted-foreground">No runs yet.</p>
       </div>
     );
@@ -60,57 +382,44 @@ export function RunHistory({ runs, total, loading, onLoadMore, hasMore }: RunHis
 
   return (
     <div>
-      <div className="border border-border-muted rounded-md bg-background divide-y divide-border-muted">
-        {runs.map((run) => {
-          const duration = formatDuration(run.startedAt, run.completedAt);
-          return (
-            <div key={run.id} className="px-4 py-3">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-2 min-w-0">
-                  {runStatusBadge(run.status)}
-                  {run.sessionTitle && (
-                    <span className="text-sm text-foreground truncate">{run.sessionTitle}</span>
-                  )}
-                  {duration && <span className="text-xs text-muted-foreground">{duration}</span>}
-                  {run.artifactSummary && (
-                    <span className="text-xs text-muted-foreground">{run.artifactSummary}</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <span className="text-xs text-muted-foreground">
-                    {new Date(run.scheduledAt).toLocaleString()}
-                  </span>
-                  {run.sessionId && (
-                    <Link
-                      href={`/session/${run.sessionId}`}
-                      className="text-xs text-accent hover:underline"
-                    >
-                      View session
-                    </Link>
-                  )}
-                </div>
-              </div>
-              {run.failureReason && (
-                <p className="mt-1 text-xs text-red-500">{run.failureReason}</p>
-              )}
-              {!run.failureReason && run.skipReason && (
-                <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{run.skipReason}</p>
-              )}
-            </div>
-          );
+      <div className="border border-border-muted rounded-md bg-card divide-y divide-border-muted">
+        {invocations.map((invocation) => {
+          if (invocation.runs.length > 1) {
+            return (
+              <FanOutInvocationRow
+                key={invocation.id}
+                invocation={invocation}
+                expanded={expandedIds.has(invocation.id)}
+                environmentName={environmentName}
+                onToggle={() =>
+                  setExpandedIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(invocation.id)) next.delete(invocation.id);
+                    else next.add(invocation.id);
+                    return next;
+                  })
+                }
+              />
+            );
+          }
+          if (invocation.runs.length === 1) {
+            return (
+              <SingleRunRow
+                key={invocation.id}
+                invocation={invocation}
+                showRunRepository={showRepositoryLabels}
+              />
+            );
+          }
+          return <SkippedInvocationRow key={invocation.id} invocation={invocation} />;
         })}
+        {loading && <RunHistorySkeletonRows />}
       </div>
-
-      {loading && (
-        <div className="flex justify-center py-4">
-          <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-muted-foreground" />
-        </div>
-      )}
 
       {hasMore && !loading && onLoadMore && (
         <div className="mt-3 text-center">
           <Button variant="ghost" size="sm" onClick={onLoadMore}>
-            Load more ({runs.length} of {total})
+            Load more ({invocations.length} of {total})
           </Button>
         </div>
       )}

@@ -1,8 +1,22 @@
-import { defineWorkersConfig, readD1Migrations } from "@cloudflare/vitest-pool-workers/config";
+import { ManagedMcpGatewayFixture } from "./test/fixtures/managed-mcp-gateway";
+import { OAuthClientMetadataFixture } from "./test/fixtures/oauth-client-metadata";
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
 import path from "path";
 import { webcrypto } from "node:crypto";
+import { createRequire } from "node:module";
 
 const migrationsPath = path.resolve(__dirname, "../../terraform/d1/migrations");
+
+// Pin luxon to its CommonJS build. vite 8 resolves luxon via the "import"
+// condition to its ESM build, but cron-parser (a CJS transitive dep of
+// @open-inspect/shared, used by the scheduler's nextCronOccurrence) reads it as
+// `require("luxon").DateTime`. Under @cloudflare/vitest-plugin that
+// CJS->ESM interop yields `undefined`, so the scheduler tick throws "Cannot read
+// properties of undefined (reading 'DateTime')" and silently skips every overdue
+// automation (see Scheduler.tick tests). vite 7 used the CJS build,
+// which interops correctly. Test-only — production bundles via esbuild/wrangler.
+const luxonCjsEntry = createRequire(__filename).resolve("luxon");
 
 /** Generate a random base64-encoded 32-byte AES key for tests. */
 function generateTestEncryptionKey(): string {
@@ -10,40 +24,245 @@ function generateTestEncryptionKey(): string {
   return Buffer.from(key).toString("base64");
 }
 
-export default defineWorkersConfig(async () => {
-  const migrations = await readD1Migrations(migrationsPath);
+// vitest 4 replaced the `@cloudflare/vitest-pool-workers` `defineWorkersConfig` +
+// `test.poolOptions.workers` setup with the `cloudflareTest()` Vite plugin (the
+// package is now `@cloudflare/vitest-plugin`), configured via `defineConfig` from
+// "vitest/config". The old `singleWorker`/`isolatedStorage` poolOptions are not
+// configured here; the plugin isolates D1 storage per test FILE, so files run
+// in parallel without cross-file interference. Within a file, tests share one D1
+// instance and rely on explicit `cleanD1Tables()` cleanup (see
+// test/integration/cleanup.ts) for isolation.
+export default defineConfig({
+  resolve: {
+    alias: {
+      luxon: luxonCjsEntry,
+    },
+  },
+  plugins: [
+    cloudflareTest(async () => {
+      const migrations = await readD1Migrations(migrationsPath);
+      const mcpFixture = new ManagedMcpGatewayFixture();
+      const oauthClients = new OAuthClientMetadataFixture();
+      let mcpExchangeStarted = false;
+      let releaseMcpExchange: (() => void) | undefined;
 
-  return {
-    test: {
-      include: ["test/integration/**/*.test.ts"],
-      setupFiles: ["test/integration/apply-migrations.ts"],
-      poolOptions: {
-        workers: {
-          singleWorker: true,
-          // SQLite-backed DOs create .sqlite-shm/.sqlite-wal files that break
-          // isolatedStorage's cleanup assertions (asserts all files end in .sqlite).
-          // The fix (workers-sdk#5667) never shipped in the pool package — the hard
-          // assert is still present in v0.12.10. Symbol.dispose on stubs doesn't
-          // help either: the pop runs at suite level after the DO constructor has
-          // already created WAL files. See: https://github.com/cloudflare/workers-sdk/issues/11031
-          isolatedStorage: false,
-          wrangler: {
-            configPath: "./wrangler.jsonc",
+      return {
+        wrangler: {
+          configPath: "./wrangler.jsonc",
+        },
+        miniflare: {
+          // Match the Terraform-managed production runtime. The Vitest pool
+          // otherwise defaults its runner to today's compatibility date.
+          compatibilityDate: "2024-09-23",
+          compatibilityFlags: ["nodejs_compat"],
+          async outboundService(request: Request) {
+            const url = new URL(request.url);
+            if (oauthClients.handles(url)) return oauthClients.fetch(request);
+            if (url.origin === mcpFixture.origin) {
+              if (url.pathname === "/__fixture/pause") {
+                mcpExchangeStarted = false;
+                const gate = new Promise<void>((resolve) => {
+                  releaseMcpExchange = resolve;
+                });
+                mcpFixture.afterTokenExchange = async () => {
+                  mcpExchangeStarted = true;
+                  await gate;
+                };
+                return Response.json({ ok: true });
+              }
+              if (url.pathname === "/__fixture/release") {
+                releaseMcpExchange?.();
+                mcpFixture.afterTokenExchange = undefined;
+                return Response.json({ ok: true });
+              }
+              if (url.pathname === "/__fixture/status")
+                return Response.json({
+                  entered: mcpExchangeStarted,
+                  requests: mcpFixture.requests.length,
+                });
+              return mcpFixture.fetch(request);
+            }
+            if (url.hostname.endsWith(".modal.run")) {
+              return new Response("Modal is unavailable in integration tests", { status: 404 });
+            }
+            if (url.href === "https://auth.openai.com/api/accounts/deviceauth/usercode") {
+              return Response.json({
+                device_auth_id: "integration-device",
+                user_code: "TEST-CODE",
+                interval: 1,
+              });
+            }
+            if (url.href === "https://auth.openai.com/api/accounts/deviceauth/token") {
+              return Response.json({
+                authorization_code: "integration-authorization",
+                code_verifier: "integration-verifier",
+              });
+            }
+            if (url.href === "https://auth.openai.com/oauth/token") {
+              const body = await request.text();
+              if (
+                !body.includes("integration-openai") &&
+                !body.includes("integration-authorization")
+              ) {
+                throw new Error("Unexpected OpenAI integration-test credential");
+              }
+              return Response.json({
+                id_token:
+                  "eyJhbGciOiJub25lIn0.eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJhY2N0LWludGVncmF0aW9uIn0.",
+                access_token: "integration-openai-access-token",
+                refresh_token: "integration-openai-rotated-refresh",
+                expires_in: 3600,
+              });
+            }
+            if (url.href === "https://platform.claude.com/v1/oauth/token") {
+              const body = JSON.parse(await request.text()) as {
+                code?: string;
+                state?: string;
+                code_verifier?: string;
+                grant_type?: string;
+              };
+              if (body.code === "integration-anthropic-outage") {
+                throw new Error("Anthropic is unreachable in this integration test");
+              }
+              if (body.code === "integration-anthropic-throttled") {
+                return Response.json(
+                  { error: "rate_limit_error", error_description: "Slow down" },
+                  { status: 429 }
+                );
+              }
+              if (
+                body.grant_type !== "authorization_code" ||
+                body.code !== "integration-anthropic-code" ||
+                !body.state ||
+                !body.code_verifier
+              ) {
+                return Response.json(
+                  { error: "invalid_grant", error_description: "Unknown integration code" },
+                  { status: 400 }
+                );
+              }
+              return Response.json({
+                token_type: "Bearer",
+                access_token: "sk-ant-oat01-integration",
+                refresh_token: "integration-anthropic-refresh-must-not-persist",
+                refresh_token_expires_in: 2_511_418,
+                expires_in: 31_536_000,
+                scope: "user:inference",
+                token_uuid: "integration-anthropic-token-uuid",
+                organization: { uuid: "integration-anthropic-org", name: "Integration Org" },
+                account: {
+                  uuid: "integration-anthropic-account",
+                  email_address: "owner@example.com",
+                },
+              });
+            }
+            if (url.href === "https://auth.x.ai/oauth2/device/code") {
+              return Response.json({
+                device_code: "integration-xai-device",
+                user_code: "XAI-CODE",
+                verification_uri: "https://accounts.x.ai/oauth2/device",
+                verification_uri_complete: "https://accounts.x.ai/oauth2/device?user_code=XAI-CODE",
+                expires_in: 300,
+                interval: 1,
+              });
+            }
+            if (url.href === "https://auth.x.ai/oauth2/userinfo") {
+              return Response.json({ sub: "xai-integration" });
+            }
+            if (url.href === "https://auth.x.ai/oauth2/token") {
+              const body = await request.text();
+              if (body.includes("integration-xai-device")) {
+                return Response.json({
+                  id_token: "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4YWktaW50ZWdyYXRpb24ifQ.",
+                  access_token: "integration-xai-access-token",
+                  refresh_token: "integration-xai-refresh-token",
+                  expires_in: 3600,
+                });
+              }
+              if (body.includes("integration-xai")) {
+                return Response.json({
+                  access_token: "integration-xai-access-token",
+                  refresh_token: "integration-xai-rotated-refresh",
+                  expires_in: 3600,
+                });
+              }
+              throw new Error("Unexpected xAI integration-test credential");
+            }
+            throw new Error(`Unexpected outbound request: ${request.url}`);
           },
-          miniflare: {
-            bindings: {
-              INTERNAL_CALLBACK_SECRET: "test-hmac-secret-for-integration-tests",
-              TOKEN_ENCRYPTION_KEY: "test-encryption-key-32chars-long!",
-              REPO_SECRETS_ENCRYPTION_KEY: generateTestEncryptionKey(),
-              DEPLOYMENT_NAME: "integration-test",
-              MODAL_API_SECRET: "test-modal-api-secret",
-              MODAL_WORKSPACE: "test-workspace",
-              TEST_MIGRATIONS: migrations,
-            },
-            r2Buckets: ["SESSION_ARTIFACTS_BUCKET"],
+          queueProducers: ["IMAGE_BUILD_FINALIZATION_QUEUE"],
+          bindings: {
+            IMAGE_CALLBACK_TOKEN_PEPPER: "test-callback-pepper",
+            SERVICE_AUTH_SECRET_WEB: "test-service-secret-web",
+            SERVICE_AUTH_SECRET_SLACK_BOT: "test-service-secret-slack-bot",
+            SERVICE_AUTH_SECRET_GITHUB_BOT: "test-service-secret-github-bot",
+            SERVICE_AUTH_SECRET_LINEAR_BOT: "test-service-secret-linear-bot",
+            BROWSER_AUTH_SECRET: "test-browser-auth-secret-with-at-least-32-characters",
+            GITHUB_CLIENT_ID: "github-app-client-id",
+            GITHUB_CLIENT_SECRET: "github-app-client-secret",
+            GOOGLE_CLIENT_ID: "google-client-id",
+            GOOGLE_CLIENT_SECRET: "google-client-secret",
+            UNSAFE_ALLOW_ALL_USERS: "true",
+            // Must be valid base64 for 32 bytes — the exchange route's SCM
+            // capture encrypts with it inline (fail-closed) rather than
+            // inside a swallowed waitUntil.
+            TOKEN_ENCRYPTION_KEY: generateTestEncryptionKey(),
+            REPO_SECRETS_ENCRYPTION_KEY: generateTestEncryptionKey(),
+            PROVIDER_ACCOUNTS_ENCRYPTION_KEY: generateTestEncryptionKey(),
+            DEPLOYMENT_NAME: "integration-test",
+            MODAL_API_SECRET: "test-modal-api-secret",
+            MODAL_WORKSPACE: "test-workspace",
+            SLACK_BOT_TOKEN: "xoxb-test-integration",
+            WEB_APP_URL: "https://app.test.local",
+            // Every deployment sets the control plane's public URL; OAuth sign-in is built on it.
+            WORKER_URL: "https://test.local",
+            APP_NAME: "Open-Inspect",
+            // TEST_MODELS run on the noop provider; the test setup connects it.
+            ENABLE_NOOP_PROVIDER: "true",
+            TEST_MIGRATIONS: migrations,
           },
         },
-      },
+      };
+    }),
+  ],
+  test: {
+    include: ["test/integration/**/*.test.ts"],
+    // vitest 5 hands each new worker a "warm modules" snapshot of the file's
+    // import graph. With the fs module cache on, every entry points at a cached
+    // file on disk, and @cloudflare/vitest-plugin inlines each file's code into
+    // one websocket message. For this package that message is about 34 MB, over
+    // workerd's 32 MiB limit, so every test file after a worker's first fails
+    // with "WebSocket protocol error 1009: Message is too large". Without the
+    // fs cache the snapshot carries no inlined code and stays small.
+    fsModuleCache: false,
+    setupFiles: ["test/integration/apply-migrations.ts"],
+    onUnhandledError(error) {
+      // Better Auth implements redirects and invalid-token responses as thrown
+      // APIError values. Its handler catches and converts them to HTTP responses,
+      // but the Workers pool reports the intermediate rejection as unhandled.
+      const betterAuthStack =
+        "errorStack" in error && typeof error.errorStack === "string"
+          ? error.errorStack
+          : error.stack;
+      const betterAuthErrorCode =
+        "body" in error &&
+        typeof error.body === "object" &&
+        error.body !== null &&
+        "code" in error.body &&
+        typeof error.body.code === "string"
+          ? error.body.code
+          : null;
+      if (
+        error.name === "APIError" &&
+        "statusCode" in error &&
+        typeof error.statusCode === "number" &&
+        ((error.statusCode >= 300 && error.statusCode < 400) ||
+          (error.statusCode === 401 && betterAuthErrorCode === "INVALID_TOKEN") ||
+          (error.statusCode === 404 && betterAuthErrorCode === "ID_TOKEN_NOT_SUPPORTED")) &&
+        betterAuthStack?.includes("/better-auth/dist/api/routes/")
+      ) {
+        return false;
+      }
     },
-  };
+  },
 });

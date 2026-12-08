@@ -1,68 +1,60 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildGroupedSessions,
-  type SessionFoldersResponse,
-  type SessionListItem,
-} from "./session-folders";
+import type { SessionInboxSession } from "@open-inspect/shared/types/session-inbox";
+import { arrangeSessionsInFolders } from "./session-folders";
 
-const now = Date.now();
-
-function makeSession(
-  partial: Partial<SessionListItem> & Pick<SessionListItem, "id">
-): SessionListItem {
-  return {
-    id: partial.id,
-    title: partial.title ?? null,
-    repoOwner: partial.repoOwner ?? "acme",
-    repoName: partial.repoName ?? "widgets",
-    status: partial.status ?? "active",
-    createdAt: partial.createdAt ?? now - 1000,
-    updatedAt: partial.updatedAt ?? now - 1000,
-  };
+function session(id: string, updatedAt: number): SessionInboxSession {
+  return { id, updatedAt, createdAt: 1 } as SessionInboxSession;
 }
 
-describe("buildGroupedSessions", () => {
-  it("groups sessions by repo and folders with unfiled fallback", () => {
-    const sessions: SessionListItem[] = [
-      makeSession({ id: "s1", title: "One", updatedAt: now - 100 }),
-      makeSession({ id: "s2", title: "Two", updatedAt: now - 200 }),
-      makeSession({ id: "s3", title: "Other repo", repoName: "api", updatedAt: now - 300 }),
-    ];
-    const folderData: SessionFoldersResponse = {
-      folders: [
-        { id: "f1", repoOwner: "acme", repoName: "widgets", name: "Backlog" },
-        { id: "f2", repoOwner: "acme", repoName: "api", name: "Bugs" },
-      ],
+const folder = (id: string, name: string) => ({ id, name, createdAt: 1, updatedAt: 1 });
+
+describe("arrangeSessionsInFolders", () => {
+  it("moves filed sessions out of in-progress and recent into their folder, newest first", () => {
+    const result = arrangeSessionsInFolders({
+      folders: [folder("f1", "Backlog"), folder("f2", "Empty")],
       assignments: [
-        { sessionId: "s2", folderId: "f1" },
-        { sessionId: "s3", folderId: "f2" },
+        { sessionId: "running", folderId: "f1" },
+        { sessionId: "old", folderId: "f1" },
       ],
-    };
-
-    const grouped = buildGroupedSessions(sessions, "", folderData);
-    expect(grouped.activeRepoGroups).toHaveLength(2);
-    const widgets = grouped.activeRepoGroups.find((group) => group.key === "acme/widgets");
-    expect(widgets?.unfiled.map((session) => session.id)).toEqual(["s1"]);
-    expect(widgets?.folders[0]?.sessions.map((session) => session.id)).toEqual(["s2"]);
-  });
-
-  it("falls back to unfiled if assignment folder is missing", () => {
-    const sessions = [makeSession({ id: "s1" })];
-    const grouped = buildGroupedSessions(sessions, "", {
-      folders: [],
-      assignments: [{ sessionId: "s1", folderId: "unknown" }],
+      needsAttention: [],
+      inProgress: [session("running", 10), session("loose-running", 9)],
+      finished: [session("old", 20), session("loose-old", 5)],
     });
-    expect(grouped.activeRepoGroups[0]?.unfiled.map((session) => session.id)).toEqual(["s1"]);
+
+    expect(
+      result.folderGroups.map((group) => [group.folder.id, group.sessions.map((s) => s.id)])
+    ).toEqual([
+      ["f1", ["old", "running"]],
+      ["f2", []],
+    ]);
+    expect(result.inProgress.map((s) => s.id)).toEqual(["loose-running"]);
+    expect(result.finished.map((s) => s.id)).toEqual(["loose-old"]);
+    expect(result.folderIdBySessionId.get("running")).toBe("f1");
   });
 
-  it("filters by search query and excludes archived", () => {
-    const sessions = [
-      makeSession({ id: "s1", title: "Refactor parser" }),
-      makeSession({ id: "s2", title: "Auth hardening", status: "archived" }),
-      makeSession({ id: "s3", title: "Bugfix", repoName: "api" }),
-    ];
-    const grouped = buildGroupedSessions(sessions, "parser", { folders: [], assignments: [] });
-    expect(grouped.activeRepoGroups).toHaveLength(1);
-    expect(grouped.activeRepoGroups[0]?.unfiled.map((session) => session.id)).toEqual(["s1"]);
+  it("files a session needing attention without hiding it from needs attention", () => {
+    const attention = session("attention", 1);
+    const result = arrangeSessionsInFolders({
+      folders: [folder("f1", "Backlog")],
+      assignments: [{ sessionId: "attention", folderId: "f1" }],
+      needsAttention: [attention],
+      inProgress: [],
+      finished: [],
+    });
+
+    expect(result.folderGroups[0]?.sessions).toEqual([attention]);
+  });
+
+  it("ignores filings that point at a folder the viewer no longer has", () => {
+    const result = arrangeSessionsInFolders({
+      folders: [],
+      assignments: [{ sessionId: "s1", folderId: "deleted" }],
+      needsAttention: [],
+      inProgress: [],
+      finished: [session("s1", 1)],
+    });
+
+    expect(result.finished.map((s) => s.id)).toEqual(["s1"]);
+    expect(result.folderIdBySessionId.size).toBe(0);
   });
 });

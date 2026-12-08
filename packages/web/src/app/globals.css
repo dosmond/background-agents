@@ -1,6 +1,73 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+@plugin "@tailwindcss/typography";
+@plugin "tailwindcss-animate";
+
+/* Named palettes are dark themes too; keep this list in sync with src/lib/color-themes.ts. */
+@custom-variant dark (&:is(.dark *, .theme-tokyonight *, .theme-catppuccin *, .theme-gruvbox *, .theme-kanagawa *, .theme-onedark *));
+
+@theme {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-muted: var(--accent-muted);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-border: var(--border);
+  --color-border-muted: var(--border-muted);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-muted: var(--success-muted);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-muted: var(--warning-muted);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-muted: var(--info-muted);
+  --color-destructive-muted: var(--destructive-muted);
+  --color-destructive-border: var(--destructive-border);
+  --color-overlay: var(--overlay);
+
+  --radius-lg: calc(var(--radius) * 2);
+  --radius-md: var(--radius);
+  --radius-sm: calc(var(--radius) / 2);
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  /* Tailwind CSS v4 resets buttons to cursor: default; keep the v3 pointer. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
 
 /* Remove backtick decorations from prose inline code */
 .prose :where(code):not(:where([class~="not-prose"], [class~="not-prose"] *))::before,
@@ -15,13 +82,239 @@ pre code.hljs {
 }
 
 /*
- * Theme tokens.
+ * Design System Color Tokens
  *
- * Theme classes are applied to <html> as `theme-<id>`.
- * Components should only consume semantic Tailwind tokens.
+ * All colors are defined as CSS variables that automatically switch with dark mode.
+ * Components should use semantic Tailwind classes (bg-background, text-foreground, etc.)
+ * instead of hardcoded hex values.
+ *
+ * To change the color palette, update only these variables.
  */
 
 :root,
+:root.light {
+  /* Core backgrounds */
+  --background: #f8f8f6;
+  --foreground: #1a1a1a;
+
+  /* Card/surface backgrounds */
+  --card: #f8f8f6;
+  --card-foreground: #1a1a1a;
+
+  /* Popover/dropdown backgrounds */
+  --popover: #ffffff;
+  --popover-foreground: #1a1a1a;
+
+  /* Primary (inverted button style) */
+  --primary: #1a1a1a;
+  --primary-foreground: #ffffff;
+
+  /* Secondary */
+  --secondary: rgba(0, 0, 0, 0.05);
+
+  /* Accent color (warm brown) */
+  --accent: #8b7355;
+  --accent-foreground: #ffffff;
+  --accent-muted: rgba(139, 115, 85, 0.1);
+
+  /* Muted/secondary text (warm grays) */
+  --muted: rgba(0, 0, 0, 0.05);
+  --muted-foreground: #6b655f;
+  --secondary-foreground: #9c9690;
+
+  /* Destructive (warm brick red) */
+  --destructive: #c24a3a;
+  --destructive-foreground: #ffffff;
+
+  /* Borders */
+  --border: rgba(0, 0, 0, 0.1);
+  --border-muted: rgba(0, 0, 0, 0.05);
+
+  /* Input backgrounds */
+  --input: #ffffff;
+
+  /* Focus ring */
+  --ring: #8b7355;
+
+  /* Success (sage green) */
+  --success: #4d9a5f;
+  --success-muted: rgba(77, 154, 95, 0.1);
+
+  /* Warning (warm amber) */
+  --warning: #c49135;
+  --warning-foreground: #ffffff;
+  --warning-muted: rgba(196, 145, 53, 0.1);
+
+  /* Info (muted steel blue) */
+  --info: #5b82a8;
+  --info-foreground: #ffffff;
+  --info-muted: rgba(91, 130, 168, 0.1);
+
+  /* Destructive muted (error banners) */
+  --destructive-muted: rgba(194, 74, 58, 0.08);
+  --destructive-border: rgba(194, 74, 58, 0.2);
+
+  /* Overlay */
+  --overlay: rgba(0, 0, 0, 0.5);
+
+  /* Border radius */
+  --radius: 0.25rem;
+
+  /* Categorical chart series, in fixed order (validated for color-vision deficiency) */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-6: #008a17;
+  --chart-7: #6a4ce2;
+}
+
+/* Dark mode via system preference (no-JS fallback) */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1a1a1a;
+    --foreground: #f8f8f6;
+
+    --card: rgba(255, 255, 255, 0.05);
+    --card-foreground: #f8f8f6;
+
+    --popover: #252525;
+    --popover-foreground: #f8f8f6;
+
+    --primary: #f8f8f6;
+    --primary-foreground: #1a1a1a;
+
+    --secondary: rgba(255, 255, 255, 0.05);
+
+    --accent: #a68b6a;
+    --accent-foreground: #ffffff;
+    --accent-muted: rgba(139, 115, 85, 0.2);
+    --chart-1: #338ced;
+    --chart-2: #e76624;
+    --chart-3: #00a888;
+    --chart-4: #d28e05;
+    --chart-5: #e24d8b;
+    --chart-6: #0aac23;
+    --chart-7: #9887ef;
+
+    --muted: rgba(255, 255, 255, 0.05);
+    --muted-foreground: #9c9690;
+    --secondary-foreground: #6b655f;
+
+    --destructive: #d4695e;
+    --destructive-foreground: #ffffff;
+
+    --border: rgba(255, 255, 255, 0.1);
+    --border-muted: rgba(255, 255, 255, 0.05);
+
+    --input: #1a1a1a;
+
+    --ring: #a68b6a;
+
+    --success: #6aad7a;
+    --success-muted: rgba(106, 173, 122, 0.15);
+
+    /* Warning (warm amber) */
+    --warning: #d4a54a;
+    --warning-foreground: #ffffff;
+    --warning-muted: rgba(212, 165, 74, 0.15);
+
+    /* Info (muted steel blue) */
+    --info: #7a9dbd;
+    --info-foreground: #ffffff;
+    --info-muted: rgba(122, 157, 189, 0.15);
+
+    /* Destructive muted (error banners) */
+    --destructive-muted: rgba(212, 105, 94, 0.15);
+    --destructive-border: rgba(212, 105, 94, 0.3);
+
+    /* Overlay */
+    --overlay: rgba(0, 0, 0, 0.5);
+  }
+}
+
+/*
+ * Dark mode via class (authoritative when next-themes is loaded).
+ * Named palettes inherit these dark defaults (charts, overlay) and override the rest below.
+ */
+.dark,
+.theme-tokyonight,
+.theme-catppuccin,
+.theme-gruvbox,
+.theme-kanagawa,
+.theme-onedark {
+  color-scheme: dark;
+
+  --background: #1a1a1a;
+  --foreground: #f8f8f6;
+
+  --card: rgba(255, 255, 255, 0.05);
+  --card-foreground: #f8f8f6;
+
+  --popover: #252525;
+  --popover-foreground: #f8f8f6;
+
+  --primary: #f8f8f6;
+  --primary-foreground: #1a1a1a;
+
+  --secondary: rgba(255, 255, 255, 0.05);
+
+  --accent: #a68b6a;
+  --accent-foreground: #ffffff;
+  --accent-muted: rgba(139, 115, 85, 0.2);
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+
+  --muted: rgba(255, 255, 255, 0.05);
+  --muted-foreground: #9c9690;
+  --secondary-foreground: #6b655f;
+
+  --destructive: #d4695e;
+  --destructive-foreground: #ffffff;
+
+  --border: rgba(255, 255, 255, 0.1);
+  --border-muted: rgba(255, 255, 255, 0.05);
+
+  --input: #1a1a1a;
+
+  --ring: #a68b6a;
+
+  --success: #6aad7a;
+  --success-muted: rgba(106, 173, 122, 0.15);
+
+  /* Warning (warm amber) */
+  --warning: #d4a54a;
+  --warning-foreground: #ffffff;
+  --warning-muted: rgba(212, 165, 74, 0.15);
+
+  /* Info (muted steel blue) */
+  --info: #7a9dbd;
+  --info-foreground: #ffffff;
+  --info-muted: rgba(122, 157, 189, 0.15);
+
+  /* Destructive muted (error banners) */
+  --destructive-muted: rgba(212, 105, 94, 0.15);
+  --destructive-border: rgba(212, 105, 94, 0.3);
+
+  /* Overlay */
+  --overlay: rgba(0, 0, 0, 0.5);
+}
+
+/*
+ * Named color palettes (LazyVim-style editor themes).
+ *
+ * Each palette is a dark theme applied to <html> as `theme-<id>` by next-themes and maps onto
+ * the same tokens as the default palette. Declared after `.dark` so palette values win.
+ * Keep in sync with PALETTE_THEMES in src/lib/color-themes.ts.
+ */
+
+/* Tokyo Night */
 .theme-tokyonight {
   --background: #1a1b26;
   --foreground: #c0caf5;
@@ -43,7 +336,6 @@ pre code.hljs {
   --input: #16161e;
   --ring: #7aa2f7;
   --success: #9ece6a;
-  --success-foreground: #1a1b26;
   --success-muted: rgba(158, 206, 106, 0.18);
   --warning: #e0af68;
   --warning-foreground: #1a1b26;
@@ -54,9 +346,10 @@ pre code.hljs {
   --info: #7dcfff;
   --info-foreground: #1a1b26;
   --info-muted: rgba(125, 207, 255, 0.2);
-  --radius: 0.25rem;
+  --destructive-border: rgba(247, 118, 142, 0.4);
 }
 
+/* Catppuccin */
 .theme-catppuccin {
   --background: #1e1e2e;
   --foreground: #cdd6f4;
@@ -78,7 +371,6 @@ pre code.hljs {
   --input: #181825;
   --ring: #89b4fa;
   --success: #a6e3a1;
-  --success-foreground: #1e1e2e;
   --success-muted: rgba(166, 227, 161, 0.18);
   --warning: #f9e2af;
   --warning-foreground: #1e1e2e;
@@ -89,9 +381,10 @@ pre code.hljs {
   --info: #89dceb;
   --info-foreground: #1e1e2e;
   --info-muted: rgba(137, 220, 235, 0.2);
-  --radius: 0.25rem;
+  --destructive-border: rgba(243, 139, 168, 0.4);
 }
 
+/* Gruvbox */
 .theme-gruvbox {
   --background: #282828;
   --foreground: #ebdbb2;
@@ -113,7 +406,6 @@ pre code.hljs {
   --input: #1d2021;
   --ring: #83a598;
   --success: #b8bb26;
-  --success-foreground: #1d2021;
   --success-muted: rgba(184, 187, 38, 0.2);
   --warning: #fabd2f;
   --warning-foreground: #1d2021;
@@ -124,9 +416,10 @@ pre code.hljs {
   --info: #83a598;
   --info-foreground: #1d2021;
   --info-muted: rgba(131, 165, 152, 0.2);
-  --radius: 0.25rem;
+  --destructive-border: rgba(251, 73, 52, 0.4);
 }
 
+/* Kanagawa */
 .theme-kanagawa {
   --background: #1f1f28;
   --foreground: #dcd7ba;
@@ -148,7 +441,6 @@ pre code.hljs {
   --input: #16161d;
   --ring: #7e9cd8;
   --success: #98bb6c;
-  --success-foreground: #1f1f28;
   --success-muted: rgba(152, 187, 108, 0.2);
   --warning: #ffa066;
   --warning-foreground: #1f1f28;
@@ -159,9 +451,10 @@ pre code.hljs {
   --info: #7fb4ca;
   --info-foreground: #1f1f28;
   --info-muted: rgba(127, 180, 202, 0.2);
-  --radius: 0.25rem;
+  --destructive-border: rgba(228, 104, 118, 0.4);
 }
 
+/* One Dark */
 .theme-onedark {
   --background: #282c34;
   --foreground: #abb2bf;
@@ -183,7 +476,6 @@ pre code.hljs {
   --input: #21252b;
   --ring: #61afef;
   --success: #98c379;
-  --success-foreground: #0f1115;
   --success-muted: rgba(152, 195, 121, 0.2);
   --warning: #e5c07b;
   --warning-foreground: #0f1115;
@@ -194,51 +486,41 @@ pre code.hljs {
   --info: #56b6c2;
   --info-foreground: #0f1115;
   --info-muted: rgba(86, 182, 194, 0.2);
-  --radius: 0.25rem;
+  --destructive-border: rgba(224, 108, 117, 0.4);
 }
 
-html {
-  scroll-behavior: smooth;
-}
+/*
+ * Base element styles live in the base layer so utilities still override them.
+ * Tailwind CSS v4 emits utilities into a cascade layer, and unlayered rules
+ * would otherwise beat every utility (for example focus:outline-hidden).
+ */
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
 
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family:
-    var(--font-geist-sans),
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
+  body {
+    color: var(--foreground);
+    background: var(--background);
+    font-family:
+      var(--font-geist-sans),
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      Roboto,
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
 
-::selection {
-  background-color: var(--accent);
-  color: white;
-}
+  ::selection {
+    background-color: var(--accent);
+    color: white;
+  }
 
-*:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
-.session-git-diff-viewer table {
-  min-width: 100%;
-  width: max-content;
-}
-
-.session-git-diff-viewer td,
-.session-git-diff-viewer th {
-  vertical-align: top;
-}
-
-.session-git-diff-viewer pre,
-.session-git-diff-viewer code {
-  font-family:
-    var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
+  *:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 }

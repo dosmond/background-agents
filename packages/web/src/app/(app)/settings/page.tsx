@@ -1,180 +1,195 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useSidebarContext } from "@/components/sidebar-layout";
-import { SettingsNav, type SettingsCategory } from "@/components/settings/settings-nav";
-import { SecretsSettings } from "@/components/settings/secrets-settings";
-import { ModelsSettings } from "@/components/settings/models-settings";
-import { DataControlsSettings } from "@/components/settings/data-controls-settings";
-import { KeyboardShortcutsSettings } from "@/components/settings/keyboard-shortcuts-settings";
-import { IntegrationsSettings } from "@/components/settings/integrations-settings";
-import { ThemeSettings } from "@/components/settings/theme-settings";
-import { SandboxSettingsPage } from "@/components/settings/sandbox-settings";
-import { ImagesSettings } from "@/components/settings/images-settings";
-import { AppearanceSettings } from "@/components/settings/appearance-settings";
-import { SHORTCUT_LABELS } from "@/lib/keyboard-shortcuts";
-import { SidebarIcon, BackIcon } from "@/components/ui/icons";
-import { useIsMobile } from "@/hooks/use-media-query";
+import {
+  DEFAULT_SETTINGS_CATEGORY,
+  getSettingsCategoryLabel,
+  isSettingsCategory,
+  SettingsNav,
+  type SettingsCategory,
+} from "@/components/settings/settings-nav";
+import { SettingsMobileHeader } from "@/components/settings/settings-mobile-header";
+import { useSettingsIsMobile } from "@/components/settings/settings-viewport-context";
 import { supportsRepoImages } from "@/lib/sandbox-provider";
+import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
+import { useMeTeams } from "@/hooks/use-teams";
+import {
+  getSettingsPanel,
+  normalizeSettingsTab,
+  resolveSettingsCategory,
+} from "@/components/settings/settings-registry";
+import { useConfirmSettingsNavigation } from "@/components/settings/settings-navigation-guard";
 
-const CATEGORY_LABELS: Record<SettingsCategory, string> = {
-  secrets: "Secrets",
-  models: "Models",
-  images: "Images",
-  appearance: "Appearance",
-  "keyboard-shortcuts": "Keyboard",
-  "data-controls": "Data Controls",
-  sandbox: "Sandbox",
-  integrations: "Integrations",
-};
-
-const VALID_CATEGORIES = new Set<string>([
-  "secrets",
-  "models",
-  "images",
-  "appearance",
-  "keyboard-shortcuts",
-  "data-controls",
-  "sandbox",
-  "integrations",
-]);
-
-function isValidCategory(tab: string | null): tab is SettingsCategory {
-  return tab !== null && VALID_CATEGORIES.has(tab);
-}
-
-export default function SettingsPage() {
-  const { isOpen, toggle } = useSidebarContext();
+function SettingsPageContent() {
+  const confirmNavigation = useConfirmSettingsNavigation();
   const searchParams = useSearchParams();
-  const tabParam = searchParams.get("tab");
+  const rawTabParam = searchParams.get("tab");
+  const tabParam = normalizeSettingsTab(rawTabParam);
   const repoImagesEnabled = supportsRepoImages();
-  const initialCategory =
-    isValidCategory(tabParam) && (tabParam !== "images" || repoImagesEnabled)
-      ? tabParam
-      : "secrets";
+  const isMobile = useSettingsIsMobile();
+  const { hasPermission, loading } = useCurrentUserAuthorization();
+  const { teams, loading: teamsLoading } = useMeTeams();
+  const canEditTeam = teams.some((team) => team.capabilities?.canEditMetadata === true);
+  const initialCategory = resolveSettingsCategory(
+    tabParam,
+    repoImagesEnabled,
+    hasPermission,
+    canEditTeam
+  );
   const [activeCategory, setActiveCategoryRaw] = useState<SettingsCategory>(initialCategory);
 
-  function setActiveCategory(category: SettingsCategory) {
+  function selectCategory(category: SettingsCategory, trigger: HTMLButtonElement) {
+    if (category !== activeCategory && !confirmNavigation()) return;
     setActiveCategoryRaw(category);
-    window.history.replaceState(null, "", `/settings?tab=${category}`);
+    const url = `/settings?tab=${category}`;
+    if (isMobile) {
+      mobileTriggerRef.current = trigger;
+      window.history.pushState(
+        { ...window.history.state, openInspectSettingsDetail: true },
+        "",
+        url
+      );
+      showMobileView("detail");
+    } else {
+      window.history.replaceState(window.history.state, "", url);
+    }
   }
-  const isMobile = useIsMobile();
   const [mobileView, setMobileView] = useState<"list" | "detail">(
-    isValidCategory(tabParam) && (tabParam !== "images" || repoImagesEnabled) ? "detail" : "list"
+    isSettingsCategory(tabParam, repoImagesEnabled) ? "detail" : "list"
   );
+  const mobileListHeadingRef = useRef<HTMLHeadingElement>(null);
+  const mobileDetailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const mobileTriggerRef = useRef<HTMLButtonElement>(null);
+
+  function showMobileView(view: "list" | "detail") {
+    setMobileView(view);
+    requestAnimationFrame(() => {
+      if (view === "list" && mobileTriggerRef.current) {
+        mobileTriggerRef.current.focus();
+      } else {
+        (view === "list" ? mobileListHeadingRef : mobileDetailHeadingRef).current?.focus();
+      }
+    });
+  }
+
+  function showMobileList() {
+    if (window.history.state?.openInspectSettingsDetail) {
+      if (!("navigation" in window) && !confirmNavigation()) return;
+      window.history.back();
+      return;
+    }
+    if (!confirmNavigation()) return;
+    window.history.replaceState(window.history.state, "", "/settings");
+    setActiveCategoryRaw(DEFAULT_SETTINGS_CATEGORY);
+    showMobileView("list");
+  }
+
+  useEffect(() => {
+    if (!isMobile) return;
+
+    const syncFromHistory = () => {
+      const requestedCategory = normalizeSettingsTab(
+        new URLSearchParams(window.location.search).get("tab")
+      );
+      const nextCategory = isSettingsCategory(requestedCategory, repoImagesEnabled)
+        ? resolveSettingsCategory(requestedCategory, repoImagesEnabled, hasPermission, canEditTeam)
+        : null;
+      if (nextCategory) {
+        setActiveCategoryRaw(nextCategory);
+        setMobileView("detail");
+      } else {
+        if (!mobileTriggerRef.current) setActiveCategoryRaw(DEFAULT_SETTINGS_CATEGORY);
+        setMobileView("list");
+      }
+      requestAnimationFrame(() => {
+        if (!nextCategory && mobileTriggerRef.current) {
+          mobileTriggerRef.current.focus();
+        } else {
+          (nextCategory ? mobileDetailHeadingRef : mobileListHeadingRef).current?.focus();
+        }
+      });
+    };
+    window.addEventListener("popstate", syncFromHistory);
+    return () => window.removeEventListener("popstate", syncFromHistory);
+  }, [canEditTeam, hasPermission, isMobile, repoImagesEnabled]);
+
+  // Rewrite a renamed tab id in the address bar so the canonical URL is shared and bookmarked.
+  useEffect(() => {
+    if (rawTabParam !== null && rawTabParam !== tabParam && tabParam !== null) {
+      window.history.replaceState(window.history.state, "", `/settings?tab=${tabParam}`);
+    }
+  }, [rawTabParam, tabParam]);
 
   // Sync state when searchParams change via client-side navigation
   useEffect(() => {
-    if (isValidCategory(tabParam) && (tabParam !== "images" || repoImagesEnabled)) {
-      setActiveCategoryRaw(tabParam);
+    if (isSettingsCategory(tabParam, repoImagesEnabled)) {
+      setActiveCategoryRaw(
+        resolveSettingsCategory(tabParam, repoImagesEnabled, hasPermission, canEditTeam)
+      );
       setMobileView("detail");
       return;
     }
 
-    setActiveCategoryRaw("secrets");
+    if (!isMobile || !mobileTriggerRef.current) {
+      setActiveCategoryRaw(
+        resolveSettingsCategory(null, repoImagesEnabled, hasPermission, canEditTeam)
+      );
+    }
     setMobileView("list");
-  }, [repoImagesEnabled, tabParam]);
+  }, [hasPermission, canEditTeam, isMobile, repoImagesEnabled, tabParam]);
 
+  if (loading || (tabParam === "teams" && teamsLoading)) return null;
+  const renderedCategory = resolveSettingsCategory(
+    activeCategory,
+    repoImagesEnabled,
+    hasPermission,
+    canEditTeam
+  );
+  const ActivePanel = getSettingsPanel(renderedCategory);
   const content = (
-    <>
-      {activeCategory === "secrets" && <SecretsSettings />}
-      {activeCategory === "models" && <ModelsSettings />}
-      {activeCategory === "images" && repoImagesEnabled && <ImagesSettings />}
-      {activeCategory === "appearance" && (
-        <div className="space-y-8">
-          <ThemeSettings />
-          <AppearanceSettings />
-        </div>
-      )}
-      {activeCategory === "keyboard-shortcuts" && <KeyboardShortcutsSettings />}
-      {activeCategory === "data-controls" && <DataControlsSettings />}
-      {activeCategory === "sandbox" && <SandboxSettingsPage />}
-      {activeCategory === "integrations" && <IntegrationsSettings />}
-    </>
+    <Suspense fallback={null}>
+      {/* oxlint-disable-next-line react/static-components -- getSettingsPanel returns module-level components, so the type is stable across renders. */}
+      <ActivePanel />
+    </Suspense>
   );
 
   if (isMobile) {
     return (
-      <div className="h-full flex flex-col">
-        {mobileView === "list" ? (
-          <>
-            <header className="border-b border-border-muted flex-shrink-0">
-              <div className="px-4 py-3">
-                <button
-                  onClick={toggle}
-                  className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition"
-                  title={`Open sidebar (${SHORTCUT_LABELS.TOGGLE_SIDEBAR})`}
-                  aria-label={`Open sidebar (${SHORTCUT_LABELS.TOGGLE_SIDEBAR})`}
-                >
-                  <SidebarIcon className="w-4 h-4" />
-                </button>
-              </div>
-            </header>
-            <div className="flex-1 overflow-y-auto">
-              <SettingsNav
-                activeCategory={activeCategory}
-                onSelect={setActiveCategory}
-                onNavigate={() => setMobileView("detail")}
-              />
-            </div>
-          </>
-        ) : (
-          <>
-            <header className="border-b border-border-muted flex-shrink-0">
-              <div className="px-4 py-3 flex items-center gap-2">
-                <button
-                  onClick={toggle}
-                  className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition"
-                  title={`Open sidebar (${SHORTCUT_LABELS.TOGGLE_SIDEBAR})`}
-                  aria-label={`Open sidebar (${SHORTCUT_LABELS.TOGGLE_SIDEBAR})`}
-                >
-                  <SidebarIcon className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setMobileView("list")}
-                  className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition"
-                  aria-label="Back to settings"
-                >
-                  <BackIcon className="w-4 h-4" />
-                </button>
-                <h2 className="text-sm font-medium text-foreground">
-                  {CATEGORY_LABELS[activeCategory]}
-                </h2>
-              </div>
-            </header>
-            <div className="flex-1 overflow-y-auto p-4">
-              <div className="max-w-2xl">{content}</div>
-            </div>
-          </>
-        )}
+      <div className="h-full bg-background">
+        <div
+          hidden={mobileView !== "list"}
+          className={mobileView === "list" ? "flex h-full flex-col" : "hidden"}
+        >
+          <SettingsMobileHeader title="Settings" headingRef={mobileListHeadingRef} />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <SettingsNav activeCategory={activeCategory} onSelect={selectCategory} />
+          </div>
+        </div>
+        <div
+          hidden={mobileView !== "detail"}
+          className={mobileView === "detail" ? "flex h-full flex-col" : "hidden"}
+        >
+          <SettingsMobileHeader
+            title={getSettingsCategoryLabel(activeCategory)}
+            headingRef={mobileDetailHeadingRef}
+            onBack={showMobileList}
+          />
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
+            <div className="mx-auto max-w-3xl">{mobileView === "detail" ? content : null}</div>
+          </div>
+        </div>
       </div>
     );
   }
 
-  return (
-    <div className="h-full flex flex-col">
-      {!isOpen && (
-        <header className="border-b border-border-muted flex-shrink-0">
-          <div className="px-4 py-3">
-            <button
-              onClick={toggle}
-              className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition"
-              title={`Open sidebar (${SHORTCUT_LABELS.TOGGLE_SIDEBAR})`}
-              aria-label={`Open sidebar (${SHORTCUT_LABELS.TOGGLE_SIDEBAR})`}
-            >
-              <SidebarIcon className="w-4 h-4" />
-            </button>
-          </div>
-        </header>
-      )}
+  return content;
+}
 
-      <div className="flex-1 flex overflow-hidden">
-        <SettingsNav activeCategory={activeCategory} onSelect={setActiveCategory} />
-        <div className="flex-1 overflow-y-auto p-8">
-          <div className="max-w-2xl">{content}</div>
-        </div>
-      </div>
-    </div>
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={null}>
+      <SettingsPageContent />
+    </Suspense>
   );
 }

@@ -1,13 +1,21 @@
-"""Tests for SandboxSupervisor.run_setup_script() and its integration in run()."""
+"""Tests for RepositoryHooks.run_setup() and its integration in RepositoryBoot.boot()."""
 
 import asyncio
+import contextlib
+import os
+import signal
+import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from sandbox_runtime.entrypoint import SandboxSupervisor
+import pytest
+
+from sandbox_runtime.repository_boot import RepositoryBoot
+from sandbox_runtime.runtime_config import BootMode
+from tests.runtime_helpers import make_repository_boot
 
 
-def _make_supervisor(tmp_path) -> SandboxSupervisor:
-    """Create a SandboxSupervisor with repo_path pointing at tmp_path."""
+def _make_repository_boot(tmp_path) -> RepositoryBoot:
+    """Create a RepositoryBoot with repo_path pointing at tmp_path."""
     with patch.dict(
         "os.environ",
         {
@@ -17,9 +25,12 @@ def _make_supervisor(tmp_path) -> SandboxSupervisor:
             "REPO_OWNER": "acme",
             "REPO_NAME": "app",
         },
+        clear=True,
     ):
-        sup = SandboxSupervisor()
+        sup = make_repository_boot()
+    sup.workspace_path = tmp_path
     sup.repo_path = tmp_path / "app"
+    sup.repositories = sup._parse_repositories()
     return sup
 
 
@@ -33,13 +44,30 @@ def _create_setup_script(repo_path, content="#!/bin/bash\necho hello\n"):
     return script
 
 
-def _fake_process(returncode=0, stdout=b""):
+def _background_writer_script(*, exit_code: int, escape_process_group: bool = False) -> str:
+    escape_group = "os.setsid()\n" if escape_process_group else ""
+    return (
+        "#!/bin/bash\n"
+        f'"{sys.executable}" -c \'import os,time\n'
+        f"{escape_group}"
+        "while True:\n"
+        '    os.write(1, b"x" * 4095 + b"\\n")\n'
+        "    time.sleep(0.01)' &\n"
+        "echo $! > child.pid\n"
+        "echo diagnostic\n"
+        f"exit {exit_code}\n"
+    )
+
+
+def _fake_process(returncode=0):
     """Return a mock async process."""
     proc = MagicMock()
     proc.returncode = returncode
-    proc.communicate = AsyncMock(return_value=(stdout, None))
+    proc.communicate = AsyncMock(side_effect=AssertionError("hooks must wait for shell exit"))
     proc.kill = MagicMock()
-    proc.wait = AsyncMock()
+    proc.wait = AsyncMock(return_value=returncode)
+    proc.stdout = asyncio.StreamReader()
+    proc.stdout.feed_eof()
     return proc
 
 
@@ -52,22 +80,12 @@ class TestSetupScriptSkip:
     """Cases where the setup script is not run."""
 
     async def test_skip_when_no_setup_script(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
+        sup = _make_repository_boot(tmp_path)
         # repo_path exists but no .openinspect/setup.sh
         sup.repo_path.mkdir(parents=True, exist_ok=True)
 
         with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec:
-            result = await sup.run_setup_script()
-
-        assert result is True
-        mock_exec.assert_not_called()
-
-    async def test_skip_when_repo_path_missing(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
-        # repo_path does not exist at all
-
-        with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec:
-            result = await sup.run_setup_script()
+            result = await sup.hooks.run_setup(sup.repositories[0], BootMode.FRESH)
 
         assert result is True
         mock_exec.assert_not_called()
@@ -81,50 +99,30 @@ class TestSetupScriptSkip:
 class TestSetupScriptSuccess:
     """Cases where the setup script runs successfully."""
 
-    async def test_successful_run(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
-        _create_setup_script(sup.repo_path)
-        fake_proc = _fake_process(returncode=0, stdout=b"installed deps\n")
-
-        with patch(
-            "asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=fake_proc
-        ):
-            result = await sup.run_setup_script()
-
-        assert result is True
-
     async def test_bash_called_with_correct_args(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
+        sup = _make_repository_boot(tmp_path)
         script = _create_setup_script(sup.repo_path)
-        fake_proc = _fake_process(returncode=0, stdout=b"ok\n")
+        fake_proc = _fake_process(returncode=0)
 
         with patch(
             "asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=fake_proc
         ) as mock_exec:
-            await sup.run_setup_script()
+            await sup.hooks.run_setup(sup.repositories[0], BootMode.FRESH)
 
         mock_exec.assert_called_once()
         call_args = mock_exec.call_args
         assert call_args[0][0] == "bash"
         assert call_args[0][1] == str(script)
         assert call_args[1]["cwd"] == sup.repo_path
-
-    async def test_stdout_logged_on_success(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
-        _create_setup_script(sup.repo_path)
-        fake_proc = _fake_process(returncode=0, stdout=b"line1\nline2\n")
-
-        with patch(
-            "asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=fake_proc
-        ):
-            result = await sup.run_setup_script()
-
-        assert result is True
+        assert call_args[1]["stdout"] == asyncio.subprocess.DEVNULL
+        assert call_args[1]["stderr"] == asyncio.subprocess.STDOUT
+        fake_proc.wait.assert_awaited_once()
+        fake_proc.communicate.assert_not_awaited()
 
     async def test_inherits_environment(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
+        sup = _make_repository_boot(tmp_path)
         _create_setup_script(sup.repo_path)
-        fake_proc = _fake_process(returncode=0, stdout=b"")
+        fake_proc = _fake_process(returncode=0)
 
         with (
             patch.dict("os.environ", {"MY_VAR": "hello"}, clear=False),
@@ -132,7 +130,7 @@ class TestSetupScriptSuccess:
                 "asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=fake_proc
             ) as mock_exec,
         ):
-            await sup.run_setup_script()
+            await sup.hooks.run_setup(sup.repositories[0], BootMode.FRESH)
 
         env_arg = mock_exec.call_args[1]["env"]
         assert "MY_VAR" in env_arg
@@ -148,19 +146,19 @@ class TestSetupScriptFailure:
     """Cases where the setup script fails."""
 
     async def test_nonzero_exit_returns_false(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
+        sup = _make_repository_boot(tmp_path)
         _create_setup_script(sup.repo_path, content="#!/bin/bash\nexit 1\n")
-        fake_proc = _fake_process(returncode=1, stdout=b"error: something broke\n")
+        fake_proc = _fake_process(returncode=1)
 
         with patch(
             "asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=fake_proc
         ):
-            result = await sup.run_setup_script()
+            result = await sup.hooks.run_setup(sup.repositories[0], BootMode.FRESH)
 
         assert result is False
 
     async def test_exception_returns_false(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
+        sup = _make_repository_boot(tmp_path)
         _create_setup_script(sup.repo_path)
 
         with patch(
@@ -168,102 +166,169 @@ class TestSetupScriptFailure:
             new_callable=AsyncMock,
             side_effect=OSError("exec failed"),
         ):
-            result = await sup.run_setup_script()
+            result = await sup.hooks.run_setup(sup.repositories[0], BootMode.FRESH)
 
         assert result is False
 
-
-# ---------------------------------------------------------------------------
-# TestSetupScriptTimeout
-# ---------------------------------------------------------------------------
-
-
-class TestSetupScriptTimeout:
-    """Timeout handling for the setup script."""
-
-    async def test_timeout_kills_process(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
-        _create_setup_script(sup.repo_path)
-        fake_proc = _fake_process()
-        fake_proc.communicate = AsyncMock(side_effect=TimeoutError)
-        fake_proc.stdout = MagicMock()
-        fake_proc.stdout.read = AsyncMock(return_value=b"partial output\n")
+    @pytest.mark.parametrize("boot_mode", [BootMode.FRESH, BootMode.BUILD])
+    async def test_failure_log_contains_only_metadata(self, tmp_path, boot_mode):
+        sup = _make_repository_boot(tmp_path)
+        sup.hooks.log = MagicMock()
+        _create_setup_script(sup.repo_path, content="#!/bin/bash\nexit 1\n")
+        fake_proc = _fake_process(returncode=1)
 
         with patch(
             "asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=fake_proc
         ):
-            result = await sup.run_setup_script()
+            result = await sup.hooks.run_setup(sup.repositories[0], boot_mode)
 
         assert result is False
-        fake_proc.kill.assert_called_once()
-        fake_proc.wait.assert_awaited_once()
+        failure = sup.hooks.log.error.call_args
+        assert failure.args == ("setup.failed",)
+        assert failure.kwargs["exit_code"] == 1
+        assert failure.kwargs["script"] == str(sup.repo_path / ".openinspect/setup.sh")
+        assert failure.kwargs["boot_mode"] == boot_mode.value
+        assert set(failure.kwargs) == {"exit_code", "script", "duration_ms", "boot_mode"}
 
-    async def test_default_timeout_300(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
+    async def test_failed_hook_stops_background_writer_before_returning(self, tmp_path):
+        sup = _make_repository_boot(tmp_path)
+        _create_setup_script(sup.repo_path, content=_background_writer_script(exit_code=1))
+        child_pid = None
+
+        try:
+            with patch("sandbox_runtime.repository_hooks.os.killpg", wraps=os.killpg) as kill_group:
+                async with asyncio.timeout(2):
+                    result = await sup.hooks.run_setup(sup.repositories[0], BootMode.FRESH)
+            child_pid = int((sup.repo_path / "child.pid").read_text())
+            assert result is False
+            assert [call.args[1] for call in kill_group.call_args_list] == [signal.SIGKILL]
+        finally:
+            if child_pid is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(child_pid, signal.SIGKILL)
+
+    async def test_failed_hook_returns_with_detached_background_writer(self, tmp_path):
+        sup = _make_repository_boot(tmp_path)
+        _create_setup_script(
+            sup.repo_path,
+            content=_background_writer_script(exit_code=1, escape_process_group=True),
+        )
+        child_pid = None
+
+        try:
+            async with asyncio.timeout(2):
+                result = await sup.hooks.run_setup(sup.repositories[0], BootMode.FRESH)
+            child_pid = int((sup.repo_path / "child.pid").read_text())
+            assert result is False
+        finally:
+            if child_pid is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(child_pid, signal.SIGKILL)
+
+
+# ---------------------------------------------------------------------------
+# TestSetupScriptWaitPolicy
+# ---------------------------------------------------------------------------
+
+
+class TestSetupScriptWaitPolicy:
+    """Setup waits for the script instead of imposing a hook-specific deadline."""
+
+    async def test_legacy_timeout_environment_does_not_bound_script(self, tmp_path):
+        sup = _make_repository_boot(tmp_path)
         _create_setup_script(sup.repo_path)
-        fake_proc = _fake_process(returncode=0, stdout=b"ok\n")
-        captured_timeout = {}
-
-        original_wait_for = asyncio.wait_for
-
-        async def capturing_wait_for(coro, *, timeout=None):
-            captured_timeout["value"] = timeout
-            return await original_wait_for(coro, timeout=timeout)
+        fake_proc = _fake_process(returncode=0)
 
         with (
-            patch.dict("os.environ", {}, clear=False),
+            patch.dict("os.environ", {"SETUP_TIMEOUT_SECONDS": "0"}, clear=False),
             patch("asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=fake_proc),
-            patch("asyncio.wait_for", side_effect=capturing_wait_for),
         ):
-            import os
-
-            os.environ.pop("SETUP_TIMEOUT_SECONDS", None)
-            await sup.run_setup_script()
-
-        assert captured_timeout["value"] == 300
-
-    async def test_custom_timeout_from_env(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
-        _create_setup_script(sup.repo_path)
-        fake_proc = _fake_process(returncode=0, stdout=b"ok\n")
-        captured_timeout = {}
-
-        original_wait_for = asyncio.wait_for
-
-        async def capturing_wait_for(coro, *, timeout=None):
-            captured_timeout["value"] = timeout
-            return await original_wait_for(coro, timeout=timeout)
-
-        with (
-            patch.dict("os.environ", {"SETUP_TIMEOUT_SECONDS": "60"}, clear=False),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=fake_proc),
-            patch("asyncio.wait_for", side_effect=capturing_wait_for),
-        ):
-            await sup.run_setup_script()
-
-        assert captured_timeout["value"] == 60
-
-    async def test_invalid_timeout_env_uses_default(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
-        _create_setup_script(sup.repo_path)
-        fake_proc = _fake_process(returncode=0, stdout=b"ok\n")
-        captured_timeout = {}
-
-        original_wait_for = asyncio.wait_for
-
-        async def capturing_wait_for(coro, *, timeout=None):
-            captured_timeout["value"] = timeout
-            return await original_wait_for(coro, timeout=timeout)
-
-        with (
-            patch.dict("os.environ", {"SETUP_TIMEOUT_SECONDS": "not_a_number"}, clear=False),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=fake_proc),
-            patch("asyncio.wait_for", side_effect=capturing_wait_for),
-        ):
-            result = await sup.run_setup_script()
+            result = await sup.hooks.run_setup(sup.repositories[0], BootMode.FRESH)
 
         assert result is True
-        assert captured_timeout["value"] == 300
+        fake_proc.wait.assert_awaited_once()
+        fake_proc.communicate.assert_not_awaited()
+
+    async def test_background_child_does_not_delay_shell_completion(self, tmp_path):
+        sup = _make_repository_boot(tmp_path)
+        _create_setup_script(
+            sup.repo_path,
+            content=_background_writer_script(exit_code=0),
+        )
+        child_pid = None
+
+        try:
+            async with asyncio.timeout(2):
+                result = await sup.hooks.run_setup(sup.repositories[0], BootMode.FRESH)
+            child_pid = int((sup.repo_path / "child.pid").read_text())
+            assert result is True
+            await asyncio.sleep(0.1)
+            os.kill(child_pid, 0)
+        finally:
+            if child_pid is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(child_pid, signal.SIGKILL)
+
+    async def test_cancellation_stops_the_hook_process_group(self, tmp_path):
+        sup = _make_repository_boot(tmp_path)
+        _create_setup_script(sup.repo_path)
+        fake_proc = _fake_process(returncode=None)
+        fake_proc.pid = 12345
+        wait_started = asyncio.Event()
+        wait_calls = 0
+
+        async def wait():
+            nonlocal wait_calls
+            wait_calls += 1
+            if wait_calls == 1:
+                wait_started.set()
+                await asyncio.Event().wait()
+            fake_proc.returncode = -signal.SIGKILL
+            return fake_proc.returncode
+
+        fake_proc.wait.side_effect = wait
+        with (
+            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=fake_proc),
+            patch("sandbox_runtime.repository_hooks.os.killpg") as kill_process_group,
+        ):
+            task = asyncio.create_task(sup.hooks.run_setup(sup.repositories[0], BootMode.FRESH))
+            await asyncio.wait_for(wait_started.wait(), timeout=1)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        kill_process_group.assert_called_once_with(12345, signal.SIGKILL)
+        assert wait_calls == 2
+
+    async def test_repeated_cancellation_during_spawn_still_stops_process_group(self, tmp_path):
+        sup = _make_repository_boot(tmp_path)
+        _create_setup_script(sup.repo_path)
+        fake_proc = _fake_process(returncode=None)
+        fake_proc.pid = 12345
+        spawn_started = asyncio.Event()
+        release_spawn = asyncio.Event()
+
+        async def spawn(*_args, **_kwargs):
+            spawn_started.set()
+            await release_spawn.wait()
+            return fake_proc
+
+        with (
+            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock, side_effect=spawn),
+            patch("sandbox_runtime.repository_hooks.os.killpg") as kill_process_group,
+        ):
+            task = asyncio.create_task(sup.hooks.run_setup(sup.repositories[0], BootMode.FRESH))
+            await asyncio.wait_for(spawn_started.wait(), timeout=1)
+            task.cancel()
+            await asyncio.sleep(0)
+            task.cancel()
+            release_spawn.set()
+
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, timeout=1)
+
+        kill_process_group.assert_called_once_with(12345, signal.SIGKILL)
+        fake_proc.wait.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
@@ -271,55 +336,34 @@ class TestSetupScriptTimeout:
 # ---------------------------------------------------------------------------
 
 
-class TestSetupInRun:
-    """Verify run_setup_script is called at the right point in run()."""
-
-    async def test_run_calls_setup_on_fresh_clone(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
-
-        # Mock all phases
-        sup.perform_git_sync = AsyncMock(return_value=True)
-        sup.run_setup_script = AsyncMock(return_value=True)
-        sup.run_start_script = AsyncMock(return_value=True)
-        sup.start_opencode = AsyncMock()
-        sup.start_bridge = AsyncMock()
-        sup.monitor_processes = AsyncMock()
-
-        # No snapshot restore
-        with (
-            patch.dict("os.environ", {"RESTORED_FROM_SNAPSHOT": "false"}, clear=False),
-            patch("asyncio.get_event_loop") as mock_loop,
-        ):
-            mock_loop.return_value.add_signal_handler = MagicMock()
-            await sup.run()
-
-        sup.run_setup_script.assert_called_once()
-
-        # Verify ordering: run_setup_script before run_start_script before start_opencode
-        call_order = []
-        for name in ["run_setup_script", "run_start_script", "start_opencode"]:
-            mock = getattr(sup, name)
-            if mock.call_count > 0:
-                call_order.append(name)
-        assert call_order == ["run_setup_script", "run_start_script", "start_opencode"]
+class TestSetupInRepositoryBoot:
+    """Verify setup hooks run at the right point in repository boot."""
 
     async def test_run_skips_setup_on_snapshot_restore(self, tmp_path):
-        sup = _make_supervisor(tmp_path)
+        sup = _make_repository_boot(tmp_path)
 
-        # Mock all phases
-        sup._quick_git_fetch = AsyncMock()
-        sup.run_setup_script = AsyncMock(return_value=True)
-        sup.run_start_script = AsyncMock(return_value=True)
-        sup.start_opencode = AsyncMock()
-        sup.start_bridge = AsyncMock()
-        sup.monitor_processes = AsyncMock()
+        sup._write_repo_manifest = MagicMock()
+        sup._write_workspace_manifest = MagicMock()
+        sup.synchronizer.ensure_credentials_configured = AsyncMock()
+        from sandbox_runtime.repository_sync import (
+            RepositorySyncOutcome,
+            RepositorySyncResult,
+            RepositorySyncStatus,
+        )
 
-        with (
-            patch.dict("os.environ", {"RESTORED_FROM_SNAPSHOT": "true"}, clear=False),
-            patch("asyncio.get_event_loop") as mock_loop,
-        ):
-            mock_loop.return_value.add_signal_handler = MagicMock()
-            await sup.run()
+        sup.synchronizer.sync = AsyncMock(
+            return_value=RepositorySyncResult(
+                tuple(sup.repositories),
+                tuple(
+                    RepositorySyncOutcome(repo, RepositorySyncStatus.SUCCEEDED)
+                    for repo in sup.repositories
+                ),
+            )
+        )
+        sup.hooks.run_setup = AsyncMock(return_value=True)
+        sup.hooks.run_start = AsyncMock(return_value=True)
 
-        sup.run_setup_script.assert_not_called()
-        sup.run_start_script.assert_called_once()
+        await sup.boot(BootMode.SNAPSHOT_RESTORE, [])
+
+        sup.hooks.run_setup.assert_not_called()
+        sup.hooks.run_start.assert_called_once_with(sup.repositories[0], BootMode.SNAPSHOT_RESTORE)

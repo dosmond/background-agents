@@ -1,666 +1,673 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useMemo, useState } from "react";
-import { useSession, signOut } from "next-auth/react";
-import useSWR, { mutate } from "swr";
-import {
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  closestCenter,
-  useDraggable,
-  useDroppable,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import { CSS } from "@dnd-kit/utilities";
-import { formatRelativeTime } from "@/lib/time";
-import { SHORTCUT_LABELS } from "@/lib/keyboard-shortcuts";
+import { usePathname, useRouter } from "next/navigation";
+import { useMemo, useCallback, useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import type { SessionFolder } from "@open-inspect/shared/types/session-folders";
+import { useAuthSession } from "@/lib/auth-session";
+import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { useIsMobile } from "@/hooks/use-media-query";
+import { useSidebarSessions } from "@/hooks/use-sidebar-sessions";
+import type { SessionItem } from "@/hooks/use-sidebar-sessions";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
-  ArchiveIcon,
-  AutomationsIcon,
+  SidebarIcon,
+  PlusIcon,
+  SearchIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
-  PlusIcon,
-  RepoIcon,
-  SettingsIcon,
-  SidebarIcon,
+  MoreIcon,
 } from "@/components/ui/icons";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { DanstackDMark } from "@/components/ui/danstack-logo";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  buildGroupedSessions,
-  type SessionFoldersResponse,
-  type SessionRepoGroup,
-} from "@/lib/session-folders";
-import type { Session } from "@open-inspect/shared";
+import { PRIMARY_APP_DESTINATIONS, SETTINGS_DESTINATION } from "@/components/app-destinations";
+import { Button } from "@/components/ui/button";
+import { useEnvironments } from "@/hooks/use-environments";
+import { SessionWithChildren } from "@/components/session-with-children";
+import type { SessionFolderMenu } from "@/components/session-list-item";
+import { SessionFolderNameDialog } from "@/components/session-folder-name-dialog";
+import { ConfirmationDialog } from "@/components/confirmation-dialog";
+import { useSessionFolders } from "@/hooks/use-session-folders";
+import { arrangeSessionsInFolders } from "@/lib/session-folders";
+import { MarkAllReadButton } from "@/components/mark-all-read-button";
+import { UserMenu } from "@/components/sidebar-user-menu";
+import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
+import { buildSessionsHref } from "@/lib/session-discovery";
+import { useActiveTeam } from "@/hooks/use-active-team";
+import { TeamSwitcher } from "./team-switcher";
 
-export type SessionItem = Session;
-export const MOBILE_LONG_PRESS_MS = 450;
+export type { SessionItem } from "@/hooks/use-sidebar-sessions";
+/** Archived work is discovered on the Sessions page; unarchiving stays in Settings. */
+type SessionGroupId = "needs-attention" | "in-progress" | "recent";
 
-export function buildSessionHref(session: SessionItem) {
-  return {
-    pathname: `/session/${session.id}`,
-    query: {
-      repoOwner: session.repoOwner,
-      repoName: session.repoName,
-      ...(session.title ? { title: session.title } : {}),
-    },
-  };
+const DEFAULT_SESSION_GROUP_EXPANDED_STATE: Record<SessionGroupId, boolean> = {
+  "needs-attention": true,
+  "in-progress": true,
+  recent: true,
+};
+const SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX = "open-inspect-session-sidebar-expanded:";
+/** Folder sections share the expanded-state storage, keyed by folder ID. */
+const FOLDER_GROUP_ID_PREFIX = "folder:";
+
+type FolderDialogState =
+  { mode: "create"; fileSessionId?: string } | { mode: "rename"; folder: SessionFolder };
+
+interface SessionGroupPagination {
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMore: () => void;
+  error?: unknown;
+  retry: () => Promise<unknown>;
+}
+
+const NO_PAGINATION: SessionGroupPagination = {
+  hasMore: false,
+  loadingMore: false,
+  loadMore: () => {},
+  retry: async () => undefined,
+};
+
+function readStoredExpanded(groupId: string): boolean {
+  try {
+    return (
+      localStorage.getItem(`${SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX}${groupId}`) !== "false"
+    );
+  } catch {
+    // Storage is optional; groups stay expanded when unavailable.
+    return true;
+  }
+}
+/** Varied title widths so the placeholder rows read as a list rather than a block. */
+const SESSION_SKELETON_TITLE_WIDTHS = [
+  "w-3/4",
+  "w-1/2",
+  "w-2/3",
+  "w-5/6",
+  "w-3/5",
+  "w-2/3",
+  "w-1/2",
+];
+
+/** Mirrors a group header followed by `SessionListItem` rows so loading doesn't shift the list. */
+function SessionListSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading sessions"
+      className="animate-pulse motion-reduce:animate-none"
+    >
+      <div className="flex min-h-10 items-center px-4">
+        <div className="h-3 w-24 rounded bg-muted" />
+      </div>
+      {SESSION_SKELETON_TITLE_WIDTHS.map((titleWidth, index) => (
+        <div key={index} className="border-l-2 border-l-transparent px-4 py-2.5">
+          <div className="flex h-5 items-center">
+            <div className={`h-3.5 rounded bg-muted ${titleWidth}`} />
+          </div>
+          <div className="mt-0.5 flex h-4 items-center">
+            <div className="h-3 w-32 rounded bg-muted" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface SidebarActionButtonProps {
+  onClick?: () => void;
+}
+
+export function SearchSessionsButton({ onClick }: SidebarActionButtonProps) {
+  const { labels } = useKeyboardShortcuts();
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={onClick}
+      title={`Quick search recent sessions (${labels["open-command-menu"]})`}
+      aria-label={`Quick search recent sessions (${labels["open-command-menu"]})`}
+    >
+      <SearchIcon className="w-4 h-4" />
+    </Button>
+  );
+}
+
+export function NewSessionButton({ onClick }: SidebarActionButtonProps) {
+  const { labels } = useKeyboardShortcuts();
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={onClick}
+      title={`New session (${labels["new-session"]})`}
+      aria-label={`New session (${labels["new-session"]})`}
+    >
+      <PlusIcon className="w-4 h-4" />
+    </Button>
+  );
 }
 
 interface SessionSidebarProps {
   onNewSession?: () => void;
+  onSearchSessions?: () => void;
   onToggle?: () => void;
   onSessionSelect?: () => void;
 }
 
-export function SessionSidebar({ onNewSession, onToggle, onSessionSelect }: SessionSidebarProps) {
-  const { data: authSession } = useSession();
+/**
+ * Renders navigation and session groups, preserving each group's expanded state across visits.
+ */
+export function SessionSidebar({
+  onNewSession,
+  onSearchSessions,
+  onToggle,
+  onSessionSelect,
+}: SessionSidebarProps) {
+  const { labels } = useKeyboardShortcuts();
+  const { data: authSession } = useAuthSession();
+  const { hasPermission } = useCurrentUserAuthorization();
+  const { activeTeamId, scope, teams, loading: loadingTeams } = useActiveTeam();
+  const teamQuery = { teamIds: activeTeamId ? [activeTeamId] : undefined, scope };
   const pathname = usePathname();
+  const router = useRouter();
   const isMobile = useIsMobile();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [archivingIds, setArchivingIds] = useState<Set<string>>(new Set());
-  const [collapsedRepos, setCollapsedRepos] = useState<Set<string>>(new Set());
-
-  const { data, isLoading: loadingSessions } = useSWR<{ sessions: SessionItem[] }>(
-    authSession ? "/api/sessions" : null
-  );
-  const { data: folderData, isLoading: loadingFolders } = useSWR<SessionFoldersResponse>(
-    authSession ? "/api/session-folders" : null
-  );
-
-  const sessions = useMemo(() => data?.sessions ?? [], [data]);
-  const { activeRepoGroups, inactiveRepoGroups } = useMemo(
-    () => buildGroupedSessions(sessions, searchQuery, folderData),
-    [sessions, searchQuery, folderData]
-  );
 
   const currentSessionId = pathname?.startsWith("/session/") ? pathname.split("/")[2] : null;
-  const loading = loadingSessions || loadingFolders;
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor)
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
+    DEFAULT_SESSION_GROUP_EXPANDED_STATE
   );
 
-  const setRepoCollapsed = (repoKey: string, collapsed: boolean) => {
-    setCollapsedRepos((previous) => {
-      const next = new Set(previous);
-      if (collapsed) {
-        next.add(repoKey);
-      } else {
-        next.delete(repoKey);
-      }
-      return next;
-    });
-  };
+  useEffect(() => {
+    setExpandedGroups((previous) => ({
+      ...previous,
+      "needs-attention": readStoredExpanded("needs-attention"),
+      "in-progress": readStoredExpanded("in-progress"),
+      recent: readStoredExpanded("recent"),
+    }));
+  }, []);
 
-  const mutateFolders = async () => {
-    await mutate("/api/session-folders");
-  };
+  const {
+    needsAttention,
+    attentionUnreadCount,
+    inProgress,
+    finished,
+    childrenMap,
+    unreadDescendantRootIds,
+    loading,
+    sessionsError,
+    refreshSnapshot,
+    sectionPagination,
+    sessionCreatorFilter,
+    setSessionCreatorFilter,
+    handleSessionArchived,
+    handleMarkLatestMessageRead,
+    handleMarkHierarchyRead,
+    handleMarkAllAttentionRead,
+  } = useSidebarSessions();
+  const { folders, assignments, createFolder, renameFolder, deleteFolder, moveSession } =
+    useSessionFolders();
+  const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
+  const [folderPendingDelete, setFolderPendingDelete] = useState<SessionFolder | null>(null);
+  const foldered = useMemo(
+    () => arrangeSessionsInFolders({ folders, assignments, needsAttention, inProgress, finished }),
+    [folders, assignments, needsAttention, inProgress, finished]
+  );
 
-  const createFolder = async (repoOwner: string, repoName: string) => {
-    const name = window.prompt("Folder name");
-    if (!name?.trim()) return;
-
-    const response = await fetch("/api/session-folders", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repoOwner, repoName, name }),
-    });
-
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      window.alert(payload.error || "Failed to create folder");
-      return;
-    }
-
-    await mutateFolders();
-  };
-
-  const renameFolder = async (folderId: string, currentName: string) => {
-    const name = window.prompt("Rename folder", currentName);
-    if (!name?.trim() || name === currentName) return;
-
-    const response = await fetch(`/api/session-folders/${encodeURIComponent(folderId)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
-    });
-
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      window.alert(payload.error || "Failed to rename folder");
-      return;
-    }
-
-    await mutateFolders();
-  };
-
-  const deleteFolder = async (folderId: string, folderName: string, sessionCount: number) => {
-    const confirmed = window.confirm(
-      sessionCount > 0
-        ? `Delete "${folderName}"? ${sessionCount} session(s) will move to Unfiled.`
-        : `Delete "${folderName}"?`
-    );
-    if (!confirmed) return;
-
-    const response = await fetch(`/api/session-folders/${encodeURIComponent(folderId)}`, {
-      method: "DELETE",
-    });
-
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      window.alert(payload.error || "Failed to delete folder");
-      return;
-    }
-
-    await mutateFolders();
-  };
-
-  const moveSessionToFolder = async (sessionId: string, folderId: string | null) => {
-    const previous = folderData;
-    if (previous) {
-      await mutate(
-        "/api/session-folders",
-        {
-          ...previous,
-          assignments:
-            folderId === null
-              ? previous.assignments.filter((assignment) => assignment.sessionId !== sessionId)
-              : [
-                  ...previous.assignments.filter(
-                    (assignment) => assignment.sessionId !== sessionId
-                  ),
-                  { sessionId, folderId },
-                ],
-        },
-        false
+  // Folders appear after mount, so their stored expanded state is read once each arrives.
+  useEffect(() => {
+    setExpandedGroups((previous) => {
+      const missing = folders.filter(
+        (folder) => previous[`${FOLDER_GROUP_ID_PREFIX}${folder.id}`] === undefined
       );
-    }
-
-    const response = await fetch(`/api/session-folders/sessions/${encodeURIComponent(sessionId)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ folderId }),
-    });
-
-    if (!response.ok) {
-      await mutateFolders();
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      window.alert(payload.error || "Failed to move session");
-      return;
-    }
-
-    await mutateFolders();
-  };
-
-  const handleDragEnd = async (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over) return;
-
-    const activeData = active.data.current as
-      | { sessionId: string; repoKey: string; folderId: string | null }
-      | undefined;
-    const overData = over.data.current as { repoKey: string; folderId: string | null } | undefined;
-
-    if (!activeData || !overData) return;
-    if (activeData.repoKey !== overData.repoKey) {
-      window.alert("Sessions can only be moved within the same repository.");
-      return;
-    }
-    if (activeData.folderId === overData.folderId) return;
-
-    await moveSessionToFolder(activeData.sessionId, overData.folderId);
-  };
-
-  const handleArchive = async (sessionId: string) => {
-    const confirmed = window.confirm(
-      "Archive this session? You can restore archived sessions from Settings > Data Controls."
-    );
-    if (!confirmed) return;
-
-    setArchivingIds((previous) => {
-      const next = new Set(previous);
-      next.add(sessionId);
+      if (missing.length === 0) return previous;
+      const next = { ...previous };
+      for (const folder of missing) {
+        const groupId = `${FOLDER_GROUP_ID_PREFIX}${folder.id}`;
+        next[groupId] = readStoredExpanded(groupId);
+      }
       return next;
     });
+  }, [folders]);
 
-    try {
-      const response = await fetch(`/api/sessions/${sessionId}/archive`, { method: "POST" });
-      if (response.ok) {
-        mutate("/api/sessions");
-      } else {
-        console.error("Failed to archive session from sidebar");
-      }
-    } catch (error) {
-      console.error("Archive session error:", error);
-    } finally {
-      setArchivingIds((previous) => {
-        const next = new Set(previous);
-        next.delete(sessionId);
-        return next;
+  const handleMoveSession = useCallback(
+    (sessionId: string, folderId: string | null) => {
+      moveSession(sessionId, folderId).catch((cause: unknown) => {
+        toast.error(cause instanceof Error ? cause.message : "Failed to move session");
       });
+    },
+    [moveSession]
+  );
+
+  const folderMenu = useMemo<SessionFolderMenu>(
+    () => ({
+      folders,
+      folderIdBySessionId: foldered.folderIdBySessionId,
+      onMove: handleMoveSession,
+      onMoveToNewFolder: (sessionId) =>
+        setFolderDialog({ mode: "create", fileSessionId: sessionId }),
+    }),
+    [folders, foldered.folderIdBySessionId, handleMoveSession]
+  );
+
+  const handleFolderDialogSubmit = async (name: string) => {
+    if (!folderDialog) return;
+    if (folderDialog.mode === "rename") {
+      await renameFolder(folderDialog.folder.id, name);
+      return;
     }
+    const folder = await createFolder(name);
+    if (folderDialog.fileSessionId) {
+      handleMoveSession(folderDialog.fileSessionId, folder.id);
+    }
+  };
+
+  const handleConfirmDeleteFolder = () => {
+    const folder = folderPendingDelete;
+    setFolderPendingDelete(null);
+    if (!folder) return;
+    deleteFolder(folder.id).catch((cause: unknown) => {
+      toast.error(cause instanceof Error ? cause.message : "Failed to delete folder");
+    });
+  };
+  const activeTeamName = teams.find((team) => team.id === activeTeamId)?.name;
+  const attentionScopeLabel =
+    [
+      sessionCreatorFilter === "mine" ? "Mine" : null,
+      activeTeamName ??
+        (scope === "workspace" ? "Workspace" : scope === "all" ? "All teams" : null),
+    ]
+      .filter(Boolean)
+      .join(" · ") || undefined;
+
+  // Archiving the session on screen leaves nothing to show, so fall back to the home page.
+  const handleArchivedSession = useCallback(
+    async (sessionId: string) => {
+      await handleSessionArchived(sessionId);
+      if (currentSessionId === sessionId) {
+        router.push("/");
+      }
+    },
+    [currentSessionId, handleSessionArchived, router]
+  );
+
+  // Environment provenance for the cards, resolved once for the whole list.
+  // Names are looked up so a deleted environment (or one still loading)
+  // simply drops the chip instead of showing a raw id.
+  const { environments } = useEnvironments({ teamId: activeTeamId });
+  const environmentNamesById = useMemo(
+    () => new Map(environments.map((environment) => [environment.id, environment.name])),
+    [environments]
+  );
+
+  const hasSessionListError = sessionsError;
+  const emptyMessage =
+    sessionCreatorFilter === "mine" ? "No sessions started by you" : "No sessions yet";
+
+  const handleNavigationSelect = useCallback(() => {
+    if (isMobile) {
+      onSessionSelect?.();
+    }
+  }, [isMobile, onSessionSelect]);
+  const SettingsDestinationIcon = SETTINGS_DESTINATION.icon;
+
+  const renderSessionGroup = (
+    groupId: SessionGroupId | `${typeof FOLDER_GROUP_ID_PREFIX}${string}`,
+    title: string,
+    groupSessions: SessionItem[],
+    {
+      pagination = NO_PAGINATION,
+      emphasize = false,
+      headerAction,
+      icon,
+      emptyLabel,
+    }: {
+      pagination?: SessionGroupPagination;
+      emphasize?: boolean;
+      headerAction?: ReactNode;
+      icon?: ReactNode;
+      /** Shown when the group has no rows; without it an empty group is hidden. */
+      emptyLabel?: string;
+    } = {}
+  ) => {
+    if (
+      groupSessions.length === 0 &&
+      !pagination.error &&
+      !pagination.hasMore &&
+      emptyLabel === undefined
+    ) {
+      return null;
+    }
+
+    const headingId = `session-group-${groupId.replace(":", "-")}`;
+    const contentId = `${headingId}-content`;
+    const expanded = expandedGroups[groupId] ?? true;
+
+    return (
+      <section aria-labelledby={headingId}>
+        <div className="group relative transition-colors hover:bg-muted">
+          <h2 id={headingId}>
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls={contentId}
+              className={`flex min-h-10 w-full items-center gap-1.5 px-4 text-left text-xs font-medium uppercase tracking-wider transition-colors hover:text-foreground ${
+                emphasize ? "text-foreground" : "text-secondary-foreground"
+              } ${headerAction ? "pr-12" : ""}`}
+              onClick={() => {
+                const nextExpanded = !expanded;
+                setExpandedGroups((previous) => ({
+                  ...previous,
+                  [groupId]: nextExpanded,
+                }));
+                try {
+                  localStorage.setItem(
+                    `${SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX}${groupId}`,
+                    String(nextExpanded)
+                  );
+                } catch {
+                  // Continue with the in-memory preference when storage is unavailable.
+                }
+              }}
+            >
+              <span aria-hidden="true">
+                {expanded ? (
+                  <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                ) : (
+                  <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                )}
+              </span>
+              {icon}
+              <span className="truncate">{title}</span>
+            </button>
+          </h2>
+          {headerAction && (
+            <div className="absolute inset-y-0 right-3 flex items-center">{headerAction}</div>
+          )}
+        </div>
+        <div id={contentId}>
+          {expanded && (
+            <>
+              {groupSessions.map((session) => (
+                <SessionWithChildren
+                  key={session.id}
+                  session={session}
+                  environmentName={
+                    session.environmentId
+                      ? environmentNamesById.get(session.environmentId)
+                      : undefined
+                  }
+                  childrenMap={childrenMap}
+                  hasUnreadDescendants={unreadDescendantRootIds.has(session.id)}
+                  currentSessionId={currentSessionId}
+                  isMobile={isMobile}
+                  onArchive={handleArchivedSession}
+                  onSessionSelect={onSessionSelect}
+                  onMarkLatestMessageRead={handleMarkLatestMessageRead}
+                  onMarkHierarchyRead={handleMarkHierarchyRead}
+                  folderMenu={folderMenu}
+                />
+              ))}
+              {groupSessions.length === 0 && emptyLabel !== undefined && (
+                <div className="px-4 py-2 pl-9 text-xs text-muted-foreground">{emptyLabel}</div>
+              )}
+              {Boolean(pagination.error) && (
+                <div className="mx-3 my-1 flex items-center justify-between gap-2 px-1 py-2 text-xs text-destructive">
+                  <span>Unable to load {title.toLowerCase()}</span>
+                  <Button variant="ghost" size="sm" onClick={() => void pagination.retry()}>
+                    Retry
+                  </Button>
+                </div>
+              )}
+              {pagination.hasMore && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="mx-3 my-1 w-[calc(100%-1.5rem)] text-xs text-muted-foreground"
+                  disabled={pagination.loadingMore}
+                  onClick={pagination.loadMore}
+                >
+                  {pagination.loadingMore ? "Loading..." : `Load more ${title.toLowerCase()}`}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+    );
   };
 
   return (
-    <aside className="flex h-dvh w-72 flex-col border-r border-border-muted bg-background">
-      <div className="flex items-center justify-between border-b border-border-muted px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onToggle}
-            title={`Toggle sidebar (${SHORTCUT_LABELS.TOGGLE_SIDEBAR})`}
-            aria-label={`Toggle sidebar (${SHORTCUT_LABELS.TOGGLE_SIDEBAR})`}
-          >
-            <SidebarIcon className="h-4 w-4" />
-          </Button>
-          <Link href="/" className="flex items-center gap-2">
-            <DanstackDMark className="h-5 w-5" />
-            <span className="font-semibold text-foreground">Danstack</span>
-          </Link>
+    <aside className="w-72 h-dvh flex flex-col border-r border-border-muted bg-background">
+      {/* Header */}
+      <div className="border-b border-border-muted">
+        <div className="flex items-center justify-between px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onToggle}
+              title={`Toggle sidebar (${labels["toggle-sidebar"]})`}
+              aria-label={`Toggle sidebar (${labels["toggle-sidebar"]})`}
+            >
+              <SidebarIcon className="w-4 h-4" />
+            </Button>
+            <SearchSessionsButton onClick={onSearchSessions} />
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {hasPermission("sessions.create") && <NewSessionButton onClick={onNewSession} />}
+            <Link
+              href={SETTINGS_DESTINATION.href}
+              onClick={handleNavigationSelect}
+              className={`p-1.5 transition ${
+                pathname === SETTINGS_DESTINATION.href
+                  ? "text-foreground bg-muted"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
+              }`}
+              title={SETTINGS_DESTINATION.label}
+            >
+              <SettingsDestinationIcon className="w-4 h-4" />
+            </Link>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onNewSession}
-            title={`New session (${SHORTCUT_LABELS.NEW_SESSION})`}
-            aria-label={`New session (${SHORTCUT_LABELS.NEW_SESSION})`}
-          >
-            <PlusIcon className="h-4 w-4" />
-          </Button>
-          <Link
-            href="/settings"
-            className={`p-1.5 transition ${
-              pathname === "/settings"
-                ? "bg-muted text-foreground"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground"
-            }`}
-            title="Settings"
-          >
-            <SettingsIcon className="h-4 w-4" />
-          </Link>
-          <UserMenu user={authSession?.user} />
+        <div className="px-4 pb-2 empty:hidden">
+          <TeamSwitcher onNavigate={handleNavigationSelect} />
         </div>
       </div>
 
-      <div className="flex flex-col gap-0.5 px-3 pb-1 pt-2">
-        <Link
-          href="/automations"
-          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm transition ${
-            pathname?.startsWith("/automations")
-              ? "bg-muted text-foreground"
-              : "text-muted-foreground hover:bg-muted hover:text-foreground"
-          }`}
-        >
-          <AutomationsIcon className="h-4 w-4" />
-          Automations
-        </Link>
+      {/* Nav links */}
+      <div className="px-3 pt-2 pb-1 flex flex-col gap-0.5">
+        {PRIMARY_APP_DESTINATIONS.filter((destination) =>
+          hasPermission(destination.requiredPermission)
+        ).map(({ href, label, icon: Icon }) => (
+          <Link
+            key={href}
+            href={href === "/sessions" ? buildSessionsHref(teamQuery) : href}
+            onClick={handleNavigationSelect}
+            aria-current={
+              pathname === href || pathname?.startsWith(`${href}/`) ? "page" : undefined
+            }
+            className={`flex items-center gap-2 px-3 py-1.5 text-sm rounded-md transition ${
+              pathname === href || pathname?.startsWith(`${href}/`)
+                ? "text-foreground bg-muted"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted"
+            }`}
+          >
+            <Icon className="w-4 h-4" />
+            {label}
+          </Link>
+        ))}
       </div>
 
       <div className="px-3 py-2">
-        <Input
-          type="text"
-          placeholder="Search sessions..."
-          value={searchQuery}
-          onChange={(event) => setSearchQuery(event.target.value)}
-        />
+        <ToggleGroup
+          type="single"
+          value={sessionCreatorFilter ?? ""}
+          onValueChange={(value) => {
+            if (value === "all" || value === "mine") {
+              setSessionCreatorFilter(value);
+            }
+          }}
+          className="grid grid-cols-2 rounded-md border border-border-muted bg-muted p-0.5"
+          aria-label="Session owner filter"
+        >
+          <ToggleGroupItem
+            value="all"
+            className="h-7 rounded-sm text-xs data-[state=on]:bg-background data-[state=on]:text-foreground"
+          >
+            All
+          </ToggleGroupItem>
+          <ToggleGroupItem
+            value="mine"
+            className="h-7 rounded-sm text-xs data-[state=on]:bg-background data-[state=on]:text-foreground"
+          >
+            Mine
+          </ToggleGroupItem>
+        </ToggleGroup>
       </div>
 
+      {/* Session List */}
       <div className="flex-1 overflow-y-auto">
         {loading ? (
-          <div className="flex justify-center py-8">
-            <div className="h-5 w-5 animate-spin rounded-full border-b-2 border-muted-foreground" />
-          </div>
-        ) : sessions.length === 0 ? (
-          <div className="px-4 py-8 text-center text-sm text-muted-foreground">No sessions yet</div>
+          <SessionListSkeleton />
         ) : (
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={handleDragEnd}
-          >
-            <RepoGroupList
-              repoGroups={activeRepoGroups}
-              currentSessionId={currentSessionId}
-              collapsedRepos={collapsedRepos}
-              setRepoCollapsed={setRepoCollapsed}
-              onCreateFolder={createFolder}
-              onRenameFolder={renameFolder}
-              onDeleteFolder={deleteFolder}
-              isMobile={isMobile}
-              onSessionSelect={onSessionSelect}
-              onArchive={handleArchive}
-              archivingIds={archivingIds}
-            />
-
-            {inactiveRepoGroups.length > 0 && (
-              <>
-                <div className="mt-2 px-4 py-2">
-                  <span className="text-xs font-medium uppercase tracking-wide text-secondary-foreground">
-                    Inactive
-                  </span>
+          <>
+            {needsAttention.length === 0 && inProgress.length === 0 && finished.length === 0 ? (
+              hasSessionListError ? (
+                <div className="flex items-center justify-between gap-2 px-4 py-8 text-sm text-destructive">
+                  <span>Unable to load sessions</span>
+                  <Button variant="ghost" size="sm" onClick={() => void refreshSnapshot()}>
+                    Retry
+                  </Button>
                 </div>
-                <RepoGroupList
-                  repoGroups={inactiveRepoGroups}
-                  currentSessionId={currentSessionId}
-                  collapsedRepos={collapsedRepos}
-                  setRepoCollapsed={setRepoCollapsed}
-                  onCreateFolder={createFolder}
-                  onRenameFolder={renameFolder}
-                  onDeleteFolder={deleteFolder}
-                  isMobile={isMobile}
-                  onSessionSelect={onSessionSelect}
-                  onArchive={handleArchive}
-                  archivingIds={archivingIds}
-                />
+              ) : (
+                <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  {emptyMessage}
+                </div>
+              )
+            ) : (
+              <>
+                {renderSessionGroup("needs-attention", "Needs attention", needsAttention, {
+                  pagination: sectionPagination.needsAttention,
+                  emphasize: true,
+                  // Rows can come from the stored selection before memberships confirm the
+                  // scope this confirmation names.
+                  headerAction: needsAttention.length > 0 && !loadingTeams && (
+                    <MarkAllReadButton
+                      count={sectionPagination.needsAttention.hasMore ? null : attentionUnreadCount}
+                      scopeLabel={attentionScopeLabel}
+                      onConfirm={handleMarkAllAttentionRead}
+                    />
+                  ),
+                })}
+                {foldered.folderGroups.map(({ folder, sessions: folderSessions }) => (
+                  <div key={folder.id}>
+                    {renderSessionGroup(
+                      `${FOLDER_GROUP_ID_PREFIX}${folder.id}`,
+                      folder.name,
+                      folderSessions,
+                      {
+                        icon: (
+                          <FolderIcon
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                          />
+                        ),
+                        emptyLabel: "No sessions",
+                        headerAction: (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                aria-label={`Folder actions for ${folder.name}`}
+                                className="flex h-6 w-6 items-center justify-center text-muted-foreground opacity-0 transition hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
+                              >
+                                <MoreIcon className="h-4 w-4" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onSelect={() => setFolderDialog({ mode: "rename", folder })}
+                              >
+                                Rename
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => setFolderPendingDelete(folder)}>
+                                Delete
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ),
+                      }
+                    )}
+                  </div>
+                ))}
+                {renderSessionGroup("in-progress", "In progress", foldered.inProgress, {
+                  pagination: sectionPagination.inProgress,
+                })}
+                {renderSessionGroup("recent", "Recent", foldered.finished, {
+                  pagination: sectionPagination.finished,
+                })}
               </>
             )}
-          </DndContext>
-        )}
-      </div>
-    </aside>
-  );
-}
 
-function UserMenu({ user }: { user?: { name?: string | null; image?: string | null } | null }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          className="h-7 w-7 overflow-hidden rounded-full focus:outline-none focus:ring-2 focus:ring-primary"
-          title={`Signed in as ${user?.name || "User"}`}
-        >
-          {user?.image ? (
-            <img src={user.image} alt={user.name || "User"} className="h-full w-full object-cover" />
-          ) : (
-            <span className="flex h-full w-full items-center justify-center rounded-full bg-card text-xs font-medium text-foreground">
-              {user?.name?.charAt(0).toUpperCase() || "?"}
-            </span>
-          )}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" sideOffset={4}>
-        <DropdownMenuLabel className="truncate font-medium">{user?.name || "User"}</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => signOut()}>Sign out</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function RepoGroupList({
-  repoGroups,
-  currentSessionId,
-  collapsedRepos,
-  setRepoCollapsed,
-  onCreateFolder,
-  onRenameFolder,
-  onDeleteFolder,
-  isMobile,
-  onSessionSelect,
-  onArchive,
-  archivingIds,
-}: {
-  repoGroups: SessionRepoGroup[];
-  currentSessionId: string | null;
-  collapsedRepos: Set<string>;
-  setRepoCollapsed: (repoKey: string, collapsed: boolean) => void;
-  onCreateFolder: (repoOwner: string, repoName: string) => Promise<void>;
-  onRenameFolder: (folderId: string, currentName: string) => Promise<void>;
-  onDeleteFolder: (folderId: string, folderName: string, sessionCount: number) => Promise<void>;
-  isMobile: boolean;
-  onSessionSelect?: () => void;
-  onArchive?: (sessionId: string) => Promise<void> | void;
-  archivingIds: Set<string>;
-}) {
-  if (repoGroups.length === 0) return null;
-
-  return (
-    <>
-      {repoGroups.map((repoGroup) => {
-        const isCollapsed = collapsedRepos.has(repoGroup.key);
-
-        return (
-          <div key={repoGroup.key} className="border-t border-border-muted/40 first:border-t-0">
-            <div className="flex items-center gap-1 px-3 py-2">
-              <button
-                type="button"
-                onClick={() => setRepoCollapsed(repoGroup.key, !isCollapsed)}
-                className="flex min-w-0 flex-1 items-center gap-1 text-sm text-foreground hover:text-foreground/80"
-                aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${repoGroup.key}`}
+            {hasPermission("sessions.read") && (
+              <Link
+                href={buildSessionsHref({ ...teamQuery, lifecycle: "archived" })}
+                onClick={handleNavigationSelect}
+                className="mt-2 flex items-center gap-1 px-4 py-2 text-xs font-medium uppercase tracking-wider text-secondary-foreground transition hover:bg-muted hover:text-foreground"
               >
-                {isCollapsed ? (
-                  <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                ) : (
-                  <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                )}
-                <RepoIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">{repoGroup.key}</span>
-              </button>
-              <button
-                type="button"
-                className="flex h-6 w-6 items-center justify-center text-muted-foreground hover:text-foreground"
-                title="Create folder"
-                onClick={() => onCreateFolder(repoGroup.repoOwner, repoGroup.repoName)}
-              >
-                <PlusIcon className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {!isCollapsed && (
-              <div className="pb-1">
-                <FolderSessionSection
-                  title="Unfiled"
-                  repoKey={repoGroup.key}
-                  folderId={null}
-                  sessions={repoGroup.unfiled as SessionItem[]}
-                  currentSessionId={currentSessionId}
-                  isMobile={isMobile}
-                  onSessionSelect={onSessionSelect}
-                  onArchive={onArchive}
-                  archivingIds={archivingIds}
-                />
-                {repoGroup.folders.map((folder) => (
-                  <FolderSessionSection
-                    key={folder.id}
-                    title={folder.name}
-                    repoKey={repoGroup.key}
-                    folderId={folder.id}
-                    sessions={folder.sessions as SessionItem[]}
-                    currentSessionId={currentSessionId}
-                    isMobile={isMobile}
-                    onSessionSelect={onSessionSelect}
-                    onArchive={onArchive}
-                    archivingIds={archivingIds}
-                    onRename={() => onRenameFolder(folder.id, folder.name)}
-                    onDelete={() => onDeleteFolder(folder.id, folder.name, folder.sessions.length)}
-                  />
-                ))}
-              </div>
+                <ChevronRightIcon className="h-3.5 w-3.5" />
+                Archived
+              </Link>
             )}
-          </div>
-        );
-      })}
-    </>
-  );
-}
-
-function FolderSessionSection({
-  title,
-  repoKey,
-  folderId,
-  sessions,
-  currentSessionId,
-  isMobile,
-  onSessionSelect,
-  onArchive,
-  archivingIds,
-  onRename,
-  onDelete,
-}: {
-  title: string;
-  repoKey: string;
-  folderId: string | null;
-  sessions: SessionItem[];
-  currentSessionId: string | null;
-  isMobile: boolean;
-  onSessionSelect?: () => void;
-  onArchive?: (sessionId: string) => Promise<void> | void;
-  archivingIds: Set<string>;
-  onRename?: () => void;
-  onDelete?: () => void;
-}) {
-  const droppableId = folderId ? `folder:${folderId}` : `unfiled:${repoKey}`;
-  const { isOver, setNodeRef } = useDroppable({
-    id: droppableId,
-    data: { repoKey, folderId },
-  });
-
-  return (
-    <div
-      ref={setNodeRef}
-      className={`mx-2 mb-1 border border-transparent ${isOver ? "border-accent bg-accent-muted/40" : ""}`}
-    >
-      <div className="flex items-center gap-1 px-3 py-1.5 text-xs text-muted-foreground">
-        <FolderIcon className="h-3.5 w-3.5" />
-        <span className="truncate">{title}</span>
-        {onRename && (
-          <>
             <button
               type="button"
-              className="ml-auto text-[11px] hover:text-foreground"
-              onClick={onRename}
-              title="Rename folder"
+              onClick={() => setFolderDialog({ mode: "create" })}
+              className="flex w-full items-center gap-1 px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-secondary-foreground transition hover:bg-muted hover:text-foreground"
             >
-              Rename
-            </button>
-            <button
-              type="button"
-              className="text-[11px] hover:text-foreground"
-              onClick={onDelete}
-              title="Delete folder"
-            >
-              Delete
+              <PlusIcon className="h-3.5 w-3.5" />
+              New folder
             </button>
           </>
         )}
       </div>
 
-      {sessions.length === 0 ? (
-        <div className="px-3 pb-2 text-xs text-muted-foreground/70">Drop sessions here</div>
-      ) : (
-        sessions.map((session) => (
-          <SessionListItem
-            key={session.id}
-            session={session}
-            isActive={session.id === currentSessionId}
-            isMobile={isMobile}
-            onSessionSelect={onSessionSelect}
-            onArchive={onArchive}
-            isArchiving={archivingIds.has(session.id)}
-            repoKey={repoKey}
-            folderId={folderId}
-          />
-        ))
-      )}
-    </div>
-  );
-}
+      <div className="border-t border-border-muted p-2">
+        <UserMenu user={authSession?.user} />
+      </div>
 
-function SessionListItem({
-  session,
-  isActive,
-  isMobile,
-  onSessionSelect,
-  onArchive,
-  isArchiving,
-  repoKey,
-  folderId,
-}: {
-  session: SessionItem;
-  isActive: boolean;
-  isMobile: boolean;
-  onSessionSelect?: () => void;
-  onArchive?: (sessionId: string) => Promise<void> | void;
-  isArchiving?: boolean;
-  repoKey: string;
-  folderId: string | null;
-}) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
-    id: `session:${session.id}`,
-    data: { sessionId: session.id, repoKey, folderId },
-  });
-
-  const style = {
-    transform: CSS.Translate.toString(transform),
-    opacity: isDragging ? 0.6 : 1,
-  };
-  const timestamp = session.updatedAt || session.createdAt;
-  const relativeTime = formatRelativeTime(timestamp);
-  const displayTitle = session.title || `${session.repoOwner}/${session.repoName}`;
-  const repoInfo = `${session.repoOwner}/${session.repoName}`;
-
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      {...listeners}
-      {...attributes}
-      className={`group flex cursor-grab items-center gap-2 border-l-2 px-4 py-2.5 transition active:cursor-grabbing ${
-        isActive ? "border-l-accent bg-accent-muted" : "border-l-transparent hover:bg-muted"
-      }`}
-    >
-      <Link
-        href={buildSessionHref(session)}
-        onClick={() => {
-          if (isMobile) {
-            onSessionSelect?.();
-          }
+      <SessionFolderNameDialog
+        open={folderDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setFolderDialog(null);
         }}
-        className="min-w-0 flex-1"
-      >
-        <div className="truncate text-sm font-medium text-foreground">{displayTitle}</div>
-        <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-          <span>{relativeTime}</span>
-          <span>·</span>
-          <span className="truncate">{repoInfo}</span>
-        </div>
-      </Link>
-      <button
-        type="button"
-        disabled={isArchiving}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          onArchive?.(session.id);
+        title={folderDialog?.mode === "rename" ? "Rename folder" : "New folder"}
+        description={
+          folderDialog?.mode === "rename"
+            ? "Folders are private to you."
+            : folderDialog?.fileSessionId
+              ? "Create a private folder and move this session into it."
+              : "Create a private folder to organize your sidebar."
+        }
+        actionLabel={folderDialog?.mode === "rename" ? "Rename" : "Create"}
+        initialName={folderDialog?.mode === "rename" ? folderDialog.folder.name : ""}
+        onSubmit={handleFolderDialogSubmit}
+      />
+      <ConfirmationDialog
+        open={folderPendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setFolderPendingDelete(null);
         }}
-        className={`flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${
-          isMobile ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-        }`}
-        title="Archive session"
-        aria-label="Archive session"
-      >
-        <ArchiveIcon className="h-4 w-4" />
-      </button>
-    </div>
+        title="Delete folder"
+        description={`Delete "${folderPendingDelete?.name ?? ""}"? Its sessions move back to their usual groups.`}
+        actionLabel="Delete"
+        onConfirm={handleConfirmDeleteFolder}
+      />
+    </aside>
   );
 }

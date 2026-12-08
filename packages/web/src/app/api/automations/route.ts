@@ -1,20 +1,28 @@
+import { createAutomationRequestSchema } from "@open-inspect/shared/types/automations";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { controlPlaneFetch } from "@/lib/control-plane";
+import { rejectMissingBrowserSessionCookie } from "@/lib/browser-session-guard";
+import { controlPlaneUserFetch } from "@/lib/control-plane";
 import { buildControlPlanePath } from "@/lib/control-plane-query";
 
-export async function GET(request: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+const AUTOMATION_LIST_QUERY_PARAMS = [
+  "search",
+  "limit",
+  "cursor",
+  "repoOwner",
+  "repoName",
+  "teamId",
+] as const;
 
-  const path = buildControlPlanePath("/automations", request.nextUrl.searchParams);
+export async function GET(request: NextRequest) {
+  const path = buildControlPlanePath(
+    "/automations",
+    request.nextUrl.searchParams,
+    AUTOMATION_LIST_QUERY_PARAMS
+  );
 
   try {
-    const response = await controlPlaneFetch(path);
+    const response = await controlPlaneUserFetch(path);
     const data = await response.json();
     return NextResponse.json(data, { status: response.status });
   } catch (error) {
@@ -24,19 +32,24 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const rejection = rejectMissingBrowserSessionCookie(request);
+  if (rejection) return rejection;
 
   try {
     const body = await request.json();
-    const user = session.user;
-    const userId = user.id || user.email || "anonymous";
 
-    const response = await controlPlaneFetch("/automations", {
+    // Explicitly pick allowed fields from the client body. Creator identity
+    // and SCM provenance derive from authenticated control-plane state.
+    const automationBody = Object.fromEntries(
+      createAutomationRequestSchema
+        .keyof()
+        .options.filter((field) => body[field] !== undefined)
+        .map((field) => [field, body[field]])
+    );
+
+    const response = await controlPlaneUserFetch("/automations", {
       method: "POST",
-      body: JSON.stringify({ ...body, userId }),
+      body: JSON.stringify(automationBody),
     });
     const data = await response.json();
     return NextResponse.json(data, { status: response.status });

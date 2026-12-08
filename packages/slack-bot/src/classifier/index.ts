@@ -1,310 +1,238 @@
 /**
- * Repository classifier for the Slack bot.
+ * Target classifier for the Slack bot.
  *
- * Uses an LLM to classify which repository a Slack message refers to,
- * based on message content, thread context, and channel information.
+ * Uses an LLM to classify which target — a repository or a saved environment —
+ * a Slack message refers to, based on message content, thread context, and
+ * channel information.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
-import type { Env, RepoConfig, ThreadContext, ClassificationResult } from "../types";
-import type { ConfidenceLevel } from "@open-inspect/shared";
-import { getAvailableRepos, buildRepoDescriptions, getReposByChannel } from "./repos";
+import type { Env, ThreadContext, ClassificationResult } from "../types";
+import { loadTargetCatalog, type TargetCatalog } from "./catalog";
+import { matchTargetId, resolveChannelTargets, resolveRoutingRuleTargets } from "./routing";
+import { requestSlackClassification, type ClassifyRouteOutcome } from "./classify-route";
+import { buildClassificationPrompt } from "./prompt";
+import { escapeMrkdwnText } from "@open-inspect/shared/slack";
+import { targetId, targetLabel, targetValue, type SlackSessionTarget } from "../targets";
 import { createLogger } from "../logger";
 
 const log = createLogger("classifier");
-const CLASSIFY_REPO_TOOL_NAME = "classify_repository";
-const CONFIDENCE_LEVELS: ClassificationResult["confidence"][] = ["high", "medium", "low"];
 
-const CLASSIFY_REPO_TOOL: Anthropic.Messages.Tool = {
-  name: CLASSIFY_REPO_TOOL_NAME,
-  description:
-    "Classify which repository a Slack message refers to. Use repoId as null when uncertain.",
-  input_schema: {
-    type: "object",
-    properties: {
-      repoId: {
-        type: ["string", "null"],
-        description: "Repository ID/fullName if confident enough to choose one, otherwise null.",
-      },
-      confidence: {
-        type: "string",
-        enum: CONFIDENCE_LEVELS,
-      },
-      reasoning: {
-        type: "string",
-        description: "Brief explanation of classification decision.",
-      },
-      alternatives: {
-        type: "array",
-        items: { type: "string" },
-        description: "Alternative repository IDs/fullNames when confidence is not high.",
-      },
-    },
-    required: ["repoId", "confidence", "reasoning", "alternatives"],
-    additionalProperties: false,
-  },
-};
+/** Sends a prompt to the classification model; the control plane in production. */
+export type ClassifyPrompt = (prompt: string, traceId?: string) => Promise<ClassifyRouteOutcome>;
 
 /**
- * Build the classification prompt for the LLM.
- */
-async function buildClassificationPrompt(
-  env: Env,
-  message: string,
-  context?: ThreadContext,
-  traceId?: string
-): Promise<string> {
-  const repoDescriptions = await buildRepoDescriptions(env, traceId);
-
-  let contextSection = "";
-
-  if (context) {
-    contextSection = `
-## Context
-
-**Channel**: ${context.channelName ? `#${context.channelName}` : context.channelId}
-${context.channelDescription ? `**Channel Description**: ${context.channelDescription}` : ""}
-${context.threadTs ? `**In Thread**: Yes` : "**In Thread**: No"}
-${
-  context.previousMessages?.length
-    ? `**Previous Messages in Thread**:
-${context.previousMessages.map((m) => `- ${m}`).join("\n")}`
-    : ""
-}`;
-  }
-
-  return `You are a repository classifier for a coding agent. Your job is to determine which code repository a Slack message is referring to.
-
-## Available Repositories
-${repoDescriptions}
-
-${contextSection}
-
-## User's Message
-${message}
-
-## Your Task
-
-Analyze the message and context to determine which repository the user is referring to.
-
-Consider:
-1. Explicit mentions of repository names or aliases
-2. Technical keywords that match repository technologies
-3. File paths or code patterns mentioned
-4. Channel associations (some channels are associated with specific repos)
-5. Context from previous messages in the thread
-
-## Response Format
-
-Return your decision by calling the ${CLASSIFY_REPO_TOOL_NAME} tool with:
-- repoId: "owner/name" or null if unclear
-- confidence: "high" | "medium" | "low"
-- reasoning: brief explanation
-- alternatives: other possible repos when confidence is not high`;
-}
-
-/**
- * Parse the LLM response into a structured result.
- */
-interface LLMResponse {
-  repoId: string | null;
-  confidence: ConfidenceLevel;
-  reasoning: string;
-  alternatives: string[];
-}
-
-function normalizeModelResponse(raw: unknown): LLMResponse {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error("LLM response was not an object");
-  }
-
-  const input = raw as Record<string, unknown>;
-  const rawRepoId = input.repoId;
-  const repoId =
-    rawRepoId === null
-      ? null
-      : typeof rawRepoId === "string" && rawRepoId.trim().length > 0
-        ? rawRepoId.trim()
-        : null;
-
-  const rawConfidence = typeof input.confidence === "string" ? input.confidence.trim() : "";
-  const confidence = rawConfidence.toLowerCase();
-  if (!CONFIDENCE_LEVELS.includes(confidence as ClassificationResult["confidence"])) {
-    throw new Error(`Invalid confidence value: ${rawConfidence || String(input.confidence)}`);
-  }
-
-  if (typeof input.reasoning !== "string" || input.reasoning.trim().length === 0) {
-    throw new Error("Missing reasoning in LLM response");
-  }
-
-  if (!Array.isArray(input.alternatives)) {
-    throw new Error("Alternatives must be an array");
-  }
-
-  const alternatives = input.alternatives
-    .filter((value): value is string => typeof value === "string")
-    .map((value) => value.trim())
-    .filter((value) => value.length > 0);
-
-  if (alternatives.length !== input.alternatives.length) {
-    throw new Error("Invalid alternatives in LLM response");
-  }
-
-  return {
-    repoId,
-    confidence: confidence as ClassificationResult["confidence"],
-    reasoning: input.reasoning.trim(),
-    alternatives: [...new Set(alternatives)],
-  };
-}
-
-function extractStructuredResponse(response: Anthropic.Messages.Message): LLMResponse {
-  const toolUseBlock = response.content.find(
-    (block): block is Anthropic.Messages.ToolUseBlock =>
-      block.type === "tool_use" && block.name === CLASSIFY_REPO_TOOL_NAME
-  );
-
-  if (!toolUseBlock) {
-    throw new Error("No structured tool_use classification in LLM response");
-  }
-
-  return normalizeModelResponse(toolUseBlock.input);
-}
-
-/**
- * Repository classifier class.
+ * Routes over one target catalog, then validates and resolves model output.
  */
 export class RepoClassifier {
-  private client: Anthropic;
-  private env: Env;
+  constructor(
+    private readonly env: Env,
+    private readonly classifyPrompt: ClassifyPrompt
+  ) {}
 
-  constructor(env: Env) {
-    this.env = env;
-    this.client = new Anthropic({
-      apiKey: env.ANTHROPIC_API_KEY,
-    });
+  /**
+   * Match the message against the workspace's Slack routing rules (resolution
+   * lives in {@link resolveRoutingRuleTargets}).
+   *
+   * Returns a high-confidence result when exactly one accessible target matches,
+   * a clarification result when several distinct targets match (so the user
+   * picks rather than the bot guessing), or `null` when no rule applies — in
+   * which case the caller falls through to channel association and the LLM.
+   */
+  private async classifyByRoutingRules(
+    message: string,
+    catalog: TargetCatalog,
+    traceId?: string
+  ): Promise<ClassificationResult | null> {
+    const resolved = await resolveRoutingRuleTargets(this.env, message, catalog, traceId);
+    if (resolved.length === 0) return null;
+
+    if (resolved.length === 1) {
+      const { target, keyword } = resolved[0];
+      log.info("classifier.routing_rule_match", {
+        trace_id: traceId,
+        target_id: targetId(target),
+        keyword,
+      });
+      return {
+        target,
+        confidence: "high",
+        // Reasoning renders as mrkdwn; keyword and label are both user text.
+        reasoning: `Matched routing rule "${escapeMrkdwnText(keyword)}" → ${escapeMrkdwnText(targetLabel(target))}`,
+        needsClarification: false,
+        source: "routing_rule",
+      };
+    }
+
+    return {
+      target: null,
+      confidence: "medium",
+      reasoning: "Multiple routing rules matched; asking which one to use.",
+      alternatives: resolved.map((t) => t.target),
+      needsClarification: true,
+      source: "routing_rule",
+    };
   }
 
   /**
-   * Classify which repository a message refers to.
+   * Route on the channel's associated targets (resolution lives in
+   * {@link resolveChannelTargets}).
+   *
+   * Returns a high-confidence result when the channel is associated with
+   * exactly one target. Several associated repositories fall through (`null`)
+   * to the LLM, which is told to weigh channel context — but channel
+   * associations themselves aren't part of its prompt signal, so a
+   * multi-target set that includes an environment asks the user
+   * deterministically instead of letting the model drop the association.
+   */
+  private classifyByChannelAssociations(
+    channelId: string,
+    catalog: TargetCatalog,
+    traceId?: string
+  ): ClassificationResult | null {
+    const targets = resolveChannelTargets(catalog, channelId);
+
+    if (targets.length === 1) {
+      const target = targets[0];
+      log.info("classifier.channel_association_match", {
+        trace_id: traceId,
+        channel_id: channelId,
+        target_id: targetId(target),
+      });
+      return {
+        target,
+        confidence: "high",
+        // Reasoning renders as mrkdwn; the label is user text.
+        reasoning: `Channel is associated with ${target.kind} ${escapeMrkdwnText(targetLabel(target))}`,
+        needsClarification: false,
+        source: "channel_association",
+      };
+    }
+
+    if (targets.length > 1 && targets.some((target) => target.kind === "environment")) {
+      return {
+        target: null,
+        confidence: "medium",
+        reasoning: "This channel is associated with several targets; asking which one to use.",
+        alternatives: targets,
+        needsClarification: true,
+        source: "channel_association",
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * Classify which target a message refers to.
    */
   async classify(
     message: string,
     context?: ThreadContext,
     traceId?: string
   ): Promise<ClassificationResult> {
-    // Fetch available repos dynamically
-    const repos = await getAvailableRepos(this.env, traceId);
+    // The target catalog every stage below works over. Environments fail open
+    // to []: repositories and the repository-less target remain available.
+    const catalog = await loadTargetCatalog(this.env, traceId, context?.channelId, context?.userId);
 
-    // If no repos available, return immediately
-    if (repos.length === 0) {
-      return {
-        repo: null,
-        confidence: "low",
-        reasoning: "No repositories are currently available.",
-        needsClarification: true,
-      };
+    // Deterministic routing rules (explicit keyword → repo or environment) take
+    // precedence over everything below, but never override an active thread
+    // (handled before classify is called).
+    const routed = await this.classifyByRoutingRules(message, catalog, traceId);
+    if (routed) {
+      return routed;
     }
 
-    // If only one repo, skip classification
-    if (repos.length === 1) {
-      return {
-        repo: repos[0],
-        confidence: "high",
-        reasoning: "Only one repository is available.",
-        needsClarification: false,
-      };
+    // Channel associations are the second deterministic stage.
+    const channelRouted = context?.channelId
+      ? this.classifyByChannelAssociations(context.channelId, catalog, traceId)
+      : null;
+    if (channelRouted) {
+      return channelRouted;
     }
 
-    // Check for channel-specific repos first
-    if (context?.channelId) {
-      const channelRepos = await getReposByChannel(this.env, context.channelId, traceId);
-      if (channelRepos.length === 1) {
-        return {
-          repo: channelRepos[0],
-          confidence: "high",
-          reasoning: `Channel is associated with repository ${channelRepos[0].fullName}`,
-          needsClarification: false,
-        };
-      }
-    }
+    // Use the classification model, through the control plane.
+    const prompt = buildClassificationPrompt(message, catalog, context);
+    const outcome = await this.classifyPrompt(prompt, traceId);
 
-    // Use LLM for classification
-    try {
-      const prompt = await buildClassificationPrompt(this.env, message, context, traceId);
-
-      const response = await this.client.messages.create({
-        model: this.env.CLASSIFICATION_MODEL || "claude-haiku-4-5",
-        max_tokens: 500,
-        temperature: 0,
-        tools: [CLASSIFY_REPO_TOOL],
-        tool_choice: {
-          type: "tool",
-          name: CLASSIFY_REPO_TOOL_NAME,
-          disable_parallel_tool_use: true,
-        },
-        messages: [
-          {
-            role: "user",
-            content: prompt,
-          },
-        ],
-      });
-
-      const llmResult = extractStructuredResponse(response);
-
-      // Find the matched repo
-      let matchedRepo: RepoConfig | null = null;
-      if (llmResult.repoId) {
-        matchedRepo =
-          repos.find(
-            (r) =>
-              r.id.toLowerCase() === llmResult.repoId!.toLowerCase() ||
-              r.fullName.toLowerCase() === llmResult.repoId!.toLowerCase()
-          ) || null;
-      }
-
-      // Find alternative repos
-      const alternatives: RepoConfig[] = [];
-      for (const altId of llmResult.alternatives) {
-        const altRepo = repos.find(
-          (r) =>
-            r.id.toLowerCase() === altId.toLowerCase() ||
-            r.fullName.toLowerCase() === altId.toLowerCase()
-        );
-        if (altRepo && altRepo.id !== matchedRepo?.id) {
-          alternatives.push(altRepo);
-        }
-      }
-
-      return {
-        repo: matchedRepo,
-        confidence: llmResult.confidence,
-        reasoning: llmResult.reasoning,
-        alternatives: alternatives.length > 0 ? alternatives : undefined,
-        needsClarification:
-          !matchedRepo ||
-          llmResult.confidence === "low" ||
-          (llmResult.confidence === "medium" && alternatives.length > 0),
-      };
-    } catch (e) {
-      log.error("classifier.classify", {
+    if (!outcome.ok) {
+      const configuration = outcome.kind === "configuration";
+      // A configuration error is an admin's to fix and is surfaced in the
+      // thread; anything else falls back silently, so it logs at error level.
+      const fields = {
         trace_id: traceId,
         method: "llm",
         outcome: "error",
-        error: e instanceof Error ? e : new Error(String(e)),
+        error_code: outcome.code,
         channel_id: context?.channelId,
-      });
+      };
+      if (configuration) {
+        log.warn("classifier.classify", { ...fields, http_status: 409 });
+      } else {
+        log.error("classifier.classify", {
+          ...fields,
+          http_status: outcome.httpStatus,
+          error: outcome.error,
+        });
+      }
 
       return {
-        repo: null,
+        target: null,
         confidence: "low",
-        reasoning:
-          "Could not classify repository from structured model output. Please select a repository.",
-        alternatives: repos.slice(0, 5),
+        reasoning: "Could not classify a target automatically. Please pick one below.",
+        // No basis to suggest specific targets on a classification failure;
+        // the picker lets the user search the full list.
+        alternatives: undefined,
         needsClarification: true,
+        source: "llm",
+        // The control plane writes this for an admin; it renders as mrkdwn.
+        ...(configuration ? { adminNotice: escapeMrkdwnText(outcome.message) } : {}),
       };
     }
+
+    const llmResult = outcome.output;
+    const matchedTarget = llmResult.targetId ? matchTargetId(llmResult.targetId, catalog) : null;
+
+    // Resolve alternatives, deduplicated and never repeating the match.
+    const alternatives: SlackSessionTarget[] = [];
+    for (const altId of llmResult.alternatives) {
+      const target = matchTargetId(altId, catalog);
+      if (
+        target &&
+        (!matchedTarget || targetValue(target) !== targetValue(matchedTarget)) &&
+        !alternatives.some((existing) => targetValue(existing) === targetValue(target))
+      ) {
+        alternatives.push(target);
+      }
+    }
+
+    log.info("classifier.classify", {
+      trace_id: traceId,
+      method: "llm",
+      outcome: "success",
+      provider: outcome.provider,
+      model: outcome.model,
+      confidence: llmResult.confidence,
+      channel_id: context?.channelId,
+    });
+
+    return {
+      target: matchedTarget,
+      confidence: llmResult.confidence,
+      // Reasoning renders as mrkdwn and may quote target names or message
+      // text; escape it at composition like the deterministic stages do.
+      reasoning: escapeMrkdwnText(llmResult.reasoning),
+      alternatives: alternatives.length > 0 ? alternatives : undefined,
+      // A repository-less session can't be retargeted once a thread is bound
+      // to it, and the model tends to read "no repository named" as "no
+      // repository needed", so the user always confirms that choice; the
+      // picker offers it as the first quick pick.
+      needsClarification:
+        !matchedTarget ||
+        matchedTarget.kind === "none" ||
+        llmResult.confidence === "low" ||
+        (llmResult.confidence === "medium" && alternatives.length > 0),
+      source: "llm",
+    };
   }
 }
 
@@ -312,5 +240,7 @@ export class RepoClassifier {
  * Create a new classifier instance.
  */
 export function createClassifier(env: Env): RepoClassifier {
-  return new RepoClassifier(env);
+  return new RepoClassifier(env, (prompt, traceId) =>
+    requestSlackClassification(env, prompt, traceId)
+  );
 }

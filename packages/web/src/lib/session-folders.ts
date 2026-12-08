@@ -1,144 +1,71 @@
-import { isInactiveSession } from "./time";
+import type {
+  SessionFolder,
+  SessionFolderAssignment,
+} from "@open-inspect/shared/types/session-folders";
+import type { SessionInboxSession } from "@open-inspect/shared/types/session-inbox";
 
-export interface SessionListItem {
-  id: string;
-  title: string | null;
-  repoOwner: string;
-  repoName: string;
-  status: string;
-  createdAt: number;
-  updatedAt: number;
+export interface SessionFolderGroup<T extends SessionInboxSession = SessionInboxSession> {
+  folder: SessionFolder;
+  sessions: T[];
 }
 
-export interface SessionFolderItem {
-  id: string;
-  repoOwner: string;
-  repoName: string;
-  name: string;
+export interface FolderedSidebarSessions<T extends SessionInboxSession = SessionInboxSession> {
+  folderGroups: SessionFolderGroup<T>[];
+  /** In-progress sessions not filed in a folder. */
+  inProgress: T[];
+  /** Recent sessions not filed in a folder. */
+  finished: T[];
+  /** The folder each filed session sits in, for the row's "Move to folder" menu. */
+  folderIdBySessionId: ReadonlyMap<string, string>;
 }
 
-export interface SessionFolderAssignmentItem {
-  sessionId: string;
-  folderId: string;
+function sessionTimestamp(session: SessionInboxSession): number {
+  return session.updatedAt || session.createdAt;
 }
 
-export interface SessionFoldersResponse {
-  folders: SessionFolderItem[];
-  assignments: SessionFolderAssignmentItem[];
-}
-
-export interface SessionRepoGroup {
-  repoOwner: string;
-  repoName: string;
-  key: string;
-  folders: Array<{
-    id: string;
-    name: string;
-    sessions: SessionListItem[];
-  }>;
-  unfiled: SessionListItem[];
-  latestTimestamp: number;
-}
-
-export interface GroupedSessions {
-  activeRepoGroups: SessionRepoGroup[];
-  inactiveRepoGroups: SessionRepoGroup[];
-}
-
-function sortByRecent(first: SessionListItem, second: SessionListItem): number {
-  const firstTime = first.updatedAt || first.createdAt;
-  const secondTime = second.updatedAt || second.createdAt;
-  return secondTime - firstTime;
-}
-
-function getRepoKey(repoOwner: string, repoName: string): string {
-  return `${repoOwner.toLowerCase()}/${repoName.toLowerCase()}`;
-}
-
-function buildRepoGroups(
-  sessions: SessionListItem[],
-  folders: SessionFolderItem[],
-  assignments: SessionFolderAssignmentItem[]
-): SessionRepoGroup[] {
-  const sortedSessions = [...sessions].sort(sortByRecent);
-  const assignmentBySession = new Map(assignments.map((item) => [item.sessionId, item.folderId]));
-
-  const foldersByRepo = new Map<string, SessionFolderItem[]>();
-  for (const folder of folders) {
-    const key = getRepoKey(folder.repoOwner, folder.repoName);
-    const current = foldersByRepo.get(key) ?? [];
-    current.push(folder);
-    foldersByRepo.set(key, current);
-  }
-
-  const groups = new Map<string, SessionRepoGroup>();
-  for (const session of sortedSessions) {
-    const key = getRepoKey(session.repoOwner, session.repoName);
-    if (!groups.has(key)) {
-      const repoFolders = (foldersByRepo.get(key) ?? []).sort((a, b) =>
-        a.name.localeCompare(b.name)
-      );
-      groups.set(key, {
-        repoOwner: session.repoOwner.toLowerCase(),
-        repoName: session.repoName.toLowerCase(),
-        key,
-        folders: repoFolders.map((folder) => ({ id: folder.id, name: folder.name, sessions: [] })),
-        unfiled: [],
-        latestTimestamp: session.updatedAt || session.createdAt,
-      });
-    }
-
-    const group = groups.get(key)!;
-    group.latestTimestamp = Math.max(group.latestTimestamp, session.updatedAt || session.createdAt);
-    const folderId = assignmentBySession.get(session.id);
-    if (!folderId) {
-      group.unfiled.push(session);
-      continue;
-    }
-
-    const targetFolder = group.folders.find((folder) => folder.id === folderId);
-    if (!targetFolder) {
-      group.unfiled.push(session);
-      continue;
-    }
-
-    targetFolder.sessions.push(session);
-  }
-
-  return [...groups.values()].sort((a, b) => b.latestTimestamp - a.latestTimestamp);
-}
-
-export function buildGroupedSessions(
-  sessions: SessionListItem[],
-  searchQuery: string,
-  folderData?: SessionFoldersResponse
-): GroupedSessions {
-  const query = searchQuery.trim().toLowerCase();
-  const filtered = sessions
-    .filter((session) => session.status !== "archived")
-    .filter((session) => {
-      if (!query) return true;
-      const title = session.title?.toLowerCase() ?? "";
-      const repo = getRepoKey(session.repoOwner, session.repoName);
-      return title.includes(query) || repo.includes(query);
-    });
-
-  const activeSessions: SessionListItem[] = [];
-  const inactiveSessions: SessionListItem[] = [];
-  for (const session of filtered) {
-    const timestamp = session.updatedAt || session.createdAt;
-    if (isInactiveSession(timestamp)) {
-      inactiveSessions.push(session);
-    } else {
-      activeSessions.push(session);
+/**
+ * Arranges the loaded sidebar sessions into the viewer's folders.
+ *
+ * Filed sessions leave the "In progress" and "Recent" groups for their folder,
+ * most recently updated first. "Needs attention" is left as is, so filing a
+ * session never hides that it is waiting on the viewer. Filings that point at a
+ * folder the viewer no longer has are ignored.
+ */
+export function arrangeSessionsInFolders<T extends SessionInboxSession>(input: {
+  folders: readonly SessionFolder[];
+  assignments: readonly SessionFolderAssignment[];
+  needsAttention: readonly T[];
+  inProgress: readonly T[];
+  finished: readonly T[];
+}): FolderedSidebarSessions<T> {
+  const folderIds = new Set(input.folders.map((folder) => folder.id));
+  const folderIdBySessionId = new Map<string, string>();
+  for (const assignment of input.assignments) {
+    if (folderIds.has(assignment.folderId)) {
+      folderIdBySessionId.set(assignment.sessionId, assignment.folderId);
     }
   }
 
-  const folders = folderData?.folders ?? [];
-  const assignments = folderData?.assignments ?? [];
+  const sessionsByFolderId = new Map<string, T[]>();
+  const placed = new Set<string>();
+  for (const session of [...input.needsAttention, ...input.inProgress, ...input.finished]) {
+    const folderId = folderIdBySessionId.get(session.id);
+    if (!folderId || placed.has(session.id)) continue;
+    placed.add(session.id);
+    const sessions = sessionsByFolderId.get(folderId) ?? [];
+    sessions.push(session);
+    sessionsByFolderId.set(folderId, sessions);
+  }
 
   return {
-    activeRepoGroups: buildRepoGroups(activeSessions, folders, assignments),
-    inactiveRepoGroups: buildRepoGroups(inactiveSessions, folders, assignments),
+    folderGroups: input.folders.map((folder) => ({
+      folder,
+      sessions: (sessionsByFolderId.get(folder.id) ?? []).sort(
+        (first, second) => sessionTimestamp(second) - sessionTimestamp(first)
+      ),
+    })),
+    inProgress: input.inProgress.filter((session) => !folderIdBySessionId.has(session.id)),
+    finished: input.finished.filter((session) => !folderIdBySessionId.has(session.id)),
+    folderIdBySessionId,
   };
 }

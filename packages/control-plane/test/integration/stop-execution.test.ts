@@ -8,6 +8,7 @@ import {
   openSandboxWs,
   seedSandboxAuth,
   collectMessages,
+  closeWebSocket,
 } from "./helpers";
 
 describe("POST /internal/stop", () => {
@@ -36,13 +37,21 @@ describe("POST /internal/stop", () => {
     const body = await res.json<{ status: string }>();
     expect(body.status).toBe("stopping");
 
-    const messages = await queryDO<{ status: string; completed_at: number | null }>(
+    const messages = await queryDO<{
+      status: string;
+      completed_at: number | null;
+      error_message: string | null;
+      stop_confirmation_deadline: number | null;
+    }>(
       stub,
-      "SELECT status, completed_at FROM messages WHERE id = ?",
+      `SELECT status, completed_at, error_message, stop_confirmation_deadline
+       FROM messages WHERE id = ?`,
       msgId
     );
     expect(messages[0].status).toBe("failed");
     expect(messages[0].completed_at).toEqual(expect.any(Number));
+    expect(messages[0].error_message).toBe("Execution was stopped");
+    expect(messages[0].stop_confirmation_deadline).toBeNull();
   });
 
   it("is idempotent with no processing message", async () => {
@@ -291,9 +300,15 @@ describe("POST /internal/stop", () => {
     // Connect sandbox WS so queue drain can dispatch
     const { ws: sandboxWs } = await openSandboxWs(name, sandboxAuth);
     if (sandboxWs) sandboxWs.accept();
-
     // Stop execution - marks A as failed
     await stub.fetch("http://internal/internal/stop", { method: "POST" });
+
+    const stopped = await queryDO<{
+      error_message: string | null;
+      stop_confirmation_deadline: number | null;
+    }>(stub, "SELECT error_message, stop_confirmation_deadline FROM messages WHERE id = ?", msgA);
+    expect(stopped[0].error_message).toBe("Execution was stopped");
+    expect(stopped[0].stop_confirmation_deadline).toEqual(expect.any(Number));
 
     // Bridge sends late execution_complete for A → triggers queue drain
     await stub.fetch("http://internal/internal/sandbox-event", {
@@ -316,7 +331,7 @@ describe("POST /internal/stop", () => {
     );
     expect(msgBStatus[0].status).toBe("processing");
 
-    if (sandboxWs) sandboxWs.close();
+    if (sandboxWs) await closeWebSocket(sandboxWs);
   });
 
   it("stop via WebSocket client message", async () => {
@@ -373,7 +388,44 @@ describe("POST /internal/stop", () => {
     );
     expect(dbMessages[0].status).toBe("failed");
 
-    clientWs.close();
-    if (sandboxWs) sandboxWs.close();
+    await closeWebSocket(clientWs);
+    if (sandboxWs) await closeWebSocket(sandboxWs);
+  });
+
+  it("does not stop execution before the client subscribes", async () => {
+    const name = `ws-stop-client-unsubscribed-${Date.now()}`;
+    const { stub } = await initNamedSession(name);
+
+    const participants = await queryDO<{ id: string }>(
+      stub,
+      "SELECT id FROM participants WHERE user_id = 'user-1'"
+    );
+    const participantId = participants[0].id;
+
+    const msgId = "msg-ws-stop-unsubscribed";
+    await seedMessage(stub, {
+      id: msgId,
+      authorId: participantId,
+      content: "Must remain in progress",
+      source: "web",
+      status: "processing",
+      createdAt: Date.now() - 1000,
+      startedAt: Date.now() - 500,
+    });
+
+    const { ws } = await openClientWs(name);
+    const closed = new Promise<{ code: number }>((resolve) => {
+      ws.addEventListener("close", (event) => resolve({ code: event.code }));
+    });
+
+    ws.send(JSON.stringify({ type: "stop" }));
+
+    await expect(closed).resolves.toEqual({ code: 4002 });
+    const messages = await queryDO<{ status: string }>(
+      stub,
+      "SELECT status FROM messages WHERE id = ?",
+      msgId
+    );
+    expect(messages[0].status).toBe("processing");
   });
 });

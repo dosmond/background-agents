@@ -1,251 +1,216 @@
-export const MAX_SESSION_FOLDER_NAME_LENGTH = 64;
-
-export interface SessionFolder {
-  id: string;
-  userId: string;
-  repoOwner: string;
-  repoName: string;
-  name: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface SessionFolderAssignment {
-  userId: string;
-  sessionId: string;
-  folderId: string;
-  createdAt: number;
-  updatedAt: number;
-}
+import {
+  MAX_SESSION_FOLDERS_PER_USER,
+  type SessionFolder,
+  type SessionFoldersResponse,
+} from "@open-inspect/shared/types/session-folders";
+import type { SqlDatabase } from "./sql-database";
 
 interface SessionFolderRow {
   id: string;
-  user_id: string;
-  repo_owner: string;
-  repo_name: string;
   name: string;
   created_at: number;
   updated_at: number;
 }
 
 interface SessionFolderAssignmentRow {
-  user_id: string;
   session_id: string;
   folder_id: string;
-  created_at: number;
-  updated_at: number;
 }
 
-export class SessionFolderValidationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SessionFolderValidationError";
-  }
-}
+/** Why a folder write was refused. */
+export type SessionFolderWriteRefusal = "not_found" | "duplicate_name" | "limit_reached";
+
+export type SessionFolderWriteResult =
+  { ok: true; folder: SessionFolder } | { ok: false; reason: SessionFolderWriteRefusal };
 
 function toFolder(row: SessionFolderRow): SessionFolder {
   return {
     id: row.id,
-    userId: row.user_id,
-    repoOwner: row.repo_owner,
-    repoName: row.repo_name,
     name: row.name,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
-function toAssignment(row: SessionFolderAssignmentRow): SessionFolderAssignment {
-  return {
-    userId: row.user_id,
-    sessionId: row.session_id,
-    folderId: row.folder_id,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
+/** Names compare case-insensitively, so "Bugs" and "bugs" cannot both exist for one user. */
+const SAME_NAME_SQL = `EXISTS (
+  SELECT 1 FROM session_folders existing
+  WHERE existing.user_id = ? AND lower(existing.name) = lower(?) AND existing.id != ?
+)`;
 
-export class SessionFoldersStore {
-  constructor(private readonly db: D1Database) {}
+/**
+ * Personal sidebar folders. Every read and write is keyed by the owning user,
+ * so one user's folders and filings are never visible to, or writable by, another.
+ */
+export class SessionFolderStore {
+  constructor(private readonly db: SqlDatabase) {}
 
-  async listFolders(userId: string): Promise<SessionFolder[]> {
-    const result = await this.db
-      .prepare(
-        `SELECT id, user_id, repo_owner, repo_name, name, created_at, updated_at
-         FROM session_folders
-         WHERE user_id = ?
-         ORDER BY repo_owner ASC, repo_name ASC, name ASC`
-      )
-      .bind(userId)
-      .all<SessionFolderRow>();
-
-    return (result.results ?? []).map(toFolder);
+  /**
+   * The user's folders, by name, and their filings of sessions that pass
+   * `visibility` (a predicate on the `sessions` alias), so a filing never
+   * reveals a session the user can no longer read.
+   */
+  async list(
+    userId: string,
+    visibility: { sql: string; params: unknown[] }
+  ): Promise<SessionFoldersResponse> {
+    const [folders, assignments] = await this.db.batch([
+      this.db
+        .prepare(
+          `SELECT id, name, created_at, updated_at FROM session_folders
+           WHERE user_id = ?
+           ORDER BY lower(name) ASC, created_at ASC`
+        )
+        .bind(userId),
+      this.db
+        .prepare(
+          `SELECT assignment.session_id, assignment.folder_id
+           FROM session_folder_assignments assignment
+           JOIN sessions ON sessions.id = assignment.session_id
+           WHERE assignment.user_id = ?${visibility.sql ? ` AND ${visibility.sql}` : ""}`
+        )
+        .bind(userId, ...visibility.params),
+    ]);
+    return {
+      folders: (folders.results as SessionFolderRow[]).map(toFolder),
+      assignments: (assignments.results as SessionFolderAssignmentRow[]).map((row) => ({
+        sessionId: row.session_id,
+        folderId: row.folder_id,
+      })),
+    };
   }
 
-  async listAssignments(userId: string): Promise<SessionFolderAssignment[]> {
-    const result = await this.db
-      .prepare(
-        `SELECT user_id, session_id, folder_id, created_at, updated_at
-         FROM session_folder_assignments
-         WHERE user_id = ?`
-      )
-      .bind(userId)
-      .all<SessionFolderAssignmentRow>();
-
-    return (result.results ?? []).map(toAssignment);
-  }
-
-  async getFolder(userId: string, folderId: string): Promise<SessionFolder | null> {
+  async get(userId: string, folderId: string): Promise<SessionFolder | null> {
     const row = await this.db
       .prepare(
-        `SELECT id, user_id, repo_owner, repo_name, name, created_at, updated_at
-         FROM session_folders
+        `SELECT id, name, created_at, updated_at FROM session_folders
          WHERE user_id = ? AND id = ?`
       )
       .bind(userId, folderId)
       .first<SessionFolderRow>();
-
     return row ? toFolder(row) : null;
   }
 
-  async createFolder(input: {
+  /** Creates a folder unless the name is taken or the user is at the folder limit. */
+  async create(input: {
     userId: string;
     folderId: string;
-    repoOwner: string;
-    repoName: string;
     name: string;
-  }): Promise<SessionFolder> {
-    const name = this.validateAndNormalizeName(input.name);
-    const repoOwner = input.repoOwner.trim().toLowerCase();
-    const repoName = input.repoName.trim().toLowerCase();
-    if (!repoOwner || !repoName) {
-      throw new SessionFolderValidationError("repoOwner and repoName are required");
-    }
-
-    const now = Date.now();
-    await this.db
+    now: number;
+  }): Promise<SessionFolderWriteResult> {
+    const { userId, folderId, name, now } = input;
+    // One guarded statement, so concurrent creates cannot exceed the limit or duplicate a name.
+    const result = await this.db
       .prepare(
-        `INSERT INTO session_folders (id, user_id, repo_owner, repo_name, name, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO session_folders (id, user_id, name, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?
+         WHERE NOT ${SAME_NAME_SQL}
+           AND (SELECT COUNT(*) FROM session_folders WHERE user_id = ?) < ?`
       )
-      .bind(input.folderId, input.userId, repoOwner, repoName, name, now, now)
+      .bind(
+        folderId,
+        userId,
+        name,
+        now,
+        now,
+        userId,
+        name,
+        folderId,
+        userId,
+        MAX_SESSION_FOLDERS_PER_USER
+      )
       .run();
-
+    if (result.meta.changes > 0) {
+      return { ok: true, folder: { id: folderId, name, createdAt: now, updatedAt: now } };
+    }
     return {
-      id: input.folderId,
-      userId: input.userId,
-      repoOwner,
-      repoName,
-      name,
-      createdAt: now,
-      updatedAt: now,
+      ok: false,
+      reason: (await this.hasFolderNamed(userId, name, folderId))
+        ? "duplicate_name"
+        : "limit_reached",
     };
   }
 
-  async renameFolder(
-    userId: string,
-    folderId: string,
-    nameInput: string
-  ): Promise<SessionFolder | null> {
-    const existing = await this.getFolder(userId, folderId);
-    if (!existing) return null;
-
-    const name = this.validateAndNormalizeName(nameInput);
-    await this.db
+  async rename(input: {
+    userId: string;
+    folderId: string;
+    name: string;
+    now: number;
+  }): Promise<SessionFolderWriteResult> {
+    const { userId, folderId, name, now } = input;
+    const result = await this.db
       .prepare(
-        `UPDATE session_folders
-         SET name = ?, updated_at = ?
-         WHERE user_id = ? AND id = ?`
+        `UPDATE session_folders SET name = ?, updated_at = ?
+         WHERE user_id = ? AND id = ? AND NOT ${SAME_NAME_SQL}`
       )
-      .bind(name, Date.now(), userId, folderId)
+      .bind(name, now, userId, folderId, userId, name, folderId)
       .run();
-
-    return this.getFolder(userId, folderId);
-  }
-
-  async deleteFolder(
-    userId: string,
-    folderId: string
-  ): Promise<{ existed: boolean; movedCount: number }> {
-    const existing = await this.getFolder(userId, folderId);
-    if (!existing) {
-      return { existed: false, movedCount: 0 };
+    if (result.meta.changes === 0) {
+      const exists = (await this.get(userId, folderId)) !== null;
+      return { ok: false, reason: exists ? "duplicate_name" : "not_found" };
     }
-
-    const countResult = await this.db
-      .prepare(
-        `SELECT COUNT(*) AS count
-         FROM session_folder_assignments
-         WHERE user_id = ? AND folder_id = ?`
-      )
-      .bind(userId, folderId)
-      .first<{ count: number }>();
-    const movedCount = countResult?.count ?? 0;
-
-    // Moving to unfiled means removing assignment rows for this folder.
-    await this.db
-      .prepare(
-        `DELETE FROM session_folder_assignments
-         WHERE user_id = ? AND folder_id = ?`
-      )
-      .bind(userId, folderId)
-      .run();
-
-    await this.db
-      .prepare(
-        `DELETE FROM session_folders
-         WHERE user_id = ? AND id = ?`
-      )
-      .bind(userId, folderId)
-      .run();
-
-    return { existed: true, movedCount };
+    const folder = await this.get(userId, folderId);
+    return folder ? { ok: true, folder } : { ok: false, reason: "not_found" };
   }
 
-  async setAssignment(input: {
+  /**
+   * Deletes a folder. Its sessions return to the sidebar's default groups; the
+   * returned count says how many filings were removed, or `null` if no such folder.
+   */
+  async delete(userId: string, folderId: string): Promise<{ unfiledCount: number } | null> {
+    const [unfiled, deleted] = await this.db.batch([
+      this.db
+        .prepare(
+          `DELETE FROM session_folder_assignments
+           WHERE user_id = ? AND folder_id = ?
+             AND EXISTS (SELECT 1 FROM session_folders WHERE id = ? AND user_id = ?)`
+        )
+        .bind(userId, folderId, folderId, userId),
+      this.db
+        .prepare("DELETE FROM session_folders WHERE user_id = ? AND id = ?")
+        .bind(userId, folderId),
+    ]);
+    if (deleted.meta.changes === 0) return null;
+    return { unfiledCount: unfiled.meta.changes };
+  }
+
+  /**
+   * Files a session into one of the user's folders, replacing any earlier
+   * filing. Returns false when the folder is not the user's.
+   */
+  async assign(input: {
     userId: string;
     sessionId: string;
     folderId: string;
-  }): Promise<void> {
-    const now = Date.now();
-    await this.db
+    now: number;
+  }): Promise<boolean> {
+    const { userId, sessionId, folderId, now } = input;
+    const result = await this.db
       .prepare(
-        `INSERT INTO session_folder_assignments (user_id, session_id, folder_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(user_id, session_id) DO UPDATE SET
+        `INSERT INTO session_folder_assignments (user_id, session_id, folder_id, updated_at)
+         SELECT ?, ?, id, ? FROM session_folders WHERE id = ? AND user_id = ?
+         ON CONFLICT (user_id, session_id) DO UPDATE SET
            folder_id = excluded.folder_id,
            updated_at = excluded.updated_at`
       )
-      .bind(input.userId, input.sessionId, input.folderId, now, now)
+      .bind(userId, sessionId, now, folderId, userId)
       .run();
+    return result.meta.changes > 0;
   }
 
-  async clearAssignment(userId: string, sessionId: string): Promise<void> {
+  /** Returns the session to the sidebar's default groups for this user. */
+  async unassign(userId: string, sessionId: string): Promise<void> {
     await this.db
-      .prepare(
-        `DELETE FROM session_folder_assignments
-         WHERE user_id = ? AND session_id = ?`
-      )
+      .prepare("DELETE FROM session_folder_assignments WHERE user_id = ? AND session_id = ?")
       .bind(userId, sessionId)
       .run();
   }
 
-  private validateAndNormalizeName(nameInput: string): string {
-    if (typeof nameInput !== "string") {
-      throw new SessionFolderValidationError("name must be a string");
-    }
-
-    const name = nameInput.trim();
-    if (!name) {
-      throw new SessionFolderValidationError("name must not be empty");
-    }
-
-    if (name.length > MAX_SESSION_FOLDER_NAME_LENGTH) {
-      throw new SessionFolderValidationError(
-        `name must be <= ${MAX_SESSION_FOLDER_NAME_LENGTH} characters`
-      );
-    }
-
-    return name;
+  private async hasFolderNamed(userId: string, name: string, exceptId: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT ${SAME_NAME_SQL} AS taken`)
+      .bind(userId, name, exceptId)
+      .first<{ taken: number }>();
+    return row?.taken === 1;
   }
 }

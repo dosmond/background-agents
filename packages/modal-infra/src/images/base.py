@@ -1,204 +1,116 @@
-"""
-Base image definition for Open-Inspect sandboxes.
+"""Thin Modal adapter for the shared, baked sandbox installation bundle."""
 
-This image provides a complete development environment with:
-- Debian slim base with git, curl, build-essential
-- Node.js 22 LTS, pnpm, Bun runtime
-- Python 3.12 with uv
-- OpenCode CLI pre-installed
-- agent-browser CLI with headless Chrome for browser automation
-- Sandbox entrypoint and bridge code
-"""
+from __future__ import annotations
 
+import json
+import os
+import sys
 from pathlib import Path
+from typing import Any
 
 import modal
 
-import sandbox_runtime
+from sandbox_runtime.runtime_manifest import RUNTIME_VERSION
 
-# Get the path to the sandbox runtime code (provider-agnostic)
-SANDBOX_RUNTIME_DIR = Path(sandbox_runtime.__file__).parent
+CACHE_BUSTER = RUNTIME_VERSION
+IMAGE_ID_ENV = "OPENINSPECT_MODAL_BASE_IMAGE_ID"
+# The optional Docker-capable variant: the default image plus one install phase.
+# Provisioned separately; absent until an operator builds and verifies it.
+DOCKER_IMAGE_ID_ENV = "OPENINSPECT_MODAL_DOCKER_IMAGE_ID"
+# The Modal option that launches a Docker-capable VM instead of a gVisor sandbox.
+MODAL_VM_EXPERIMENTAL_OPTIONS: dict[str, bool] = {"vm_runtime": True}
+# The image builder version every Modal image build uses, instead of the Modal
+# environment's default, which Modal can change with no change here. The installed
+# `modal` client must know it, so raise it together with the client (a test checks
+# that). MODAL_IMAGE_BUILDER_VERSION in the environment still overrides it.
+IMAGE_BUILDER_VERSION = "2026.10"
+IMAGE_BUILDER_VERSION_ENV = "MODAL_IMAGE_BUILDER_VERSION"
 
-# OpenCode version to install
-OPENCODE_VERSION = "latest"
 
-# code-server version to install (pinned for reproducible images)
-CODE_SERVER_VERSION = "4.109.5"
+def pin_image_builder_version() -> str:
+    """Select the builder version for this process; return the one that will be used."""
+    return os.environ.setdefault(IMAGE_BUILDER_VERSION_ENV, IMAGE_BUILDER_VERSION)
 
-# agent-browser version to install (pinned for reproducible images)
-AGENT_BROWSER_VERSION = "0.21.2"
 
-# ttyd version to install (pinned for reproducible images)
-TTYD_VERSION = "1.7.7"
-TTYD_SHA256 = "8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55"
+# Importing this module is the one step every build path shares: the eager
+# `python deploy.py --build-sandbox-image` and `modal deploy deploy.py`.
+pin_image_builder_version()
 
-# Cache buster - change this to force Modal image rebuild
-# v47: preserve Cursor/Doppler tools and pre-build OpenCode plugin deps
-CACHE_BUSTER = "v47-agent-browser-doppler-prebuilt-deps"
 
-# Base image with all development tools
-base_image = (
-    modal.Image.debian_slim(python_version="3.12")
-    # System packages
-    .apt_install(
-        "git",
-        "curl",
-        "build-essential",
-        "ca-certificates",
-        "gnupg",
-        "openssh-client",
-        "jq",
-        "unzip",  # Required for Bun installation
-        # Shared libraries required by headless Chromium
-        "libnss3",
-        "libnspr4",
-        "libatk1.0-0",
-        "libatk-bridge2.0-0",
-        "libcups2",
-        "libdrm2",
-        "libxkbcommon0",
-        "libxcomposite1",
-        "libxdamage1",
-        "libxfixes3",
-        "libxrandr2",
-        "libgbm1",
-        "libasound2",
-        "libpango-1.0-0",
-        "libcairo2",
-    )
-    # Install GitHub CLI (for agent-direct GitHub interaction via gh API)
-    .run_commands(
-        "curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg"
-        " | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg",
-        "echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg]"
-        " https://cli.github.com/packages stable main'"
-        " > /etc/apt/sources.list.d/github-cli.list",
-        "apt-get update && apt-get install -y gh && rm -rf /var/lib/apt/lists/*",
-    )
-    # Install Node.js 22 LTS
-    .run_commands(
-        # Add NodeSource repository for Node.js 22
-        "curl -fsSL https://deb.nodesource.com/setup_22.x | bash -",
-        "apt-get install -y nodejs",
-        # Verify installation
-        "node --version",
-        "npm --version",
-    )
-    # Install pnpm and Bun
-    .run_commands(
-        # Install pnpm globally
-        "npm install -g pnpm@latest",
-        "pnpm --version",
-        # Install Bun
-        "curl -fsSL https://bun.sh/install | bash",
-        # Add Bun to PATH for subsequent commands
-        'echo "export BUN_INSTALL="$HOME/.bun"" >> /etc/profile.d/bun.sh',
-        'echo "export PATH="$BUN_INSTALL/bin:$PATH"" >> /etc/profile.d/bun.sh',
-    )
-    # Install Python tools
-    .pip_install(
-        "uv",
-        "httpx",
-        "websockets",
-        "pydantic>=2.0",  # Required for sandbox types
-        "PyJWT[crypto]",  # For GitHub App token generation (includes cryptography)
-    )
-    # Install OpenCode CLI and plugin for custom tools
-    # CACHE_BUSTER is embedded in a no-op echo so Modal invalidates this layer on bump.
-    .run_commands(
-        f"echo 'cache: {CACHE_BUSTER}' > /dev/null",
-        "npm install -g opencode-ai@latest",
-        "opencode --version || echo 'OpenCode installed'",
-        # Install @opencode-ai/plugin globally for custom tools
-        # This ensures tools can import the plugin without needing to run bun add
-        "npm install -g @opencode-ai/plugin@latest zod",
-    )
-    # Install Cursor Agent CLI for Cursor-routed prompt execution
-    .run_commands(
-        "curl https://cursor.com/install -fsS | bash",
-        "agent --version || echo 'Cursor CLI installed'",
-    )
-    # Install Doppler CLI for wrapper-based env loading (with-dev-env style flows)
-    .run_commands(
-        "curl -Ls --tlsv1.2 --proto '=https' --retry 3 https://cli.doppler.com/install.sh | sh",
-        "doppler --version || echo 'Doppler CLI installed'",
-        # Configure Doppler from DOPPLER_TOKEN at shell startup (runtime only, never baked into image)
-        "echo '#!/usr/bin/env bash' > /etc/profile.d/doppler.sh",
-        "echo 'if command -v doppler >/dev/null 2>&1 && [ -n \"${DOPPLER_TOKEN:-}\" ]; then' >> /etc/profile.d/doppler.sh",
-        'echo \'  printf "%%s" "$DOPPLER_TOKEN" | doppler configure set token --scope / >/dev/null 2>&1 || true\' >> /etc/profile.d/doppler.sh',
-        "echo 'fi' >> /etc/profile.d/doppler.sh",
-        "chmod +x /etc/profile.d/doppler.sh",
-    )
-    # Pre-build OpenCode plugin deps into a staging directory.
-    # At boot, _install_tools() copies these into .opencode/ so that
-    # OpenCode's Npm.install() finds package-lock.json in sync and skips
-    # the slow arborist reify() call that would otherwise block the first prompt.
-    .run_commands(
-        "mkdir -p /app/opencode-deps",
-        'echo \'{"name":"opencode-tools","type":"module",'
-        '"dependencies":{"@opencode-ai/plugin":"*"}}\''
-        " > /app/opencode-deps/package.json",
-        "cd /app/opencode-deps && npm install --ignore-scripts --no-audit --no-fund",
-    )
-    # Install code-server for browser-based VS Code editing (direct .deb from GitHub releases)
-    .run_commands(
-        f"curl -fsSL -o /tmp/code-server.deb"
-        f" https://github.com/coder/code-server/releases/download/v{CODE_SERVER_VERSION}"
-        f"/code-server_{CODE_SERVER_VERSION}_amd64.deb",
-        "dpkg -i /tmp/code-server.deb",
-        "rm /tmp/code-server.deb",
-        "code-server --version",
-    )
-    # Install ttyd web terminal (direct binary from GitHub releases)
-    .run_commands(
-        f"curl -fsSL -o /usr/local/bin/ttyd"
-        f" https://github.com/tsl0922/ttyd/releases/download/{TTYD_VERSION}"
-        f"/ttyd.x86_64",
-        f'echo "{TTYD_SHA256}  /usr/local/bin/ttyd" | sha256sum -c -',
-        "chmod +x /usr/local/bin/ttyd",
-        "ttyd --version",
-    )
-    # Install agent-browser CLI and download Chromium
-    .run_commands(
-        f"npm install -g agent-browser@{AGENT_BROWSER_VERSION}",
-        "agent-browser install",
-        "agent-browser --version",
-    )
-    # Create working directories
-    .run_commands(
-        "mkdir -p /workspace",
-        "mkdir -p /app/plugins",
-        "mkdir -p /tmp/opencode",
-        "echo 'Image rebuilt at: v21-force-rebuild' > /app/image-version.txt",
-    )
-    # Set environment variables (including cache buster to force rebuild)
-    .env(
-        {
-            "HOME": "/root",
-            "NODE_ENV": "development",
-            "PNPM_HOME": "/root/.local/share/pnpm",
-            "PATH": "/root/.local/bin:/root/.bun/bin:/root/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin",
-            "PYTHONPATH": "/app",
-            "SANDBOX_VERSION": CACHE_BUSTER,
-            # NODE_PATH for globally installed modules (used by custom tools)
-            "NODE_PATH": "/usr/lib/node_modules",
-        }
-    )
-    # Add sandbox runtime code to the image (provider-agnostic bridge, entrypoint, tools, plugins)
-    .add_local_dir(
-        str(SANDBOX_RUNTIME_DIR),
-        remote_path="/app/sandbox_runtime",
-    )
-)
+def local_image_plan() -> tuple[Path, dict[str, Any]]:
+    """Build-only imports must never execute inside deployed Modal functions."""
+    root = Path(__file__).resolve().parents[4]
+    sys.path.insert(0, str(root / "packages/sandbox-images/src"))
+    from sandbox_images.bundle import pack_bundle
 
-# Image variant optimized for Node.js/TypeScript projects
-node_image = base_image.run_commands(
-    # Pre-cache common Node.js development dependencies
-    "npm cache clean --force",
-)
+    bundle = pack_bundle(root, "modal", root / ".cache/sandbox-images")
+    return bundle.directory, bundle.plan
 
-# Image variant optimized for Python projects
-python_image = base_image.run_commands(
-    # Pre-create virtual environment
-    "uv venv /workspace/.venv",
-)
+
+def image_reference_path() -> Path:
+    return Path(__file__).resolve().parents[2] / ".cache/sandbox-image.json"
+
+
+def deployed_image_environment() -> dict[str, str]:
+    """Bridge the eager image build to function deployment; never upload build tools."""
+    if not modal.is_local():
+        image_id = os.environ.get(IMAGE_ID_ENV)
+        if not image_id:
+            raise RuntimeError("Deployed Modal function is missing its verified sandbox image ID")
+        environment = {IMAGE_ID_ENV: image_id}
+        docker_image_id = os.environ.get(DOCKER_IMAGE_ID_ENV)
+        if docker_image_id:
+            environment[DOCKER_IMAGE_ID_ENV] = docker_image_id
+        return environment
+    path = image_reference_path()
+    if not path.is_file():
+        raise RuntimeError("Build the Modal sandbox image before deploying functions")
+    record = json.loads(path.read_text())
+    _bundle, plan = local_image_plan()
+    if record["buildHash"] != plan["buildHash"]:
+        raise RuntimeError("Built Modal image is stale; rebuild before deploying functions")
+    image_id = record.get("imageId")
+    if not isinstance(image_id, str) or not image_id.strip():
+        raise RuntimeError("Built Modal image record is missing its verified sandbox image ID")
+    environment = {IMAGE_ID_ENV: image_id}
+    docker_image_id = record.get("dockerImageId")
+    if docker_image_id is not None:
+        if not isinstance(docker_image_id, str) or not docker_image_id.strip():
+            raise RuntimeError("Built Modal image record has an invalid Docker image ID")
+        environment[DOCKER_IMAGE_ID_ENV] = docker_image_id
+    if os.environ.get("BUILD_MODAL_VM_IMAGE") == "true" and DOCKER_IMAGE_ID_ENV not in environment:
+        raise RuntimeError("Build and verify the Docker sandbox image before deploying functions")
+    return environment
+
+
+def _define_image() -> tuple[modal.Image, dict[str, Any] | None]:
+    if not modal.is_local():
+        image_id = os.environ.get(IMAGE_ID_ENV)
+        if not image_id:
+            raise RuntimeError("Deployed Modal function is missing its verified sandbox image ID")
+        return modal.Image.from_id(image_id), None
+    bundle, plan = local_image_plan()
+    image = (
+        modal.Image.from_registry(plan["target"]["base"])
+        .add_local_dir(str(bundle), "/tmp/openinspect-image", copy=True)
+        .run_commands("bash /tmp/openinspect-image/packages/sandbox-images/install/install.sh")
+        .env(plan["runtimeEnv"] | {"SANDBOX_VERSION": plan["runtimeVersion"]})
+        .workdir("/workspace")
+    )
+    return image, plan
+
+
+base_image, base_image_plan = _define_image()
+
+
+def _define_docker_image() -> modal.Image | None:
+    if not modal.is_local():
+        image_id = os.environ.get(DOCKER_IMAGE_ID_ENV)
+        return modal.Image.from_id(image_id) if image_id else None
+    # Same bundle, one extra phase; the default image layers stay untouched.
+    return base_image.run_commands(
+        "bash /tmp/openinspect-image/packages/sandbox-images/install/install.sh docker"
+    )
+
+
+docker_image = _define_docker_image()

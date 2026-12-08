@@ -1,7 +1,18 @@
-import { describe, it, expect } from "vitest";
-import { runInDurableObject } from "cloudflare:test";
-import type { SessionDO } from "../../src/session/durable-object";
-import { initSession, seedSandboxAuthHash } from "./helpers";
+import { TEST_MODELS } from "@open-inspect/shared/models";
+import { env } from "cloudflare:test";
+import { runInSessionDO } from "./session-do-access";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+import type { SessionDO } from "../../src/cloudflare/durable-object";
+import { cleanD1Tables } from "./cleanup";
+import {
+  initSession,
+  queryDO,
+  seedMessage,
+  seedSandboxAuthHash,
+  waitForSandboxStatus,
+} from "./helpers";
+
+beforeEach(cleanD1Tables);
 
 describe("GET /internal/state", () => {
   it("state includes sandbox after init", async () => {
@@ -18,33 +29,18 @@ describe("GET /internal/state", () => {
 
     expect(state.sandbox).not.toBeNull();
     expect(state.sandbox!.id).toEqual(expect.any(String));
-    // Status may be "pending" or "spawning" depending on whether warmSandbox()
-    // has begun the spawn attempt (it fires via ctx.waitUntil).
-    expect(["pending", "spawning"]).toContain(state.sandbox!.status);
+    // Status depends on how far the background warmSandbox() waitUntil has run.
+    // In CI the provider call can fail before this state read completes.
+    expect(["pending", "spawning", "failed"]).toContain(state.sandbox!.status);
   });
 
   it("state reflects custom model", async () => {
-    const { stub } = await initSession({ model: "anthropic/claude-sonnet-4-5" });
+    const { stub } = await initSession({ model: TEST_MODELS.default });
 
     const res = await stub.fetch("http://internal/internal/state");
     const state = await res.json<{ model: string }>();
 
-    expect(state.model).toBe("anthropic/claude-sonnet-4-5");
-  });
-
-  it("state includes routing defaults", async () => {
-    const { stub } = await initSession();
-
-    const res = await stub.fetch("http://internal/internal/state");
-    const state = await res.json<{
-      providerMode: "cursor" | "provider";
-      providerFallbackUntilMs: number | null;
-      providerFallbackReason: string | null;
-    }>();
-
-    expect(state.providerMode).toBe("cursor");
-    expect(state.providerFallbackUntilMs).toBeNull();
-    expect(state.providerFallbackReason).toBeNull();
+    expect(state.model).toBe(TEST_MODELS.default);
   });
 });
 
@@ -68,7 +64,7 @@ describe("POST /internal/archive", () => {
     expect(state.status).toBe("archived");
   });
 
-  it("archive rejects non-participant", async () => {
+  it("archive does not use participant identity for authorization", async () => {
     const { stub } = await initSession({ userId: "user-1" });
 
     const res = await stub.fetch("http://internal/internal/archive", {
@@ -77,12 +73,16 @@ describe("POST /internal/archive", () => {
       body: JSON.stringify({ userId: "stranger" }),
     });
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
   });
 });
 
 describe("POST /internal/unarchive", () => {
-  it("unarchive restores to active", async () => {
+  // Unarchive restores; it does not start work. Asserting "active" was the
+  // defect: nothing settles an idle `active` session, because every settle path
+  // runs off execution events, so a restored session with no queued work stayed
+  // in the in-progress group until someone prompted it again.
+  it("unarchive restores an empty session to created, not active", async () => {
     const { stub } = await initSession({ userId: "user-1" });
 
     // First archive
@@ -101,72 +101,182 @@ describe("POST /internal/unarchive", () => {
 
     expect(res.status).toBe(200);
     const body = await res.json<{ status: string }>();
-    expect(body.status).toBe("active");
+    expect(body.status).toBe("created");
 
     // Verify via state endpoint
     const stateRes = await stub.fetch("http://internal/internal/state");
     const state = await stateRes.json<{ status: string }>();
-    expect(state.status).toBe("active");
+    expect(state.status).toBe("created");
   });
-});
 
-describe("POST /internal/prompt", () => {
-  it.each(["completed", "failed", "archived", "cancelled"])(
-    "reopens %s session back to active",
-    async (status) => {
+  it("unarchive restores a session with finished work to completed", async () => {
+    const { stub } = await initSession({ userId: "user-1" });
+    const [participant] = await queryDO<{ id: string }>(
+      stub,
+      "SELECT id FROM participants LIMIT 1"
+    );
+    await seedMessage(stub, {
+      id: "msg-1",
+      authorId: participant.id,
+      content: "do the thing",
+      source: "web",
+      status: "completed",
+      createdAt: 1000,
+    });
+
+    await stub.fetch("http://internal/internal/archive", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: "user-1" }),
+    });
+
+    const res = await stub.fetch("http://internal/internal/unarchive", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: "user-1" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json<{ status: string }>()).toEqual({ status: "completed" });
+
+    const stateRes = await stub.fetch("http://internal/internal/state");
+    expect((await stateRes.json<{ status: string }>()).status).toBe("completed");
+  });
+
+  // The handler unit test mocks the settle service, so these are what actually
+  // pin each message state to the status it produces.
+  // Only terminal message states appear here: a session with a pending or
+  // processing message cannot be archived at all (the archive handler 409s), so
+  // an archived session always has zero queued work.
+  it.each([["failed", "failed"]] as const)(
+    "unarchive settles a %s message to %s",
+    async (messageStatus, expected) => {
       const { stub } = await initSession({ userId: "user-1" });
-
-      await runInDurableObject(stub, (instance: SessionDO) => {
-        instance.ctx.storage.sql.exec("UPDATE session SET status = ?", status);
+      const [participant] = await queryDO<{ id: string }>(
+        stub,
+        "SELECT id FROM participants LIMIT 1"
+      );
+      await seedMessage(stub, {
+        id: "msg-1",
+        authorId: participant.id,
+        content: "do the thing",
+        source: "web",
+        status: messageStatus,
+        createdAt: 1000,
       });
 
-      const promptRes = await stub.fetch("http://internal/internal/prompt", {
+      await stub.fetch("http://internal/internal/archive", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          content: "Re-open session",
-          authorId: "user-1",
-          source: "web",
-        }),
+        body: JSON.stringify({ userId: "user-1" }),
       });
-      expect(promptRes.status).toBe(200);
+      const res = await stub.fetch("http://internal/internal/unarchive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: "user-1" }),
+      });
 
-      const stateRes = await stub.fetch("http://internal/internal/state");
-      const state = await stateRes.json<{ status: string }>();
-      expect(state.status).toBe("active");
+      expect(res.status).toBe(200);
+      expect(await res.json<{ status: string }>()).toEqual({ status: expected });
     }
   );
 });
 
+describe("POST /internal/prompt", () => {
+  it.each(["completed", "failed"])("reopens %s session back to active", async (status) => {
+    const { stub } = await initSession({ userId: "user-1" });
+
+    await runInSessionDO(stub, (instance: SessionDO, state) => {
+      state.storage.sql.exec("UPDATE session SET status = ?", status);
+    });
+
+    const promptRes = await stub.fetch("http://internal/internal/prompt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content: "Re-open session",
+        authorId: "user-1",
+        source: "web",
+      }),
+    });
+    expect(promptRes.status).toBe(200);
+
+    const stateRes = await stub.fetch("http://internal/internal/state");
+    const state = await stateRes.json<{ status: string }>();
+    expect(state.status).toBe("active");
+  });
+
+  it.each(["archived", "cancelled"])("rejects prompts for a %s session", async (status) => {
+    const { stub } = await initSession({ userId: "user-1" });
+
+    await runInSessionDO(stub, (instance: SessionDO, state) => {
+      state.storage.sql.exec("UPDATE session SET status = ?", status);
+    });
+
+    const promptRes = await stub.fetch("http://internal/internal/prompt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content: "Re-open session",
+        authorId: "user-1",
+        source: "web",
+      }),
+    });
+    expect(promptRes.status).toBe(409);
+
+    const stateRes = await stub.fetch("http://internal/internal/state");
+    const state = await stateRes.json<{ status: string }>();
+    expect(state.status).toBe(status);
+  });
+});
+
 describe("POST /internal/update-title", () => {
-  it("updates title for session participant", async () => {
-    const { stub } = await initSession({ userId: "user-1", title: "Original title" });
+  it("updates the session title", async () => {
+    const { stub } = await initSession({ userId: "user-1" });
 
     const res = await stub.fetch("http://internal/internal/update-title", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId: "user-1", title: "Renamed session" }),
+      body: JSON.stringify({ userId: "user-1", title: "new title" }),
     });
 
     expect(res.status).toBe(200);
-    const body = await res.json<{ title: string }>();
-    expect(body.title).toBe("Renamed session");
+    const body = (await res.json()) as { title: string };
+    expect(body.title).toBe("new title");
 
     const stateRes = await stub.fetch("http://internal/internal/state");
-    const state = await stateRes.json<{ title: string }>();
-    expect(state.title).toBe("Renamed session");
+    const state = (await stateRes.json()) as { title: string };
+    expect(state.title).toBe("new title");
   });
 
-  it("rejects non-participant title updates", async () => {
-    const { stub } = await initSession({ userId: "user-1", title: "Original title" });
+  it("projects a renamed title despite newer index activity without reducing recency", async () => {
+    const { stub, sessionName } = await initSession({ title: "Original" });
+    const activityUpdatedAt = Date.now() + 60_000;
+    await env.DB.prepare("UPDATE sessions SET updated_at = ? WHERE id = ?")
+      .bind(activityUpdatedAt, sessionName)
+      .run();
 
-    const res = await stub.fetch("http://internal/internal/update-title", {
+    const response = await stub.fetch("http://internal/internal/update-title", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId: "stranger", title: "Renamed session" }),
+      body: JSON.stringify({ title: "Renamed" }),
     });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ title: "Renamed" });
 
-    expect(res.status).toBe(403);
+    // The index is asynchronous: wait for convergence rather than requiring
+    // its write to complete before the authoritative HTTP response.
+    await vi.waitFor(
+      async () => {
+        const projected = await env.DB.prepare(
+          "SELECT title, updated_at FROM sessions WHERE id = ?"
+        )
+          .bind(sessionName)
+          .first();
+        expect(projected).toEqual({ title: "Renamed", updated_at: activityUpdatedAt });
+      },
+      { timeout: 3_000 }
+    );
   });
 
   it("rejects empty title", async () => {
@@ -218,14 +328,13 @@ describe("POST /internal/verify-sandbox-token", () => {
 
   it("validates correct token and rejects wrong token", async () => {
     const { stub } = await initSession();
+    await waitForSandboxStatus(stub, "failed");
 
-    // Seed auth_token on the sandbox directly
+    // Seed auth_token on a live sandbox directly
     const authToken = "test-sandbox-auth-token-12345";
-    await runInDurableObject(stub, (instance: SessionDO) => {
-      (
-        instance as unknown as { ctx: { storage: { sql: { exec: (...args: unknown[]) => void } } } }
-      ).ctx.storage.sql.exec(
-        "UPDATE sandbox SET auth_token = ?, auth_token_hash = NULL WHERE id = (SELECT id FROM sandbox LIMIT 1)",
+    await runInSessionDO(stub, (instance: SessionDO, state) => {
+      state.storage.sql.exec(
+        "UPDATE sandbox SET auth_token = ?, auth_token_hash = NULL, status = 'ready' WHERE id = (SELECT id FROM sandbox LIMIT 1)",
         authToken
       );
     });

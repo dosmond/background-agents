@@ -1,46 +1,88 @@
 # Secrets Management
 
-Open-Inspect lets you store environment variables — API keys, database URLs, credentials — and
-inject them into every sandbox automatically. Secrets are encrypted at rest and never exposed to the
-browser (only key names are visible in the UI).
+Open-Inspect lets you store environment variables — API keys, database URLs, credentials — and make
+them available to sessions automatically. Secrets are encrypted at rest and never exposed to the
+browser (only key names are visible in the UI). Managed OAuth refresh tokens are brokered by the
+control plane instead of being injected into sandboxes.
 
 ---
 
 ## Quick Start
 
-1. Open your Open-Inspect web app and go to **Settings**
-2. The **Secrets** tab is selected by default
-3. Use the scope dropdown at the top to choose **All Repositories (Global)** or a specific
-   repository
-4. Click **Add secret**, enter a key and value, then click **Save**
+1. Open your Open-Inspect web app.
+2. Open **Settings > Secrets** for global/repository secrets, an environment's **Secrets** tab under
+   **Settings > Environments**, or a team's **Secrets** tab for team secrets.
+3. Click **Add secret**, enter a key and value, then click **Save**
 
-That's it — the next sandbox you launch will have the secret available as an environment variable.
+That's it — the next sandbox you launch from that scope will have the secret available as an
+environment variable.
 
 ---
 
-## Global vs. Repository Secrets
+## Secret Scopes
 
-| Scope          | Applies to        | Use case                                                              |
-| -------------- | ----------------- | --------------------------------------------------------------------- |
-| **Global**     | All repositories  | API keys shared across projects (`ANTHROPIC_API_KEY`, `DATABASE_URL`) |
-| **Repository** | One specific repo | Repo-specific credentials (`STRIPE_SECRET_KEY`, `AWS_ACCESS_KEY_ID`)  |
+| Scope           | Applies to                              | Use case                                                              |
+| --------------- | --------------------------------------- | --------------------------------------------------------------------- |
+| **Global**      | All sessions                            | Credentials shared across projects (`NPM_TOKEN`, `SENTRY_AUTH_TOKEN`) |
+| **Team**        | Sessions owned by that team             | Credentials shared within the owning team                             |
+| **Repository**  | Sessions launched from that repo        | Repo-specific credentials (`STRIPE_SECRET_KEY`, `AWS_ACCESS_KEY_ID`)  |
+| **Environment** | Sessions launched from that environment | Credentials curated for a multi-repository environment (see below)    |
 
-**Precedence**: Repository secrets override global secrets with the same key. When viewing a
-repository's secrets, inherited global keys are shown in a read-only section with a "Global" badge.
-If you override a global key at the repo level, the global entry shows "(overridden by repo)."
+Global and repository secrets are managed under **Settings > Secrets**; environment secrets are
+managed on the **Secrets** tab of each environment under **Settings > Environments**. Team secrets
+are managed on the team's **Secrets** tab by team leads and workspace Owners/Administrators. The
+team-secret list/write/delete routes require a human user; bots and sandbox credentials cannot
+manage them. Secret values are not returned, even to managers.
+
+**Precedence**: global, then owning team, then repository or environment; later scopes override the
+same key. Workspace-owned sessions have no team layer. When viewing a repository's secrets,
+inherited global keys are shown in a read-only section with a "Global" badge. If you override a
+global key at the repo or environment level, the global entry shows which scope overrode it.
+
+### Which secrets a session receives
+
+A session receives **global secrets + owning-team secrets (if any) + session-target secrets**, in
+that order. Team membership alone does not select secrets: the session's owning team does. The
+session target is whatever you picked when creating the session:
+
+- **Single repository**: global + owning team (if any) + that repository's secrets.
+- **Environment**: global + owning team (if any) + that **environment's** secrets. Its repositories
+  do **not** contribute their repository secrets: environments are curated, so a key added to a
+  repository never silently lands in every environment containing it. To reuse a repository secret,
+  import it (below) or move it to global scope.
+- **Ad-hoc multi-repository session** ("Multiple repositories" in the picker): global + owning team
+  (if any) + each selected repository's secrets. On key collisions the **primary repository** (first
+  in the list) wins.
+- **No repository**: global + owning team (if any).
+
+The new-session picker states this disclosure for environment and multi-repository selections.
+
+### Importing repository secrets into an environment
+
+On an environment's **Secrets** tab you can import secrets from any repository that belongs to the
+environment: pick the source repository, select the keys, and the values are copied
+control-plane-side (never displayed). Imports are **copies** — if you later rotate the value on the
+repository, re-import it or update the environment secret directly.
+
+Imports require destination environment management access and `environments.secrets.manage`. The
+source repository must pass the workspace repository-grant check (a lead in an active granting team,
+or a workspace Owner/Administrator, when the repository has grants). A team-owned destination also
+requires its owning team's grant to cover the source repository; access through another team does
+not substitute for that grant. Repository secrets remain workspace resources, not team-owned ones.
 
 ### When to use global secrets
 
 Use global secrets for keys that every session needs regardless of which repository it runs against.
-The most common example:
 
-| Key                 | Description                                                                                                                             |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY` | Required for Claude models when using the **Daytona** sandbox provider (Modal injects this automatically via its own secrets mechanism) |
-
-> **Daytona users**: If you plan to use Claude models, you must add `ANTHROPIC_API_KEY` as a global
-> secret after deploying. Without it, Claude sessions will fail with "Model not found." See
-> [Getting Started — Daytona](GETTING_STARTED.md#daytona) for details.
+> **Model provider keys are not secrets.** `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`,
+> `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, `KIMI_API_KEY`, the Google Vertex AI
+> names `GOOGLE_VERTEX_PROJECT`, `GOOGLE_VERTEX_LOCATION`, `GOOGLE_VERTEX_CREDENTIALS_JSON`, and
+> `GOOGLE_VERTEX_LABELS_JSON`, and the Amazon Bedrock names `AWS_BEARER_TOKEN_BEDROCK` and
+> `AWS_BEDROCK_REGION` are reserved. Generic `AWS_*` secrets (`AWS_REGION`, `AWS_ACCESS_KEY_ID`, and
+> so on) are not reserved and keep working. Connect providers under **Settings > Model Providers**
+> instead; their keys are installation-wide and stored encrypted in the provider store. Saving a
+> scoped secret with one of these names is rejected, and existing ones are ignored. See
+> [Model provider keys](#model-provider-keys-are-reserved).
 
 ### When to use repository secrets
 
@@ -58,6 +100,9 @@ strings, third-party API keys, service account tokens, etc.
 3. Click **Add secret**
 4. Enter the key name (automatically uppercased) and value
 5. Click **Save**
+
+For environment secrets, go to **Settings > Environments**, open the environment, and use its
+**Secrets** tab — the editor works the same way.
 
 ### Paste a `.env` file
 
@@ -77,13 +122,18 @@ Click the delete button next to any secret row and confirm.
 
 ## Limits
 
-| Constraint                       | Limit                                                   |
-| -------------------------------- | ------------------------------------------------------- |
-| Max secrets per scope            | 50                                                      |
-| Max key length                   | 256 characters                                          |
-| Max value size                   | 16 KB                                                   |
-| Max total value size (per scope) | 64 KB                                                   |
-| Key format                       | `[A-Za-z_][A-Za-z0-9_]*` (letters, digits, underscores) |
+| Constraint                       | Limit                                                         |
+| -------------------------------- | ------------------------------------------------------------- |
+| Max secrets per scope            | 50                                                            |
+| Max key length                   | 256 characters                                                |
+| Max value size                   | 16 KB                                                         |
+| Max total value size (per scope) | 64 KB                                                         |
+| Max combined size per session    | 128 KB (global + owning team + session target, after merging) |
+| Key format                       | `[A-Za-z_][A-Za-z0-9_]*` (letters, digits, underscores)       |
+
+If the merged payload for a session (or an image build) exceeds the combined cap, the spawn fails
+with an error that attributes bytes per contributing scope so you know what to trim. This mostly
+matters for multi-repository sessions, where several repositories' secrets fold into one sandbox.
 
 ---
 
@@ -101,39 +151,137 @@ If you try to save a reserved key, the UI will show a validation error.
 
 ## Security
 
+### GitHub App credentials are not session secrets
+
+Fresh and restored sandboxes obtain scoped Git credentials on demand from the control plane. Keep
+the GitHub App private key in the control plane; do not add it as a global, team, repository, or
+environment secret. The optional GitHub bot Worker still needs its own App credential bindings.
+
+The legacy Modal `github-app` secret is optional and is no longer required for sandbox Git
+credentials. This does not remove the required Modal `internal-api` secret (`MODAL_API_SECRET` and
+`ALLOWED_CONTROL_PLANE_HOSTS`). The `llm-api-keys` secret no longer exists: sandboxes receive model
+credentials from the control plane's provider store. Terraform provisions the required Modal
+secrets. See [Modal setup](../packages/modal-infra/README.md#prerequisites).
+
+### Stored secret protection
+
 - Secrets are encrypted with **AES-256-GCM** before being stored in the database
 - Values are **never returned by the API** after saving — only key names are visible
 - Secrets are decrypted at sandbox creation time and injected as environment variables
 - System variables (set by the control plane) always take precedence over user-defined secrets
 
+OpenAI and xAI subscription credentials belong in **Settings > Model Providers**, not generic
+Secrets. Their refresh and cached access tokens are encrypted with
+`PROVIDER_ACCOUNTS_ENCRYPTION_KEY`, remain control-plane-only, and are never returned to the browser
+or injected into sandboxes. A session pins an account ID or an API key ID when chosen explicitly and
+requests short-lived access through `POST /sessions/:id/provider-auth/:provider/access-token`.
+
+Provider-account mode keeps that provider's API key out of the sandbox environment so the runtime
+cannot bypass the selected subscription. API-key mode injects only the chosen key (the provider's
+default API key unless one was selected) from **Settings > Model Providers**, where a provider can
+hold several keys.
+
+### Model provider keys are reserved
+
+Provider API keys are global only; a provider may hold several. They are stored encrypted with
+`PROVIDER_ACCOUNTS_ENCRYPTION_KEY` (not `REPO_SECRETS_ENCRYPTION_KEY`), only a fingerprint (the last
+four characters) is shown after saving, and managing them needs the `provider_accounts.manage`
+permission. The reserved names are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`,
+`OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, `KIMI_API_KEY`, `GOOGLE_VERTEX_PROJECT`,
+`GOOGLE_VERTEX_LOCATION`, `GOOGLE_VERTEX_CREDENTIALS_JSON`, `GOOGLE_VERTEX_LABELS_JSON`,
+`AWS_BEARER_TOKEN_BEDROCK`, and `AWS_BEDROCK_REGION`. Generic `AWS_*` names are not reserved.
+Global, team, repository, and environment secrets can no longer use them: saves are rejected and
+pre-existing values are ignored.
+
+To move existing values, an administrator can run the one-time migration from **Settings >
+Migrations** (**Preview** shows the result first). It copies secrets with these names into the
+provider store, preferring the global value, and reports and skips scoped values that conflict with
+it. Originals that migrated are deleted. `GOOGLE_VERTEX_LABELS_JSON` (billing labels) is never
+migrated; enter labels under **Settings > Model Providers**.
+
+MCP server environment variables and headers (**Settings > MCP Servers**) are encrypted with
+`REPO_SECRETS_ENCRYPTION_KEY` and are not returned after saving. A local server's environment
+variables and an unrouted remote server's headers are injected into the sandbox; a remote server
+routed through Open-Inspect keeps its headers in the control plane, which adds them to each request
+it forwards. Personal MCP OAuth connections (**Settings > Connections**) are encrypted with a key
+derived from `TOKEN_ENCRYPTION_KEY` and never reach the sandbox.
+
+MCP server credentials saved before this encryption existed can still be stored as plaintext. The
+control plane reads them (logging `mcp_server.env_decrypt_fallback`) but does not rewrite them, and
+saving the same values again leaves them as they are. To store them encrypted, change the credential
+values or recreate the server.
+
+### Legacy OAuth secrets
+
+`OPENAI_OAUTH_*` and `XAI_OAUTH_*` secrets are no longer read or refreshed. Run the admin migration
+in **Settings > Migrations** to move global ones into Model Providers accounts; repository and
+environment scoped ones are not migrated.
+
+### Secrets and prebuilt images
+
+Image builds run your `.openinspect/setup.sh` with secrets selected for the build scope:
+
+- **Repository images**: global + repository secrets, **never team secrets**, because these images
+  are shared across teams.
+- **Environment images**: global + the environment's owning team (if any) + environment secrets;
+  member-repository secrets do not flow in. A team environment's image is selected only for sessions
+  owned by the same team. A workspace environment build has no team layer, even if a team session
+  later uses it.
+
+Anything the script **persists to disk**, such as an `.npmrc`, a `.env` file, or a downloaded
+credential, is captured in the image and re-served to every session that boots from it, even after
+you rotate the secret. Two guidelines:
+
+- **Avoid writing long-lived secrets to disk in `setup.sh`.** Read them from the environment at
+  runtime (they are re-injected fresh on every session) instead of baking them into files.
+- **Environment-secret changes invalidate that environment's images automatically. Team-secret
+  writes/deletes invalidate images of environments owned by that team**, with best-effort rebuild
+  scheduling for prebuild-enabled environments. Invalidated images are not used for new boots; this
+  does not erase files from already-running sandboxes or their snapshots. Rotating **repository or
+  global** secrets does _not_ invalidate images; stale on-disk material persists until the next
+  commit-triggered rebuild, which is another reason to keep secrets out of the image filesystem.
+
+Where the trust boundary sits: Open-Inspect's own build plumbing never persists a credential into an
+image. The build's callback token stays in process memory, and the clone token and scope secrets
+reach only the build process and the setup scripts it starts — never the provider's container
+configuration, never a file the image captures. What a setup script does with those values in its
+environment is the script's own decision: Open-Inspect keeps no copy of its own, but a value the
+script writes to disk is captured in the image exactly as described above. Treat a scope's prebuilt
+image as no less sensitive than the scope's secrets.
+
 ---
 
 ## Common Examples
 
-| Key                          | Scope  | Purpose                                               |
-| ---------------------------- | ------ | ----------------------------------------------------- |
-| `ANTHROPIC_API_KEY`          | Global | Claude API access (required for Daytona provider)     |
-| `OPENAI_OAUTH_REFRESH_TOKEN` | Repo   | OpenAI Codex access ([setup guide](OPENAI_MODELS.md)) |
-| `OPENAI_OAUTH_ACCOUNT_ID`    | Repo   | OpenAI Codex access ([setup guide](OPENAI_MODELS.md)) |
-| `DATABASE_URL`               | Repo   | Database connection string                            |
-| `AWS_ACCESS_KEY_ID`          | Repo   | AWS credentials for a specific project                |
-| `STRIPE_SECRET_KEY`          | Repo   | Stripe API key for a specific project                 |
+| Key                          | Scope                   | Purpose                                                            |
+| ---------------------------- | ----------------------- | ------------------------------------------------------------------ |
+| `OPENAI_OAUTH_REFRESH_TOKEN` | Global/repo/environment | Unused legacy secret; migrate it ([setup guide](OPENAI_MODELS.md)) |
+| `OPENAI_OAUTH_ACCOUNT_ID`    | Global/repo/environment | Unused legacy secret; migrate it ([setup guide](OPENAI_MODELS.md)) |
+| `XAI_OAUTH_REFRESH_TOKEN`    | Global/repo/environment | Unused legacy secret; migrate it ([setup guide](GROK_MODELS.md))   |
+| `DATABASE_URL`               | Repo                    | Database connection string                                         |
+| `AWS_ACCESS_KEY_ID`          | Repo                    | AWS credentials for a specific project                             |
+| `STRIPE_SECRET_KEY`          | Repo                    | Stripe API key for a specific project                              |
 
 ---
 
 ## Troubleshooting
 
-### "Model not found" errors (Daytona provider)
+### "Model not found" errors
 
-If you're using `sandbox_provider = "daytona"` with Claude models and see "Model not found" errors,
-add your `ANTHROPIC_API_KEY` as a global secret in Settings. Unlike Modal, the Daytona provider does
-not inject LLM API keys automatically.
+If you see "Model not found" errors, verify the selected provider authentication mode first. For
+provider-account mode, verify the account and model entitlement. For API-key mode, connect the
+provider's API key under **Settings > Model Providers**; keys saved as scoped secrets under a
+provider key name are ignored. For subscription authentication, follow the provider-account setup
+guidance in [OpenAI models](OPENAI_MODELS.md) or [Grok models](GROK_MODELS.md).
 
 ### Secret not appearing in sandbox
 
-1. Verify the secret is saved under the correct scope (global or the specific repo)
+1. Verify the secret is saved under the correct scope (global, the owning team, the specific repo,
+   or the environment)
 2. Check that the key isn't in the reserved keys list above
 3. New secrets only apply to **new** sandboxes — restart your session to pick up changes
+4. For sessions launched from an **environment**: repository secrets do not flow in. Add the key to
+   the environment (or import it from the repository on the environment's Secrets tab).
 
 ### Key name was auto-changed
 

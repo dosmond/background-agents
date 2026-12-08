@@ -1,37 +1,36 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { controlPlaneFetch } from "@/lib/control-plane";
+import { rejectMissingBrowserSessionCookie } from "@/lib/browser-session-guard";
+import { controlPlaneUserFetch } from "@/lib/control-plane";
+import { parseSessionTitlePatchBody } from "./parse-request";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const rejection = rejectMissingBrowserSessionCookie(request);
+  if (rejection) return rejection;
 
   const { id } = await params;
-  const userId = session.user.id || session.user.email || "anonymous";
 
-  let body: { title?: string };
+  let body: { title?: string } | null;
   try {
-    body = (await request.json()) as { title?: string };
+    body = parseSessionTitlePatchBody(await request.json());
   } catch {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
-
-  if (typeof body.title !== "string") {
-    return NextResponse.json({ error: "title must be a string" }, { status: 400 });
+  if (!body) {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
 
   try {
-    const response = await controlPlaneFetch(`/sessions/${id}/title`, {
+    const response = await controlPlaneUserFetch(`/sessions/${encodeURIComponent(id)}/title`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId, title: body.title }),
+      // userId is derived by the control plane from the Bearer principal and
+      // is rejected in the body under strict enforcement.
+      body: JSON.stringify({ title: body.title }),
     });
 
     const data = await response.json();
+
     if (!response.ok) {
       return NextResponse.json(data, { status: response.status });
     }
@@ -39,6 +38,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json(data);
   } catch (error) {
     console.error("Update session title error:", error);
-    return NextResponse.json({ error: "Failed to update session title" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to update the session title" }, { status: 500 });
   }
 }

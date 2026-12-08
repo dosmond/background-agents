@@ -1,883 +1,173 @@
-/**
- * Unit tests for sandbox lifecycle decision functions.
- *
- * These are pure functions with no side effects, making them easy to test.
- */
-
-import { describe, it, expect } from "vitest";
+import { describe, expect, it } from "vitest";
+import { evaluateAlarmPolicy } from "./alarm-policy";
 import {
-  evaluateCircuitBreaker,
-  evaluateSpawnDecision,
-  evaluateInactivityTimeout,
-  evaluateHeartbeatHealth,
-  evaluateConnectingTimeout,
-  evaluateWarmDecision,
-  evaluateExecutionTimeout,
+  DEFAULT_BOOT_BUDGET_CONFIG,
   DEFAULT_CIRCUIT_BREAKER_CONFIG,
-  DEFAULT_SPAWN_CONFIG,
-  DEFAULT_INACTIVITY_CONFIG,
-  DEFAULT_HEARTBEAT_CONFIG,
   DEFAULT_CONNECTING_TIMEOUT_CONFIG,
-  DEFAULT_EXECUTION_TIMEOUT_MS,
-  type CircuitBreakerState,
-  type CircuitBreakerConfig,
-  type SandboxState,
-  type SpawnConfig,
-  type InactivityState,
-  type InactivityConfig,
-  type HeartbeatConfig,
-  type ConnectingTimeoutConfig,
-  type WarmState,
-  type ExecutionTimeoutConfig,
+  DEFAULT_HEARTBEAT_CONFIG,
+  DEFAULT_INACTIVITY_CONFIG,
+  DEFAULT_SPAWN_CONFIG,
+  evaluateCircuitBreaker,
+  evaluateInactivityTimeout,
+  evaluateSpawnDecision,
+  inactivityConfigFor,
 } from "./decisions";
 
-// ==================== Circuit Breaker Tests ====================
+describe("inactivity timeout policy", () => {
+  const now = 10_000_000;
+  const policy = DEFAULT_INACTIVITY_CONFIG;
 
-describe("evaluateCircuitBreaker", () => {
-  const config: CircuitBreakerConfig = {
-    threshold: 3,
-    windowMs: 5 * 60 * 1000, // 5 minutes
+  describe.each([
+    { source: "automation", timeoutMs: 120_000 },
+    { source: "github-bot", timeoutMs: 120_000 },
+    { source: "agent", timeoutMs: 120_000 },
+    { source: "user", timeoutMs: 600_000 },
+    { source: "linear-bot", timeoutMs: 600_000 },
+    { source: "slack-bot", timeoutMs: 600_000 },
+    { source: undefined, timeoutMs: 600_000 },
+  ] as const)("$source sessions", ({ source, timeoutMs }) => {
+    const inactivity = inactivityConfigFor(policy, source);
+    const config = {
+      connectingTimeout: DEFAULT_CONNECTING_TIMEOUT_CONFIG,
+      heartbeat: DEFAULT_HEARTBEAT_CONFIG,
+      bootBudget: DEFAULT_BOOT_BUDGET_CONFIG,
+      inactivity,
+    };
+
+    it.each([
+      {
+        name: "schedules just before the cutoff",
+        offsetMs: -1,
+        clients: 0,
+        decision: { action: "schedule", nextCheckMs: policy.minCheckIntervalMs },
+        finding: { outcome: "healthy", nextCheckMs: policy.minCheckIntervalMs },
+      },
+      {
+        name: "times out exactly at the cutoff",
+        offsetMs: 0,
+        clients: 0,
+        decision: { action: "timeout", idleMs: timeoutMs },
+        finding: { outcome: "inactivity_timeout", idleMs: timeoutMs, timeoutMs },
+      },
+      {
+        name: "extends at the cutoff with connected clients",
+        offsetMs: 0,
+        clients: 2,
+        decision: { action: "extend", extensionMs: policy.extensionMs },
+        finding: { outcome: "inactivity_warning", extensionMs: policy.extensionMs },
+      },
+    ] as const)("$name", ({ offsetMs, clients, decision, finding }) => {
+      expect(inactivity).toEqual({
+        timeoutMs,
+        extensionMs: policy.extensionMs,
+        minCheckIntervalMs: policy.minCheckIntervalMs,
+      });
+      const lastActivity = now - timeoutMs - offsetMs;
+
+      expect(
+        evaluateInactivityTimeout(
+          { status: "ready", lastActivity, connectedClientCount: clients },
+          inactivity,
+          now
+        )
+      ).toEqual(decision);
+      expect(
+        evaluateAlarmPolicy(
+          { status: "ready", created_at: 0, last_heartbeat: now, last_activity: lastActivity },
+          config,
+          now,
+          clients
+        )
+      ).toEqual(finding);
+    });
+  });
+});
+
+describe("heartbeat reconnect grace", () => {
+  const now = 10_000_000;
+  const config = {
+    connectingTimeout: DEFAULT_CONNECTING_TIMEOUT_CONFIG,
+    heartbeat: DEFAULT_HEARTBEAT_CONFIG,
+    bootBudget: DEFAULT_BOOT_BUDGET_CONFIG,
+    inactivity: DEFAULT_INACTIVITY_CONFIG,
   };
+  const { timeoutMs, reconnectGraceMs } = DEFAULT_HEARTBEAT_CONFIG;
+  const evaluate = (status: "ready" | "connecting", ageMs: number) =>
+    evaluateAlarmPolicy(
+      { status, created_at: now - 1, last_heartbeat: now - ageMs, last_activity: now },
+      config,
+      now,
+      0
+    );
 
-  it("allows spawn when no failures", () => {
-    const state: CircuitBreakerState = {
-      failureCount: 0,
-      lastFailureTime: 0,
-    };
-    const now = Date.now();
-
-    const decision = evaluateCircuitBreaker(state, config, now);
-
-    expect(decision.shouldProceed).toBe(true);
-    expect(decision.shouldReset).toBe(false);
-    expect(decision.waitTimeMs).toBeUndefined();
+  it("waits out the grace for a booted sandbox whose heartbeat just went stale", () => {
+    const ageMs = timeoutMs + 1;
+    expect(evaluate("ready", ageMs)).toEqual({
+      outcome: "heartbeat_unconfirmed",
+      ageMs,
+      graceEndsAtMs: now + reconnectGraceMs,
+    });
+    expect(evaluate("ready", timeoutMs + reconnectGraceMs)).toMatchObject({
+      outcome: "heartbeat_unconfirmed",
+      graceEndsAtMs: now + 1,
+    });
   });
 
-  it("allows spawn when failures below threshold", () => {
-    const now = Date.now();
-    const state: CircuitBreakerState = {
-      failureCount: 2,
-      lastFailureTime: now - 60000, // 1 minute ago
-    };
-
-    const decision = evaluateCircuitBreaker(state, config, now);
-
-    expect(decision.shouldProceed).toBe(true);
-    expect(decision.shouldReset).toBe(false);
+  it("finds a booted sandbox stale once the grace has passed", () => {
+    const ageMs = timeoutMs + reconnectGraceMs + 1;
+    expect(evaluate("ready", ageMs)).toEqual({
+      outcome: "heartbeat_stale",
+      ageMs,
+      isBooting: false,
+    });
   });
 
-  it("blocks spawn after threshold failures within window", () => {
-    const now = Date.now();
-    const state: CircuitBreakerState = {
-      failureCount: 3,
-      lastFailureTime: now - 60000, // 1 minute ago
-    };
-
-    const decision = evaluateCircuitBreaker(state, config, now);
-
-    expect(decision.shouldProceed).toBe(false);
-    expect(decision.shouldReset).toBe(false);
-    expect(decision.waitTimeMs).toBe(config.windowMs - 60000);
-  });
-
-  it("returns correct wait time when blocked", () => {
-    const now = Date.now();
-    const timeSinceFailure = 120000; // 2 minutes
-    const state: CircuitBreakerState = {
-      failureCount: 5,
-      lastFailureTime: now - timeSinceFailure,
-    };
-
-    const decision = evaluateCircuitBreaker(state, config, now);
-
-    expect(decision.shouldProceed).toBe(false);
-    expect(decision.waitTimeMs).toBe(config.windowMs - timeSinceFailure);
-  });
-
-  it("signals reset when window passes", () => {
-    const now = Date.now();
-    const state: CircuitBreakerState = {
-      failureCount: 5,
-      lastFailureTime: now - config.windowMs - 1000, // Window passed
-    };
-
-    const decision = evaluateCircuitBreaker(state, config, now);
-
-    expect(decision.shouldProceed).toBe(true);
-    expect(decision.shouldReset).toBe(true);
-  });
-
-  it("handles boundary timing (exact window)", () => {
-    const now = Date.now();
-    const state: CircuitBreakerState = {
-      failureCount: 3,
-      lastFailureTime: now - config.windowMs, // Exactly at window boundary
-    };
-
-    const decision = evaluateCircuitBreaker(state, config, now);
-
-    // At exact boundary, should reset
-    expect(decision.shouldProceed).toBe(true);
-    expect(decision.shouldReset).toBe(true);
-  });
-
-  it("uses default config values correctly", () => {
-    expect(DEFAULT_CIRCUIT_BREAKER_CONFIG.threshold).toBe(3);
-    expect(DEFAULT_CIRCUIT_BREAKER_CONFIG.windowMs).toBe(5 * 60 * 1000);
+  it("gives a booting sandbox no grace", () => {
+    const ageMs = timeoutMs + 1;
+    expect(evaluate("connecting", ageMs)).toEqual({
+      outcome: "heartbeat_stale",
+      ageMs,
+      isBooting: true,
+    });
   });
 });
 
-// ==================== Spawn Decision Tests ====================
+describe("watchdog retry cadence", () => {
+  it("lets a failed attempt retry even inside the spawn cooldown", () => {
+    expect(
+      evaluateSpawnDecision(
+        {
+          status: "failed",
+          createdAt: 0,
+          snapshotImageId: null,
+          snapshotRuntimeVersion: null,
+          hasActiveWebSocket: false,
+          lastHeartbeat: null,
+        },
+        DEFAULT_SPAWN_CONFIG,
+        DEFAULT_SPAWN_CONFIG.cooldownMs - 1,
+        false
+      )
+    ).toEqual({ action: "spawn" });
+  });
 
-describe("evaluateSpawnDecision", () => {
-  const config: SpawnConfig = {
-    cooldownMs: 30000,
-    readyWaitMs: 60000,
-  };
+  it("retains consecutive failures one watchdog cycle apart until the circuit opens", () => {
+    const cadenceMs = DEFAULT_CONNECTING_TIMEOUT_CONFIG.timeoutMs;
+    expect(DEFAULT_CIRCUIT_BREAKER_CONFIG.windowMs).toBeGreaterThan(cadenceMs);
 
-  it('returns "restore" when snapshot exists and sandbox is stopped', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "stopped",
-      createdAt: now - 120000,
-      snapshotImageId: "img-abc123",
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false);
-
-    expect(decision.action).toBe("restore");
-    if (decision.action === "restore") {
-      expect(decision.snapshotImageId).toBe("img-abc123");
+    for (
+      let failureCount = 1;
+      failureCount <= DEFAULT_CIRCUIT_BREAKER_CONFIG.threshold;
+      failureCount++
+    ) {
+      const lastFailureTime = failureCount * cadenceMs;
+      const decision = evaluateCircuitBreaker(
+        { failureCount, lastFailureTime },
+        DEFAULT_CIRCUIT_BREAKER_CONFIG,
+        lastFailureTime + cadenceMs
+      );
+      expect(decision.shouldReset).toBe(false);
+      expect(decision.shouldProceed).toBe(failureCount < DEFAULT_CIRCUIT_BREAKER_CONFIG.threshold);
     }
-  });
-
-  it('returns "restore" when snapshot exists and sandbox is stale', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "stale",
-      createdAt: now - 120000,
-      snapshotImageId: "img-abc123",
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false);
-
-    expect(decision.action).toBe("restore");
-  });
-
-  it('returns "restore" when snapshot exists and sandbox is failed', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "failed",
-      createdAt: now - 120000,
-      snapshotImageId: "img-abc123",
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false);
-
-    expect(decision.action).toBe("restore");
-  });
-
-  it('returns "skip" when already spawning', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "spawning",
-      createdAt: now - 5000,
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false);
-
-    expect(decision.action).toBe("skip");
-    if (decision.action === "skip") {
-      expect(decision.reason).toContain("spawning");
-    }
-  });
-
-  it('returns "skip" when connecting', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "connecting",
-      createdAt: now - 5000,
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false);
-
-    expect(decision.action).toBe("skip");
-  });
-
-  it('returns "skip" when ready with active WebSocket', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "ready",
-      createdAt: now - 120000,
-      snapshotImageId: null,
-      hasActiveWebSocket: true,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false);
-
-    expect(decision.action).toBe("skip");
-    if (decision.action === "skip") {
-      expect(decision.reason).toContain("active WebSocket");
-    }
-  });
-
-  it('returns "wait" when ready without WebSocket but recent spawn', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "ready",
-      createdAt: now - 30000, // 30 seconds ago, less than readyWaitMs
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false);
-
-    expect(decision.action).toBe("wait");
-    if (decision.action === "wait") {
-      expect(decision.reason).toContain("no WebSocket");
-    }
-  });
-
-  it('returns "wait" during cooldown period', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "pending",
-      createdAt: now - 10000, // 10 seconds ago, less than cooldownMs
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false);
-
-    expect(decision.action).toBe("wait");
-    if (decision.action === "wait") {
-      expect(decision.reason).toContain("waiting");
-    }
-  });
-
-  it('returns "skip" when isSpawningInMemory flag is set', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "pending",
-      createdAt: now - 60000,
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, true);
-
-    expect(decision.action).toBe("skip");
-    if (decision.action === "skip") {
-      expect(decision.reason).toContain("in-memory flag");
-    }
-  });
-
-  it('returns "spawn" when all conditions pass', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "pending",
-      createdAt: now - 60000, // Past cooldown
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false);
-
-    expect(decision.action).toBe("spawn");
-  });
-
-  it("failed status bypasses cooldown", () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "failed",
-      createdAt: now - 5000, // Within cooldown, but status is failed
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false);
-
-    expect(decision.action).toBe("spawn");
-  });
-
-  it("stopped status bypasses cooldown", () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "stopped",
-      createdAt: now - 5000, // Within cooldown, but status is stopped
-      snapshotImageId: null, // No snapshot, so fresh spawn
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false);
-
-    expect(decision.action).toBe("spawn");
-  });
-
-  it("uses default config values correctly", () => {
-    expect(DEFAULT_SPAWN_CONFIG.cooldownMs).toBe(30000);
-    expect(DEFAULT_SPAWN_CONFIG.readyWaitMs).toBe(60000);
-  });
-
-  // ---- Persistent resume (Daytona-style) ----
-
-  it('returns "resume" when provider supports persistent resume and sandbox is stopped with providerObjectId', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "stopped",
-      createdAt: now - 120000,
-      providerObjectId: "daytona-abc123",
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false, true);
-
-    expect(decision.action).toBe("resume");
-    if (decision.action === "resume") {
-      expect(decision.providerObjectId).toBe("daytona-abc123");
-    }
-  });
-
-  it('returns "resume" when provider supports persistent resume and sandbox is stale with providerObjectId', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "stale",
-      createdAt: now - 120000,
-      providerObjectId: "daytona-abc123",
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false, true);
-
-    expect(decision.action).toBe("resume");
-  });
-
-  it("resume takes priority over restore when both available", () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "stopped",
-      createdAt: now - 120000,
-      providerObjectId: "daytona-abc123",
-      snapshotImageId: "img-abc123",
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false, true);
-
-    expect(decision.action).toBe("resume");
-  });
-
-  it('falls back to "restore" when supportsPersistentResume but no providerObjectId', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "stopped",
-      createdAt: now - 120000,
-      providerObjectId: null,
-      snapshotImageId: "img-abc123",
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false, true);
-
-    expect(decision.action).toBe("restore");
-  });
-
-  it('falls back to "spawn" when supportsPersistentResume but no providerObjectId and no snapshot', () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "stopped",
-      createdAt: now - 120000,
-      providerObjectId: null,
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false, true);
-
-    expect(decision.action).toBe("spawn");
-  });
-
-  it("does not resume when supportsPersistentResume is false even with providerObjectId", () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "stopped",
-      createdAt: now - 120000,
-      providerObjectId: "daytona-abc123",
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false, false);
-
-    expect(decision.action).toBe("spawn");
-  });
-
-  it("does not resume for failed status even with providerObjectId", () => {
-    const now = Date.now();
-    const state: SandboxState = {
-      status: "failed",
-      createdAt: now - 120000,
-      providerObjectId: "daytona-abc123",
-      snapshotImageId: null,
-      hasActiveWebSocket: false,
-    };
-
-    const decision = evaluateSpawnDecision(state, config, now, false, true);
-
-    // "failed" is not a resume-eligible status — should fall through to spawn
-    expect(decision.action).toBe("spawn");
-  });
-});
-
-// ==================== Inactivity Timeout Tests ====================
-
-describe("evaluateInactivityTimeout", () => {
-  const config: InactivityConfig = {
-    timeoutMs: 10 * 60 * 1000, // 10 minutes
-    extensionMs: 5 * 60 * 1000, // 5 minutes
-    minCheckIntervalMs: 30000, // 30 seconds
-  };
-
-  it('returns "schedule" for terminal states (stopped)', () => {
-    const now = Date.now();
-    const state: InactivityState = {
-      lastActivity: now - config.timeoutMs - 60000, // Well past timeout
-      status: "stopped",
-      connectedClientCount: 0,
-    };
-
-    const decision = evaluateInactivityTimeout(state, config, now);
-
-    expect(decision.action).toBe("schedule");
-    if (decision.action === "schedule") {
-      expect(decision.nextCheckMs).toBe(config.minCheckIntervalMs);
-    }
-  });
-
-  it('returns "schedule" for terminal states (failed)', () => {
-    const now = Date.now();
-    const state: InactivityState = {
-      lastActivity: now - config.timeoutMs - 60000,
-      status: "failed",
-      connectedClientCount: 0,
-    };
-
-    const decision = evaluateInactivityTimeout(state, config, now);
-
-    expect(decision.action).toBe("schedule");
-  });
-
-  it('returns "schedule" for terminal states (stale)', () => {
-    const now = Date.now();
-    const state: InactivityState = {
-      lastActivity: now - config.timeoutMs - 60000,
-      status: "stale",
-      connectedClientCount: 0,
-    };
-
-    const decision = evaluateInactivityTimeout(state, config, now);
-
-    expect(decision.action).toBe("schedule");
-  });
-
-  it('returns "schedule" when no lastActivity', () => {
-    const now = Date.now();
-    const state: InactivityState = {
-      lastActivity: null,
-      status: "ready",
-      connectedClientCount: 0,
-    };
-
-    const decision = evaluateInactivityTimeout(state, config, now);
-
-    expect(decision.action).toBe("schedule");
-    if (decision.action === "schedule") {
-      expect(decision.nextCheckMs).toBe(config.minCheckIntervalMs);
-    }
-  });
-
-  it('returns "timeout" when inactivity exceeds threshold with no clients', () => {
-    const now = Date.now();
-    const state: InactivityState = {
-      lastActivity: now - config.timeoutMs - 1000, // Just past timeout
-      status: "ready",
-      connectedClientCount: 0,
-    };
-
-    const decision = evaluateInactivityTimeout(state, config, now);
-
-    expect(decision.action).toBe("timeout");
-    if (decision.action === "timeout") {
-      expect(decision.shouldSnapshot).toBe(true);
-    }
-  });
-
-  it('returns "extend" when threshold exceeded but clients connected', () => {
-    const now = Date.now();
-    const state: InactivityState = {
-      lastActivity: now - config.timeoutMs - 1000,
-      status: "ready",
-      connectedClientCount: 2,
-    };
-
-    const decision = evaluateInactivityTimeout(state, config, now);
-
-    expect(decision.action).toBe("extend");
-    if (decision.action === "extend") {
-      expect(decision.extensionMs).toBe(config.extensionMs);
-      expect(decision.shouldWarn).toBe(true);
-    }
-  });
-
-  it('returns "schedule" with correct remaining time', () => {
-    const now = Date.now();
-    const inactiveTime = 5 * 60 * 1000; // 5 minutes
-    const state: InactivityState = {
-      lastActivity: now - inactiveTime,
-      status: "ready",
-      connectedClientCount: 0,
-    };
-
-    const decision = evaluateInactivityTimeout(state, config, now);
-
-    expect(decision.action).toBe("schedule");
-    if (decision.action === "schedule") {
-      expect(decision.nextCheckMs).toBe(config.timeoutMs - inactiveTime);
-    }
-  });
-
-  it("handles minimum check interval", () => {
-    const now = Date.now();
-    // 9 minutes 50 seconds - very close to timeout
-    const inactiveTime = config.timeoutMs - 10000;
-    const state: InactivityState = {
-      lastActivity: now - inactiveTime,
-      status: "ready",
-      connectedClientCount: 0,
-    };
-
-    const decision = evaluateInactivityTimeout(state, config, now);
-
-    expect(decision.action).toBe("schedule");
-    if (decision.action === "schedule") {
-      // Should be max of remaining time (10s) and min interval (30s)
-      expect(decision.nextCheckMs).toBe(config.minCheckIntervalMs);
-    }
-  });
-
-  it("only applies to ready/running status", () => {
-    const now = Date.now();
-    const state: InactivityState = {
-      lastActivity: now - config.timeoutMs - 60000,
-      status: "spawning", // Not ready or running
-      connectedClientCount: 0,
-    };
-
-    const decision = evaluateInactivityTimeout(state, config, now);
-
-    expect(decision.action).toBe("schedule");
-  });
-
-  it('returns "timeout" for running status', () => {
-    const now = Date.now();
-    const state: InactivityState = {
-      lastActivity: now - config.timeoutMs - 1000,
-      status: "running",
-      connectedClientCount: 0,
-    };
-
-    const decision = evaluateInactivityTimeout(state, config, now);
-
-    expect(decision.action).toBe("timeout");
-  });
-
-  it("uses default config values correctly", () => {
-    expect(DEFAULT_INACTIVITY_CONFIG.timeoutMs).toBe(10 * 60 * 1000);
-    expect(DEFAULT_INACTIVITY_CONFIG.extensionMs).toBe(5 * 60 * 1000);
-    expect(DEFAULT_INACTIVITY_CONFIG.minCheckIntervalMs).toBe(30000);
-  });
-});
-
-// ==================== Heartbeat Health Tests ====================
-
-describe("evaluateHeartbeatHealth", () => {
-  const config: HeartbeatConfig = {
-    timeoutMs: 90000, // 90 seconds
-  };
-
-  it("returns not stale when no heartbeat recorded", () => {
-    const now = Date.now();
-
-    const health = evaluateHeartbeatHealth(null, config, now);
-
-    expect(health.isStale).toBe(false);
-    expect(health.ageMs).toBeUndefined();
-  });
-
-  it("returns not stale when heartbeat is recent", () => {
-    const now = Date.now();
-    const lastHeartbeat = now - 30000; // 30 seconds ago
-
-    const health = evaluateHeartbeatHealth(lastHeartbeat, config, now);
-
-    expect(health.isStale).toBe(false);
-    expect(health.ageMs).toBeUndefined();
-  });
-
-  it("returns stale when heartbeat exceeds timeout", () => {
-    const now = Date.now();
-    const lastHeartbeat = now - 100000; // 100 seconds ago (> 90s timeout)
-
-    const health = evaluateHeartbeatHealth(lastHeartbeat, config, now);
-
-    expect(health.isStale).toBe(true);
-    expect(health.ageMs).toBe(100000);
-  });
-
-  it("returns correct age in milliseconds", () => {
-    const now = Date.now();
-    const ageMs = 150000;
-    const lastHeartbeat = now - ageMs;
-
-    const health = evaluateHeartbeatHealth(lastHeartbeat, config, now);
-
-    expect(health.isStale).toBe(true);
-    expect(health.ageMs).toBe(ageMs);
-  });
-
-  it("handles boundary timing (exactly at timeout)", () => {
-    const now = Date.now();
-    const lastHeartbeat = now - config.timeoutMs; // Exactly at timeout
-
-    const health = evaluateHeartbeatHealth(lastHeartbeat, config, now);
-
-    // At exact boundary, not stale (> vs >=)
-    expect(health.isStale).toBe(false);
-  });
-
-  it("handles boundary timing (just past timeout)", () => {
-    const now = Date.now();
-    const lastHeartbeat = now - config.timeoutMs - 1; // Just past timeout
-
-    const health = evaluateHeartbeatHealth(lastHeartbeat, config, now);
-
-    expect(health.isStale).toBe(true);
-    expect(health.ageMs).toBe(config.timeoutMs + 1);
-  });
-
-  it("uses default config values correctly", () => {
-    expect(DEFAULT_HEARTBEAT_CONFIG.timeoutMs).toBe(90000);
-  });
-});
-
-// ==================== Connecting Timeout Tests ====================
-
-describe("evaluateConnectingTimeout", () => {
-  const config: ConnectingTimeoutConfig = DEFAULT_CONNECTING_TIMEOUT_CONFIG;
-
-  it("returns not timed out for non-connecting status", () => {
-    const now = Date.now();
-    const result = evaluateConnectingTimeout("ready", now - 200_000, config, now);
-
-    expect(result.isTimedOut).toBe(false);
-    expect(result.elapsedMs).toBe(0);
-  });
-
-  it("returns not timed out when within timeout window", () => {
-    const now = Date.now();
-    const createdAt = now - 60_000; // 60s ago, well within 120s timeout
-
-    const result = evaluateConnectingTimeout("connecting", createdAt, config, now);
-
-    expect(result.isTimedOut).toBe(false);
-    expect(result.elapsedMs).toBe(60_000);
-  });
-
-  it("returns timed out when past timeout", () => {
-    const now = Date.now();
-    const createdAt = now - 130_000; // 130s ago, past 120s timeout
-
-    const result = evaluateConnectingTimeout("connecting", createdAt, config, now);
-
-    expect(result.isTimedOut).toBe(true);
-    expect(result.elapsedMs).toBe(130_000);
-  });
-
-  it("returns timed out at exact boundary (>=)", () => {
-    const now = Date.now();
-    const createdAt = now - config.timeoutMs; // Exactly at timeout
-
-    const result = evaluateConnectingTimeout("connecting", createdAt, config, now);
-
-    expect(result.isTimedOut).toBe(true);
-    expect(result.elapsedMs).toBe(config.timeoutMs);
-  });
-
-  it("ignores all non-connecting statuses", () => {
-    const now = Date.now();
-    const old = now - 999_999;
-
-    for (const status of [
-      "pending",
-      "spawning",
-      "ready",
-      "running",
-      "stopped",
-      "failed",
-      "stale",
-    ] as const) {
-      const result = evaluateConnectingTimeout(status, old, config, now);
-      expect(result.isTimedOut).toBe(false);
-    }
-  });
-
-  it("uses correct default config value", () => {
-    expect(DEFAULT_CONNECTING_TIMEOUT_CONFIG.timeoutMs).toBe(120_000);
-  });
-});
-
-// ==================== Warm Decision Tests ====================
-
-describe("evaluateWarmDecision", () => {
-  it('returns "skip" when sandbox already connected', () => {
-    const state: WarmState = {
-      hasActiveWebSocket: true,
-      status: "ready",
-      isSpawningInMemory: false,
-    };
-
-    const decision = evaluateWarmDecision(state);
-
-    expect(decision.action).toBe("skip");
-    if (decision.action === "skip") {
-      expect(decision.reason).toContain("already connected");
-    }
-  });
-
-  it('returns "skip" when already spawning (in-memory)', () => {
-    const state: WarmState = {
-      hasActiveWebSocket: false,
-      status: "pending",
-      isSpawningInMemory: true,
-    };
-
-    const decision = evaluateWarmDecision(state);
-
-    expect(decision.action).toBe("skip");
-    if (decision.action === "skip") {
-      expect(decision.reason).toContain("already spawning");
-    }
-  });
-
-  it('returns "skip" when sandbox status is spawning', () => {
-    const state: WarmState = {
-      hasActiveWebSocket: false,
-      status: "spawning",
-      isSpawningInMemory: false,
-    };
-
-    const decision = evaluateWarmDecision(state);
-
-    expect(decision.action).toBe("skip");
-    if (decision.action === "skip") {
-      expect(decision.reason).toContain("spawning");
-    }
-  });
-
-  it('returns "skip" when sandbox status is connecting', () => {
-    const state: WarmState = {
-      hasActiveWebSocket: false,
-      status: "connecting",
-      isSpawningInMemory: false,
-    };
-
-    const decision = evaluateWarmDecision(state);
-
-    expect(decision.action).toBe("skip");
-    if (decision.action === "skip") {
-      expect(decision.reason).toContain("connecting");
-    }
-  });
-
-  it('returns "spawn" when conditions pass', () => {
-    const state: WarmState = {
-      hasActiveWebSocket: false,
-      status: "pending",
-      isSpawningInMemory: false,
-    };
-
-    const decision = evaluateWarmDecision(state);
-
-    expect(decision.action).toBe("spawn");
-  });
-
-  it('returns "spawn" when status is null', () => {
-    const state: WarmState = {
-      hasActiveWebSocket: false,
-      status: null,
-      isSpawningInMemory: false,
-    };
-
-    const decision = evaluateWarmDecision(state);
-
-    expect(decision.action).toBe("spawn");
-  });
-});
-
-// ==================== Execution Timeout Tests ====================
-
-describe("evaluateExecutionTimeout", () => {
-  const config: ExecutionTimeoutConfig = {
-    timeoutMs: DEFAULT_EXECUTION_TIMEOUT_MS, // 90 minutes
-  };
-
-  it("returns not timed out within threshold", () => {
-    const now = Date.now();
-    const startedAt = now - 60000; // 1 minute ago
-
-    const result = evaluateExecutionTimeout(startedAt, config, now);
-
-    expect(result.isTimedOut).toBe(false);
-    expect(result.elapsedMs).toBe(60000);
-  });
-
-  it("returns timed out past threshold", () => {
-    const now = Date.now();
-    const startedAt = now - DEFAULT_EXECUTION_TIMEOUT_MS - 1000; // Just past 90 minutes
-
-    const result = evaluateExecutionTimeout(startedAt, config, now);
-
-    expect(result.isTimedOut).toBe(true);
-    expect(result.elapsedMs).toBe(DEFAULT_EXECUTION_TIMEOUT_MS + 1000);
-  });
-
-  it("returns timed out at exact threshold", () => {
-    const now = Date.now();
-    const startedAt = now - DEFAULT_EXECUTION_TIMEOUT_MS;
-
-    const result = evaluateExecutionTimeout(startedAt, config, now);
-
-    expect(result.isTimedOut).toBe(true);
-    expect(result.elapsedMs).toBe(DEFAULT_EXECUTION_TIMEOUT_MS);
-  });
-
-  it("works with custom timeout config", () => {
-    const customConfig: ExecutionTimeoutConfig = { timeoutMs: 5000 };
-    const now = Date.now();
-    const startedAt = now - 6000;
-
-    const result = evaluateExecutionTimeout(startedAt, customConfig, now);
-
-    expect(result.isTimedOut).toBe(true);
-    expect(result.elapsedMs).toBe(6000);
   });
 });

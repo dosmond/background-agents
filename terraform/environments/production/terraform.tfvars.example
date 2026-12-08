@@ -1,8 +1,16 @@
 # =============================================================================
-# Open-Inspect - Production Terraform Variables
+# Open-Inspect - Cloudflare Environment Terraform Variables
 # =============================================================================
 # Copy this file to terraform.tfvars and fill in the values.
 # NEVER commit terraform.tfvars to source control!
+#
+# Terraform provisions infrastructure only: D1, KV, R2, Queues, the Worker
+# scripts (without code), Vercel projects and sandbox artifacts. Worker code
+# and configuration -- sign-in providers, allowlists, bot credentials, the
+# classifier, encryption keys, timeouts and custom domains -- are deployed by
+# scripts/cloudflare-deploy/deploy.mjs from the settings in
+# scripts/cloudflare-deploy/deploy.env.example. Values for those settings left
+# in an older terraform.tfvars only produce "undeclared variable" warnings.
 #
 # Alternatively, set values via environment variables:
 #   export TF_VAR_cloudflare_api_token="your-token"
@@ -18,6 +26,7 @@
 #   - Workers KV Storage: Edit
 #   - Workers R2 Storage: Edit
 #   - D1: Edit
+#   - Queues: Edit (required when enable_slack_bot = true)
 # Optional if you manage Cloudflare routes/custom domains:
 #   - Workers Routes: Edit
 # Create at: https://dash.cloudflare.com/profile/api-tokens
@@ -25,9 +34,6 @@ cloudflare_api_token = ""
 
 # Cloudflare account ID (found in dashboard URL or account overview)
 cloudflare_account_id = ""
-
-# Cloudflare zone ID (optional, only needed for custom domains)
-# cloudflare_zone_id = ""
 
 # Cloudflare Workers subdomain (found in Workers & Pages -> Overview, bottom-right of panel)
 # This is the subdomain used for workers.dev URLs (e.g., "myaccount" in "worker.myaccount.workers.dev")
@@ -46,15 +52,21 @@ cloudflare_worker_subdomain = ""
 # vercel_team_id = ""  # e.g., "team_xxxxxxxxxxxxxxxxxxxx"
 
 # Modal API token
-# Only required when sandbox_provider = "modal"
+# Only required when sandbox_provider = "modal" or "modal-vm"
 # Create at: https://modal.com/settings
 modal_token_id = ""
 modal_token_secret = ""
 
-# Modal workspace name (used in endpoint URLs)
-# Only required when sandbox_provider = "modal"
-# This is your Modal username/workspace (e.g., "myworkspace" in "https://myworkspace--app.modal.run")
-modal_workspace = ""
+# Modal workspace, environment, and endpoint web suffix
+# Only required when sandbox_provider = "modal" or "modal-vm"
+# workspace: your Modal username (e.g., "myworkspace")
+# environment: Modal environment name used by the CLI
+# environment_web_suffix: Modal web suffix used in endpoint URLs:
+#   empty suffix:      https://myworkspace--app.modal.run
+#   "production":      https://myworkspace-production--app.modal.run
+modal_workspace               = ""
+modal_environment             = "main"
+modal_environment_web_suffix  = ""
 
 # Daytona REST API
 # Only required when sandbox_provider = "daytona"
@@ -63,107 +75,78 @@ modal_workspace = ""
 # Seed the base snapshot with packages/daytona-infra/src/bootstrap.py before enabling.
 daytona_api_url = ""           # e.g., "https://app.daytona.io/api"
 daytona_api_key = ""           # Requires Sandboxes (Read/Write) + Snapshots (Read/Write/Delete)
-daytona_base_snapshot = ""     # Name of the seeded Daytona snapshot
+daytona_base_snapshot = ""     # Prefix for the Terraform-managed Daytona snapshot
+# daytona_base_snapshot_memory_gib = 2 # Memory inherited by sandboxes created from the snapshot
 # daytona_target = ""          # Optional Daytona target name
 
+# Vercel Sandbox API
+# Only required when sandbox_provider = "vercel"
+# Create a Vercel access token and use a project ID with Sandbox access.
+vercel_sandbox_token      = ""
+vercel_sandbox_project_id = "" # e.g., "prj_xxxxxxxxxxxxxxxxxxxx"
+# vercel_sandbox_team_id  = "" # Optional team ID, e.g., "team_xxxxxxxxxxxxxxxxxxxx"
+# vercel_sandbox_api_base_url = "" # Optional API override for advanced testing
+# vercel_base_snapshot_id = "" # Optional manual override; skips Terraform-managed snapshot builds
+# vercel_sandbox_runtime  = "node24"
+
+# E2B
+# Only required when sandbox_provider = "e2b"
+# - e2b_api_key: runtime key (control-plane → E2B API) AND template-build auth
+#                (the e2b-infra module builds via the Template SDK). Dashboard → API Keys.
+# The e2b-infra Terraform module builds the template automatically; e2b_template_id
+# is the name it creates/rebuilds (also used at runtime for fresh sandboxes).
+e2b_api_key = ""               # sensitive — runtime REST API key (also auths the build)
+e2b_template_id = ""           # e.g., "open-inspect-sandbox"
+# e2b_api_url = "https://api.e2b.app"
+# e2b_template_cpu = 2         # Must match E2B_TEMPLATE_CPU for the deploy
+# e2b_template_memory_mb = 4096 # Must match E2B_TEMPLATE_MEMORY_MB for the deploy
+
+# Boat
+# Only required when sandbox_provider = "boat"
+# - boat_api_key: runtime key (control-plane → Boat API, sandbox access password HMAC)
+#                 AND snapshot-build auth. Dashboard → API keys.
+# The boat-infra Terraform module builds the saved snapshot automatically;
+# boat_base_snapshot is the prefix of the name it saves (and the one fresh
+# sandboxes deploy from). 1-46 lowercase letters, digits or dashes.
+# Base prefixes oi-img and oi-img-* are reserved for prebuilt images and rejected.
+# Use a unique prefix per deployment sharing a Boat account or organization wallet
+# to avoid deleting another deployment's live base. After the control plane
+# deploys, the Cloudflare deploy prunes exact <prefix>-<16 lowercase hex> names, retaining the deployed
+# base and the base it actually replaced, using confirmed Worker deployment history.
+# Snapshot name, API URL or organization changes trigger cleanup, not credentials alone.
+# Saving snapshots, manual names and other scopes are untouched.
+# See docs/BOAT_SANDBOX_PROVIDER.md#base-snapshot-pruning.
+boat_api_key = ""              # sensitive — runtime REST API key (also auths the build)
+boat_base_snapshot = ""        # e.g., "open-inspect"
+# boat_api_url = "https://boat.dev/api/v1"
+# boat_org = ""                # Optional organization wallet; empty uses the active one.
+#                              # Sandboxes are created private, whatever its default.
+
 # =============================================================================
-# GitHub App Credentials
+# Bots
 # =============================================================================
-# Create GitHub App at: https://github.com/settings/apps
-#
-# One GitHub App handles both OAuth (user authentication) and repository access.
-# See docs/GETTING_STARTED.md for detailed setup instructions.
-#
-# Required credentials:
-# - Client ID and Secret: Found in the GitHub App settings page
-# - App ID: Shown at top of the GitHub App settings page
-# - Private Key: Generate and download from GitHub App settings, convert to PKCS#8
-# - Installation ID: Found in URL after installing the app on your account/org
+# Each enabled bot gets a Worker script, a KV namespace and its queues. Keep
+# these equal to ENABLE_*_BOT in the deploy settings; the bots' credentials and
+# models are deploy settings.
 
-# OAuth credentials (from GitHub App -> "Client secrets" section)
-github_client_id = ""      # e.g., "Iv1.abc123..."
-github_client_secret = ""
-
-# App credentials
-github_app_id = ""
-
-# Private key in PKCS#8 format
-# Convert from PKCS#1: openssl pkcs8 -topk8 -inform PEM -outform PEM -nocrypt -in key.pem -out key-pkcs8.pem
-github_app_private_key = <<-EOF
------BEGIN PRIVATE KEY-----
-... your private key here ...
------END PRIVATE KEY-----
-EOF
-
-github_app_installation_id = ""
-
-# =============================================================================
-# Slack App Credentials (Optional)
-# =============================================================================
-# From Slack App dashboard: https://api.slack.com/apps
-# Set enable_slack_bot = false to skip deployment.
-
-enable_slack_bot = false
-
-slack_bot_token = ""       # e.g., "xoxb-..."
-slack_signing_secret = ""
-
-# Linear Agent (Optional)
-# Create an OAuth Application at: https://linear.app/settings/api/applications/new
-# - Enable webhooks, select "Agent session events" + "Issues" + "Comments"
-# - Set Callback URL to: https://<linear-bot-worker-url>/oauth/callback
-# - Set Webhook URL to: https://<linear-bot-worker-url>/webhook
-# - Enable scopes: read, write, app:assignable, app:mentionable
-# After creation, note the Client ID, Client Secret, and Webhook Signing Secret.
-# Then visit https://<linear-bot-worker-url>/oauth/authorize to install the agent
-# in your workspace (requires admin permissions).
-# Leave empty to disable Linear integration.
-
+enable_slack_bot  = false
+enable_github_bot = false
 enable_linear_bot = false
-
-linear_client_id = ""        # OAuth Application Client ID
-linear_client_secret = ""    # OAuth Application Client Secret
-linear_webhook_secret = ""   # Webhook Signing Secret from the application config
-
-# =============================================================================
-# API Keys
-# =============================================================================
-
-# Anthropic API key for Claude
-# From: https://console.anthropic.com/
-anthropic_api_key = ""
-
-# Cursor API key for Cursor CLI in sandbox runtime
-# From: https://cursor.com/dashboard?tab=integrations
-cursor_api_key = ""
-
-# Enable Cursor CLI route for cursor-routed prompts
-cursor_cli_enabled = true
-
-# Doppler API token
-doppler_token = ""
 
 # =============================================================================
 # Security Secrets
 # =============================================================================
-# Generate these with: openssl rand -base64 32
-
-# Token encryption key (for encrypting OAuth tokens)
-token_encryption_key = ""
-
-# Repo secrets encryption key (for encrypting repo secrets in D1)
-repo_secrets_encryption_key = ""
-
-# Internal callback secret (shared between services)
-internal_callback_secret = ""
+# Optional existing provider account credential encryption key. Leave blank for
+# Terraform to generate and persist a dedicated key. Never change this after
+# storing provider account credentials. The deploy reads the effective value
+# (see the generated_worker_secrets output) as PROVIDER_ACCOUNTS_ENCRYPTION_KEY.
+provider_accounts_encryption_key = ""
 
 # Modal API secret (for control plane -> Modal authentication)
-# Only required when sandbox_provider = "modal"
+# Only required when sandbox_provider = "modal" or "modal-vm"
 # Generate with: openssl rand -hex 32
+# Must match MODAL_API_SECRET in the deploy settings.
 modal_api_secret = ""
-
-# NextAuth.js secret
-nextauth_secret = ""
 
 # =============================================================================
 # Configuration
@@ -172,7 +155,16 @@ nextauth_secret = ""
 # Sandbox backend for session execution
 # - "modal": existing Modal-based sandboxes with filesystem snapshot restore
 # - "daytona": direct Daytona REST API integration with stop/start resume
+# - "vercel": Vercel Sandbox API with filesystem snapshot restore
+# - "e2b": direct E2B REST API integration with pause/resume
+# - "boat": direct Boat REST API integration with stop/resume (archived snapshot)
+# Select "modal-vm" for Docker-capable VMs (deployment-wide; see docs/MODAL_DOCKER.md).
 sandbox_provider = "modal"
+
+# Platform for the web app deployment
+# - "vercel": deploy the Next.js app to Vercel (requires vercel_api_token + vercel_team_id)
+# - "cloudflare": deploy the web app to Cloudflare Workers via OpenNext (no Vercel credentials needed)
+web_platform = "vercel"
 
 # Unique deployment name (used in resource names and URLs)
 # IMPORTANT: This must be globally unique for Vercel URLs.
@@ -181,37 +173,74 @@ sandbox_provider = "modal"
 # The web app URL will be: https://open-inspect-{deployment_name}.vercel.app
 deployment_name = ""
 
-# Optional custom domain for the web app (for example: "app.example.com")
-# When set, callback/auth URLs use this domain. Domain assignment is managed outside Terraform.
-vercel_custom_domain = ""
-
 # Path to project root (relative to this directory)
 project_root = "../../../"
 
-# =============================================================================
-# Initial Deployment Flags
-# =============================================================================
-# For first-time deployment, set both to false to avoid chicken-and-egg issues
-# with Durable Objects and service bindings.
-# After the first successful deployment, set both to true and run terraform apply again.
+# Display name shown in the web UI, bot messages (Slack, Linear), and PR body footers.
+# Also used as the outbound HTTP User-Agent header. Defaults to "Open-Inspect".
+# app_name = "Open-Inspect"
 
-enable_durable_object_bindings = false
-enable_service_bindings = false
+# Optional URL (absolute or root-relative path) to a custom logo image for the
+# command menu and browser favicon. Leave empty to use the built-in favicon
+# and default in-app icon.
+# Example: "/branding/acme-logo.svg" (file under packages/web/public/) or
+#          "https://cdn.example.com/logo.svg".
+# app_icon_url = ""
 
-# Optional: override these only when an existing deployment needs to re-enter
-# Phase 1 for a later Durable Object migration. Fresh deployments can omit them.
-# control_plane_migration_tag = "v1"
-# control_plane_migration_old_tag = null
-# control_plane_new_sqlite_classes = []
-
-# =============================================================================
-# Access Control
-# =============================================================================
-# Comma-separated list of GitHub usernames allowed to sign in
-# Leave empty to allow all GitHub users
-allowed_users = ""
-
-# Comma-separated list of email domains allowed to sign in
-# Leave empty to allow all email domains
-# Example: "example.com,corp.io"
-allowed_email_domains = ""
+# Name of the R2 media bucket Terraform creates and manages (optional)
+# Defaults to "open-inspect-media-<deployment_name>" when left empty.
+# This selects the name of the managed module.environment.cloudflare_r2_bucket.media resource; it
+# does not select an externally managed bucket. Import a pre-created bucket into
+# state before applying. Changing the name of a bucket Terraform already manages
+# plans replacement, not an in-place rename, as described below.
+#
+# Manual setup requirements (when an admin pre-creates the bucket):
+#   - Must live in the same Cloudflare account as the Workers (cloudflare_account_id).
+#   - Private bucket — do NOT enable public access. The control-plane Worker
+#     reads/writes objects through its binding; clients never hit R2 directly.
+#   - No CORS rules or lifecycle policies are required.
+#   - Location should match r2_media_location (default ENAM).
+#
+# Create with wrangler (equivalent to what Terraform would do):
+#   wrangler r2 bucket create <bucket-name> --location ENAM
+# Or create via the Cloudflare dashboard: R2 -> Create bucket (Standard storage class).
+#
+# Set r2_media_bucket_name to the pre-created bucket's name, then import it so
+# Terraform manages the bucket without trying to recreate it. Run from this
+# directory with the deployment's initialized backend, workspace, and variables.
+# If module.environment.cloudflare_r2_bucket.media already tracks a bucket, use the migration below
+# instead of importing over the occupied address:
+#   terraform import module.environment.cloudflare_r2_bucket.media <cloudflare_account_id>/<bucket-name>/default
+#
+# WARNING - changing an existing Terraform-managed bucket's name:
+# Terraform plans to delete the old bucket and create a new one. It does not empty
+# the bucket: Cloudflare rejects deletion while objects remain, so apply fails
+# without deleting them. In-progress multipart uploads and event notification
+# rules also block deletion. Do not rely on a name change to migrate stored media.
+#
+# To switch to a pre-created bucket while retaining the old bucket:
+#   1. Pause automated Terraform applies and media writes. Back up Terraform state
+#      securely, and use the same initialized backend/workspace as the deployment.
+#   2. Create the destination bucket with the requirements above. Copy and verify
+#      all objects (e.g. with rclone); keep writes paused through the cutover.
+#   3. Set r2_media_bucket_name to the destination name in local variables and in
+#      the CI configuration (R2_MEDIA_BUCKET_NAME) if CI manages the deployment.
+#   4. Replace the occupied state entry; do not plan/apply between these commands:
+#        terraform state rm module.environment.cloudflare_r2_bucket.media
+#        terraform import module.environment.cloudflare_r2_bucket.media <cloudflare_account_id>/<new-bucket-name>/default
+#      If import fails, resolve it before any apply; the address is now untracked.
+#   5. Run terraform plan and confirm the destination bucket is not being created,
+#      replaced, or deleted. Apply, then run the Cloudflare deploy so the Worker binds the new bucket (R2_MEDIA_BUCKET_NAME), verify media access,
+#      then resume writes and automated applies.
+# The old bucket and its objects remain, but are no longer managed by Terraform.
+# Retain or clean them up separately only after verifying the cutover.
+#
+# Worker runtime needs (granted automatically through the binding, listed for reference):
+#   - R2 object-level: Read, Write, Delete on this bucket only.
+# The Terraform/Cloudflare API token does NOT need object-level R2 permissions —
+# it only manages the bucket resource and the Worker binding. Required token scopes:
+#   - Workers R2 Storage: Edit for bucket creation, updates, or deletion. An imported
+#     bucket still requires bucket read access for imports and Terraform refresh;
+#     Read alone is sufficient only while no bucket changes are planned.
+#   - Workers Scripts: Edit (for the deploy to attach the MEDIA_BUCKET binding)
+# r2_media_bucket_name = ""

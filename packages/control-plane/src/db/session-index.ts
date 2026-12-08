@@ -1,189 +1,813 @@
-import type { SessionStatus, SpawnSource } from "@open-inspect/shared";
+import { DEFAULT_HARNESS, type HarnessId } from "@open-inspect/shared/harnesses";
+import type { SessionMemoryPin } from "../memory/types";
+import {
+  type PullRequestSummary,
+  type SessionReadAction,
+  type SessionReadResult,
+  type SessionReadState,
+  type SessionStatus,
+  type SpawnSource,
+} from "@open-inspect/shared/types/sessions";
+import {
+  DEFAULT_SESSION_LIST_LIMIT,
+  DEFAULT_SESSION_LIST_OFFSET,
+} from "@open-inspect/shared/session-list-query";
+import type { SessionListRepository } from "@open-inspect/shared/types/repositories";
+import type { SessionVisibility } from "@open-inspect/shared/types/teams";
+import { visibleSessionsPredicate, type SessionReadScope } from "./session-visibility";
+import { assertD1QueryParameterLimit, MAX_D1_QUERY_PARAMETERS } from "./query-limits";
+import type { TeamsEnforcementMode } from "../authorization/teams-enforcement";
+import { sessionModelProviderAuthSchema } from "@open-inspect/shared/types/provider-accounts";
+import type { Pinned } from "../session/pinned";
+import type { SessionSkillManifestInput } from "../session/skill-resolution";
+import {
+  assertProviderAuthSelection,
+  type ModelProviderId,
+  type SessionModelProviderAuthInput,
+} from "../model-provider-accounts/provider-auth-contracts";
+import { bulkInsertStatements } from "./bulk-insert";
+import { SessionMemorySelectionStore } from "./session-memory-selections";
+import { SessionStatusProjectionStore } from "./session-status-projection-store";
+import { attachSessionListMetadata } from "./session-list-metadata";
+import { buildSessionListPredicates, type SessionListFilters } from "./session-list-predicates";
+import {
+  SessionInboxStore,
+  type InboxFilterOptions,
+  type ListSessionInboxOptions,
+  type ListSessionInboxResult,
+  type ListSessionInboxSnapshotResult,
+} from "./session-inbox-store";
+import { INACTIVE_SESSION_STATUS_SQL } from "@open-inspect/shared/types/session-activity";
+import { readStateFromRow, unreadSql, viewerReadStateRowSchema } from "./session-read-state";
+import {
+  parseSessionRow,
+  sessionRowSchema,
+  toSessionFields as toEntry,
+  type SessionRow,
+} from "./session-row";
+import { SessionAuditStore } from "./session-audit";
+import type { SqlDatabase, SqlStatement } from "./sql-database";
+import { z } from "zod";
 
+const CHILD_ADMISSION_LEASE_TTL_MS = 5 * 60 * 1000;
+
+/** Each per-session insert binds the session id twice: as the rows' session_id, and in its guard. */
+const SESSION_ID_BINDS_PER_SESSION_ROW_INSERT = 2;
+
+/** A session's cost on one UTC day; `dayIndex` is epoch milliseconds / `MS_PER_DAY`. */
+export interface SessionDailyCost {
+  dayIndex: number;
+  costUsd: number;
+}
+
+/** Turns that finished on one UTC day, and those of them that failed. */
+export interface SessionDailyTurnOutcome {
+  dayIndex: number;
+  turns: number;
+  failedTurns: number;
+  failedCostUsd: number;
+}
+
+export interface SessionFailedTurn {
+  messageId: string;
+  failedAt: number;
+  reason: string;
+  costUsd: number;
+}
+
+type SessionDailyUsage = SessionDailyCost & Omit<SessionDailyTurnOutcome, "dayIndex">;
+
+/** One row per day with cost or finished turns; days missing from one side are zero there. */
+export function mergeSessionDailyUsage(
+  costs: readonly SessionDailyCost[],
+  turns: readonly SessionDailyTurnOutcome[]
+): SessionDailyUsage[] {
+  const days = new Map<number, SessionDailyUsage>();
+  const day = (dayIndex: number) => {
+    let usage = days.get(dayIndex);
+    if (!usage) {
+      usage = { dayIndex, costUsd: 0, turns: 0, failedTurns: 0, failedCostUsd: 0 };
+      days.set(dayIndex, usage);
+    }
+    return usage;
+  };
+  for (const cost of costs) day(cost.dayIndex).costUsd = cost.costUsd;
+  for (const outcome of turns) {
+    Object.assign(day(outcome.dayIndex), {
+      turns: outcome.turns,
+      failedTurns: outcome.failedTurns,
+      failedCostUsd: outcome.failedCostUsd,
+    });
+  }
+  return [...days.values()].sort((a, b) => a.dayIndex - b.dayIndex);
+}
+
+export interface ChildAdmissionLease {
+  token: string;
+  childSessionId: string;
+  expiresAt: number;
+}
+
+/**
+ * Insurance against a corrupt parent_session_id cycle making the recursive
+ * descendant CTE run away; spawn-time depth caps keep real trees far below it.
+ */
+const MAX_DESCENDANT_DEPTH = 10;
+
+const viewerSessionRowSchema = z.intersection(sessionRowSchema, viewerReadStateRowSchema);
+
+/**
+ * One member of a session's repository set — the identity subset of the
+ * shared SessionRepositoryState (no git state; D1 doesn't store it).
+ * Ordered — array position is the persisted `position` column ([0] =
+ * primary, mirrored into the scalar repo_owner/repo_name columns). Aliases
+ * the shared wire type so Session.repositories and this share one shape.
+ */
+type SessionIndexRepository = SessionListRepository;
+
+/** Persisted session metadata with optional viewer-specific read state. */
 export interface SessionEntry {
   id: string;
   title: string | null;
-  repoOwner: string;
-  repoName: string;
+  repoOwner: string | null;
+  repoName: string | null;
+  /** Agent harness; absent on reads of pre-harness rows is impossible (column default). */
+  harness?: HarnessId;
   model: string;
   reasoningEffort: string | null;
   baseBranch: string | null;
   status: SessionStatus;
+  ownerTeamId: string | null;
+  visibility: SessionVisibility;
   parentSessionId?: string | null;
   spawnSource?: SpawnSource;
   spawnDepth?: number;
   automationId?: string | null;
   automationRunId?: string | null;
   scmLogin?: string | null;
+  userId?: string | null;
   totalCost?: number;
   activeDurationMs?: number;
   messageCount?: number;
   prCount?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
   createdAt: number;
   updatedAt: number;
+  /**
+   * Ordered member list; [0] = primary. Absent on pre-feature sessions —
+   * consumers synthesize from repoOwner/repoName.
+   */
+  repositories?: SessionIndexRepository[];
+  /**
+   * The environment this session was launched from (provenance), or null for
+   * repo-launched/ad-hoc sessions. PR-12 renders it on the session list.
+   */
+  environmentId?: string | null;
+  /**
+   * Per-status PR counts from session_pull_requests; absent when the session
+   * has no tracked PRs. Attached by list() for the global sidebar.
+   */
+  pullRequestSummary?: PullRequestSummary;
+  readState?: SessionReadState;
 }
 
-interface SessionRow {
-  id: string;
-  title: string | null;
-  repo_owner: string;
-  repo_name: string;
-  model: string;
-  reasoning_effort: string | null;
-  base_branch: string | null;
-  status: SessionStatus;
-  parent_session_id: string | null;
-  spawn_source: SpawnSource;
-  spawn_depth: number;
-  automation_id: string | null;
-  automation_run_id: string | null;
-  scm_login: string | null;
-  total_cost: number;
-  active_duration_ms: number;
-  message_count: number;
-  pr_count: number;
-  created_at: number;
-  updated_at: number;
+/** Declarative fields used only when creating a session index row. */
+export interface CreateSessionCommand extends SessionEntry {
+  /** The GitHub bot started this session to submit a PR review; see {@link SessionIndexStore.isGitHubReview}. */
+  githubReview?: boolean;
+  /** Memory selection to pin atomically with the session row. */
+  memory?: SessionMemoryPin;
+  /** Managed-skill manifest to pin atomically with the session row. */
+  managedSkills?: Pinned<SessionSkillManifestInput>;
+  /** Complete immutable model-provider authentication snapshot. */
+  providerAuth?: SessionModelProviderAuthInput[];
+  /** Copy access grants with the parent row in the creation batch. */
+  collaboratorSourceSessionId?: string;
+  privateCreationActor?: { requestId: string; actorUserId: string };
 }
 
-export interface ListSessionsOptions {
-  status?: SessionStatus;
-  excludeStatus?: SessionStatus;
-  repoOwner?: string;
-  repoName?: string;
+interface SessionModelProviderAuthRow {
+  provider: string;
+  auth_mode: string;
+  provider_account_id: string | null;
+  api_key_account_id: string | null;
+  selection_source: string;
+  inherited_from_session_id: string | null;
+}
+
+/** Filters, pagination, and viewer read state for a session list query. */
+export interface ListSessionsOptions extends SessionListFilters {
   limit?: number;
   offset?: number;
+  viewerUserId?: string;
 }
 
+/** Paginated session index entries. */
 export interface ListSessionsResult {
   sessions: SessionEntry[];
-  total: number;
   hasMore: boolean;
 }
 
-function toEntry(row: SessionRow): SessionEntry {
+function toProviderAuth(row: SessionModelProviderAuthRow): SessionModelProviderAuthInput {
+  const auth = sessionModelProviderAuthSchema.parse({
+    provider: row.provider,
+    authMode: row.auth_mode,
+    ...(row.provider_account_id ? { providerAccountId: row.provider_account_id } : {}),
+    ...(row.api_key_account_id ? { apiKeyAccountId: row.api_key_account_id } : {}),
+    selectionSource: row.selection_source,
+  });
   return {
-    id: row.id,
-    title: row.title,
-    repoOwner: row.repo_owner,
-    repoName: row.repo_name,
-    model: row.model,
-    reasoningEffort: row.reasoning_effort,
-    baseBranch: row.base_branch,
-    status: row.status,
-    parentSessionId: row.parent_session_id,
-    spawnSource: row.spawn_source,
-    spawnDepth: row.spawn_depth,
-    automationId: row.automation_id,
-    automationRunId: row.automation_run_id,
-    scmLogin: row.scm_login,
-    totalCost: row.total_cost,
-    activeDurationMs: row.active_duration_ms,
-    messageCount: row.message_count,
-    prCount: row.pr_count,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    ...auth,
+    ...(row.inherited_from_session_id
+      ? { inheritedFromSessionId: row.inherited_from_session_id }
+      : {}),
   };
 }
 
-export class SessionIndexStore {
-  constructor(private readonly db: D1Database) {}
+function normalizeRepoIdentifier(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed.toLowerCase() : null;
+}
 
-  async create(session: SessionEntry): Promise<void> {
-    await this.db
+function normalizeSessionRepositoryFields(session: SessionEntry): {
+  repoOwner: string | null;
+  repoName: string | null;
+  baseBranch: string | null;
+} {
+  const repoOwner = normalizeRepoIdentifier(session.repoOwner);
+  const repoName = normalizeRepoIdentifier(session.repoName);
+
+  if ((repoOwner === null) !== (repoName === null)) {
+    throw new Error("Session repository must include repoOwner and repoName together");
+  }
+
+  return {
+    repoOwner,
+    repoName,
+    baseBranch: repoOwner && repoName ? session.baseBranch : null,
+  };
+}
+
+/** D1-backed session index and viewer-specific list projection. */
+export class SessionIndexStore {
+  constructor(private readonly db: SqlDatabase) {}
+
+  async exists(id: string): Promise<boolean> {
+    const result = await this.db
+      .prepare("SELECT 1 AS ok FROM sessions WHERE id = ?")
+      .bind(id)
+      .first<{ ok: number }>();
+    return result !== null;
+  }
+
+  async create(session: CreateSessionCommand): Promise<void> {
+    const repository = normalizeSessionRepositoryFields(session);
+
+    const providers = new Set<string>();
+    for (const auth of session.providerAuth ?? []) {
+      assertProviderAuthSelection(
+        auth.provider,
+        auth.authMode,
+        "providerAccountId" in auth ? auth.providerAccountId : null
+      );
+      if (providers.has(auth.provider))
+        throw new Error(`Duplicate provider auth: ${auth.provider}`);
+      providers.add(auth.provider);
+    }
+
+    const sessionStmt = this.db
       .prepare(
-        `INSERT OR IGNORE INTO sessions (id, title, repo_owner, repo_name, model, reasoning_effort, base_branch, status, parent_session_id, spawn_source, spawn_depth, automation_id, automation_run_id, scm_login, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO sessions (id, title, repo_owner, repo_name, harness, model, reasoning_effort, base_branch, status, parent_session_id, root_session_id, spawn_source, spawn_depth, automation_id, automation_run_id, scm_login, user_id, environment_id, created_at, updated_at, owner_team_id, visibility, github_review)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN ? ELSE (SELECT root_session_id FROM sessions WHERE id = ?) END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         session.id,
         session.title,
-        session.repoOwner.toLowerCase(),
-        session.repoName.toLowerCase(),
+        repository.repoOwner,
+        repository.repoName,
+        session.harness ?? DEFAULT_HARNESS,
         session.model,
         session.reasoningEffort,
-        session.baseBranch,
+        repository.baseBranch,
         session.status,
+        session.parentSessionId ?? null,
+        session.parentSessionId ?? null,
+        session.id,
         session.parentSessionId ?? null,
         session.spawnSource ?? "user",
         session.spawnDepth ?? 0,
         session.automationId ?? null,
         session.automationRunId ?? null,
         session.scmLogin ?? null,
+        session.userId ?? null,
+        session.environmentId ?? null,
         session.createdAt,
-        session.updatedAt
-      )
-      .run();
+        session.updatedAt,
+        session.ownerTeamId,
+        session.visibility,
+        session.githubReview ? 1 : 0
+      );
+
+    const repositoryStmts = (session.repositories ?? []).map((repo, position) =>
+      this.db
+        .prepare(
+          `INSERT INTO session_repositories (session_id, position, repo_owner, repo_name, repo_id, base_branch)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          session.id,
+          position,
+          normalizeRepoIdentifier(repo.repoOwner),
+          normalizeRepoIdentifier(repo.repoName),
+          repo.repoId,
+          repo.baseBranch
+        )
+    );
+
+    const manifestStmts = !session.managedSkills
+      ? []
+      : session.managedSkills.kind === "resolved"
+        ? this.bindManifestInserts(session.id, session.managedSkills.value)
+        : this.bindManifestCopy(session.id, session.managedSkills.parentSessionId);
+    const providerAuthStmts = (session.providerAuth ?? []).map((auth) =>
+      this.db
+        .prepare(
+          `INSERT INTO session_model_provider_auth (
+             session_id, provider, auth_mode, provider_account_id, api_key_account_id,
+             selection_source, inherited_from_session_id, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (session_id, provider) DO UPDATE SET
+             auth_mode = excluded.auth_mode,
+             provider_account_id = excluded.provider_account_id,
+             api_key_account_id = excluded.api_key_account_id,
+             selection_source = excluded.selection_source,
+             inherited_from_session_id = excluded.inherited_from_session_id,
+             created_at = excluded.created_at`
+        )
+        .bind(
+          session.id,
+          auth.provider,
+          auth.authMode,
+          "providerAccountId" in auth ? auth.providerAccountId : null,
+          "apiKeyAccountId" in auth ? (auth.apiKeyAccountId ?? null) : null,
+          auth.selectionSource,
+          auth.inheritedFromSessionId ?? null,
+          session.createdAt
+        )
+    );
+    const results = await this.db.batch([
+      sessionStmt,
+      ...repositoryStmts,
+      ...manifestStmts,
+      ...(session.memory
+        ? new SessionMemorySelectionStore(this.db).bindPinned(session.id, session.memory)
+        : []),
+      ...providerAuthStmts,
+      ...(session.collaboratorSourceSessionId
+        ? [
+            this.db
+              .prepare(
+                `INSERT INTO session_collaborators (session_id, user_id, added_by, created_at)
+         SELECT ?, user_id, added_by, ? FROM session_collaborators WHERE session_id = ?`
+              )
+              .bind(session.id, session.createdAt, session.collaboratorSourceSessionId),
+          ]
+        : []),
+      ...(session.collaboratorSourceSessionId && session.visibility === "private"
+        ? [
+            this.db
+              .prepare(
+                `INSERT INTO session_collaborators (session_id, user_id, added_by, created_at)
+                 SELECT ?, parent.user_id, parent.user_id, ? FROM sessions parent
+                 WHERE parent.id = ? AND parent.user_id IS NOT NULL AND parent.user_id != ?
+                 ON CONFLICT (session_id, user_id) DO NOTHING`
+              )
+              .bind(
+                session.id,
+                session.createdAt,
+                session.collaboratorSourceSessionId,
+                session.userId
+              ),
+          ]
+        : []),
+      ...(session.visibility === "private" && session.privateCreationActor
+        ? [
+            new SessionAuditStore(this.db).bind({
+              requestId: session.privateCreationActor.requestId,
+              actorUserId: session.privateCreationActor.actorUserId,
+              action: "session.created_private",
+              sessionId: session.id,
+              teamId: session.ownerTeamId,
+              before: {},
+              after: {
+                ownerUserId: session.userId ?? null,
+                teamId: session.ownerTeamId,
+                visibility: "private",
+              },
+            }),
+          ]
+        : []),
+    ]);
+
+    // Session ids are always freshly generated, so a skipped insert is a bug;
+    // initialize.ts relies on D1 failures being caught before sandbox spawn.
+    if ((results[0]?.meta?.changes ?? 0) === 0) {
+      throw new Error(
+        `Session index insert was skipped for session ${session.id} (duplicate id or constraint violation)`
+      );
+    }
+  }
+
+  /**
+   * Build manifest statements for the session-creation batch. The caller owns
+   * execution so the session, repository snapshot, and pinned skills commit
+   * atomically rather than leaving a partially initialized session.
+   *
+   * Revisions are packed into multi-row INSERTs: the pinned set is as wide as
+   * the applicable catalog, and a statement per skill would spend the
+   * invocation's whole query budget on one session create.
+   */
+  private bindManifestInserts(
+    sessionId: string,
+    manifest: SessionSkillManifestInput
+  ): SqlStatement[] {
+    const profile = manifest.selection.mode === "profile" ? manifest.selection : null;
+    return [
+      this.db
+        .prepare(
+          `INSERT INTO session_skill_manifests
+           (session_id, selection_mode, profile_id, profile_name, resolver_version, manifest_sha256, resolved_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          sessionId,
+          manifest.selection.mode,
+          profile?.profileId ?? null,
+          profile?.profileName ?? null,
+          manifest.resolverVersion,
+          manifest.manifestSha256,
+          manifest.resolvedAt
+        ),
+      ...bulkInsertStatements(
+        this.db,
+        "session_skill_revisions",
+        manifest.skills.map((skill, position) => ({
+          session_id: sessionId,
+          position,
+          skill_id: skill.skillId,
+          revision_id: skill.revisionId,
+          skill_name: skill.name,
+          description: skill.description,
+          revision_number: skill.revisionNumber,
+          revision_sha256: skill.revisionSha256,
+          total_bytes: skill.totalBytes,
+          assignment_sources: JSON.stringify(skill.assignmentSources),
+        }))
+      ),
+    ];
+  }
+
+  /** Copy a parent's exact pinned manifest into the atomic child-session batch. */
+  private bindManifestCopy(childSessionId: string, parentSessionId: string): SqlStatement[] {
+    return [
+      this.db
+        .prepare(
+          `INSERT INTO session_skill_manifests
+           (session_id, selection_mode, profile_id, profile_name, manifest_sha256, resolved_at,
+              resolver_version)
+             SELECT ?, selection_mode, profile_id, profile_name, manifest_sha256, resolved_at,
+                    resolver_version
+           FROM session_skill_manifests WHERE session_id = ?`
+        )
+        .bind(childSessionId, parentSessionId),
+      this.db
+        .prepare(
+          `INSERT INTO session_skill_revisions
+           (session_id, position, skill_id, revision_id, skill_name, description,
+            revision_number, revision_sha256, total_bytes, assignment_sources)
+           SELECT ?, position, skill_id, revision_id, skill_name, description,
+                   revision_number, revision_sha256, total_bytes, assignment_sources
+           FROM session_skill_revisions WHERE session_id = ? ORDER BY position`
+        )
+        .bind(childSessionId, parentSessionId),
+    ];
   }
 
   async get(id: string): Promise<SessionEntry | null> {
-    const result = await this.db
-      .prepare("SELECT * FROM sessions WHERE id = ?")
-      .bind(id)
-      .first<SessionRow>();
+    const result = await this.db.prepare("SELECT * FROM sessions WHERE id = ?").bind(id).first();
 
-    return result ? toEntry(result) : null;
+    const row = parseSessionRow(result);
+    return row ? toEntry(row) : null;
   }
 
-  async list(options: ListSessionsOptions = {}): Promise<ListSessionsResult> {
-    const { status, excludeStatus, repoOwner, repoName, limit = 50, offset = 0 } = options;
+  /**
+   * Whether the GitHub bot created this session to submit a pull request review
+   * (a review request or auto-review), not to answer a PR comment or review
+   * thread. Written once at creation from the bot's service-authenticated
+   * request and never updated, so nothing a sandbox does can change it.
+   */
+  async isGitHubReview(id: string): Promise<boolean> {
+    const row = await this.db
+      .prepare("SELECT github_review FROM sessions WHERE id = ?")
+      .bind(id)
+      .first<{ github_review: number }>();
+    return row?.github_review === 1;
+  }
 
-    const conditions: string[] = [];
-    const params: unknown[] = [];
-
-    if (status) {
-      conditions.push("status = ?");
-      params.push(status);
+  async getByIds(sessionIds: readonly string[]): Promise<ReadonlyMap<string, SessionEntry>> {
+    const result = new Map<string, SessionEntry>();
+    const uniqueIds = [...new Set(sessionIds)];
+    for (let offset = 0; offset < uniqueIds.length; offset += MAX_D1_QUERY_PARAMETERS) {
+      const ids = uniqueIds.slice(offset, offset + MAX_D1_QUERY_PARAMETERS);
+      const rows = await this.db
+        .prepare(`SELECT * FROM sessions WHERE id IN (${ids.map(() => "?").join(", ")})`)
+        .bind(...ids)
+        .all();
+      for (const value of rows.results) {
+        const row = parseSessionRow(value);
+        if (row) result.set(row.id, toEntry(row));
+      }
     }
+    return result;
+  }
 
-    if (excludeStatus) {
-      conditions.push("status != ?");
-      params.push(excludeStatus);
-    }
-
-    if (repoOwner) {
-      conditions.push("repo_owner = ?");
-      params.push(repoOwner.toLowerCase());
-    }
-
-    if (repoName) {
-      conditions.push("repo_name = ?");
-      params.push(repoName.toLowerCase());
-    }
-
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-
-    // Get total count
-    const countResult = await this.db
-      .prepare(`SELECT COUNT(*) as count FROM sessions ${where}`)
-      .bind(...params)
-      .first<{ count: number }>();
-
-    const total = countResult?.count ?? 0;
-
-    // Get paginated results
+  /** Explicit selections only: a provider without a row uses the default API key. */
+  async getProviderAuth(sessionId: string): Promise<SessionModelProviderAuthInput[]> {
     const result = await this.db
-      .prepare(`SELECT * FROM sessions ${where} ORDER BY updated_at DESC LIMIT ? OFFSET ?`)
-      .bind(...params, limit, offset)
-      .all<SessionRow>();
+      .prepare(
+        `SELECT provider, auth_mode, provider_account_id, api_key_account_id, selection_source,
+                inherited_from_session_id
+         FROM session_model_provider_auth
+         WHERE session_id = ? AND auth_mode <> 'legacy_scoped_oauth' ORDER BY provider`
+      )
+      .bind(sessionId)
+      .all<SessionModelProviderAuthRow>();
+    return (result.results ?? []).map(toProviderAuth);
+  }
 
-    const sessions = (result.results || []).map(toEntry);
+  async getProviderAuthForProvider(
+    sessionId: string,
+    provider: ModelProviderId
+  ): Promise<SessionModelProviderAuthInput | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT provider, auth_mode, provider_account_id, api_key_account_id, selection_source,
+                inherited_from_session_id
+         FROM session_model_provider_auth
+         WHERE session_id = ? AND provider = ? AND auth_mode <> 'legacy_scoped_oauth'`
+      )
+      .bind(sessionId, provider)
+      .first<SessionModelProviderAuthRow>();
+    return row ? toProviderAuth(row) : null;
+  }
+
+  /**
+   * Whether the session exists and the repository is in its repository set
+   * (the scalar primary mirror or a session_repositories row). This is the
+   * webhook branch-fallback gate (design §5.2): a branch-derived insert may
+   * only attach to a session already associated with the event's repository.
+   * Case-insensitive — provider repo identifiers are case-insensitive while
+   * stored casing is display-canonical.
+   */
+  async isRepositoryAssociated(
+    sessionId: string,
+    repoOwner: string,
+    repoName: string
+  ): Promise<boolean> {
+    const row = await this.db
+      .prepare(
+        `SELECT 1 AS ok FROM sessions
+         WHERE id = ?
+           AND (
+             (LOWER(repo_owner) = LOWER(?) AND LOWER(repo_name) = LOWER(?))
+             OR EXISTS (
+               SELECT 1 FROM session_repositories sr
+               WHERE sr.session_id = sessions.id
+                 AND LOWER(sr.repo_owner) = LOWER(?)
+                 AND LOWER(sr.repo_name) = LOWER(?)
+             )
+           )`
+      )
+      .bind(sessionId, repoOwner, repoName, repoOwner, repoName)
+      .first<{ ok: number }>();
+
+    return row !== null;
+  }
+
+  /** List sessions with optional viewer-specific read state. */
+  async list(options: ListSessionsOptions): Promise<ListSessionsResult> {
+    const {
+      limit = DEFAULT_SESSION_LIST_LIMIT,
+      offset = DEFAULT_SESSION_LIST_OFFSET,
+      viewerUserId,
+    } = options;
+    const { where, params } = buildSessionListPredicates(options);
+
+    // `id DESC` breaks updated_at ties so offset pages never overlap or skip.
+    const pageSql = `SELECT * FROM sessions ${where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`;
+    const pageParams = [...params, limit + 1, offset];
+    assertD1QueryParameterLimit(pageParams.length + (viewerUserId ? 1 : 0));
+    const result = viewerUserId
+      ? await this.db
+          .prepare(
+            `WITH paged_sessions AS (${pageSql})
+             SELECT paged_sessions.*,
+                    ${unreadSql("paged_sessions")} AS unread
+             FROM paged_sessions
+             LEFT JOIN users viewer ON viewer.id = ?
+             LEFT JOIN session_read_states read_state
+               ON read_state.session_id = paged_sessions.id
+              AND read_state.user_id = viewer.id
+             ORDER BY paged_sessions.updated_at DESC, paged_sessions.id DESC`
+          )
+          .bind(...pageParams, viewerUserId)
+          .all<unknown>()
+      : await this.db
+          .prepare(pageSql)
+          .bind(...pageParams)
+          .all<unknown>();
+
+    const rawRows = result.results ?? [];
+    const pageRows = rawRows.slice(0, limit);
+    const entries = viewerUserId
+      ? z
+          .array(viewerSessionRowSchema)
+          .parse(pageRows)
+          .map((row) => ({ ...toEntry(row), readState: readStateFromRow(row) }))
+      : z.array(sessionRowSchema).parse(pageRows).map(toEntry);
+    const sessions = await this.attachListMetadata(entries);
 
     return {
       sessions,
-      total,
-      hasMore: offset + sessions.length < total,
+      hasMore: rawRows.length > limit,
     };
   }
 
-  async updateStatus(id: string, status: SessionStatus, updatedAt = Date.now()): Promise<boolean> {
-    // Protect against out-of-order async writes by only applying monotonic updated_at values.
+  /** List one inbox category with viewer-specific read state. */
+  async listInbox(options: ListSessionInboxOptions): Promise<ListSessionInboxResult> {
+    return new SessionInboxStore(this.db).list(options);
+  }
+
+  /** List the first page of every inbox category with viewer-specific read state. */
+  async listInboxSnapshot(
+    options: Omit<ListSessionInboxOptions, "category" | "cursor">
+  ): Promise<ListSessionInboxSnapshotResult> {
+    return new SessionInboxStore(this.db).snapshot(options);
+  }
+
+  /** Mark every unread session in the viewer's filtered inbox, or one of its hierarchies, as read. */
+  async markInboxRead(options: InboxFilterOptions, rootSessionId?: string): Promise<number> {
+    return new SessionInboxStore(this.db).markAllRead(options, rootSessionId);
+  }
+
+  private async attachListMetadata<T extends { id: string }>(sessions: T[]): Promise<T[]> {
+    return attachSessionListMetadata(this.db, sessions);
+  }
+
+  async recordLatestTerminalMessage(input: {
+    sessionId: string;
+    messageId: string;
+    messageCreatedAt: number;
+    terminalMessageCompletedAt: number;
+  }): Promise<boolean> {
     const result = await this.db
-      .prepare("UPDATE sessions SET status = ?, updated_at = ? WHERE id = ? AND updated_at <= ?")
-      .bind(status, updatedAt, id, updatedAt)
+      .prepare(
+        `UPDATE sessions
+         SET latest_terminal_message_id = ?,
+             latest_terminal_message_created_at = ?,
+             latest_terminal_message_completed_at = ?
+         WHERE id = ?
+           AND (
+             latest_terminal_message_created_at IS NULL
+             OR latest_terminal_message_created_at < ?
+             OR (
+               latest_terminal_message_created_at = ?
+               AND latest_terminal_message_id < ?
+             )
+           )`
+      )
+      .bind(
+        input.messageId,
+        input.messageCreatedAt,
+        input.terminalMessageCompletedAt,
+        input.sessionId,
+        input.messageCreatedAt,
+        input.messageCreatedAt,
+        input.messageId
+      )
+      .run();
+    return (result.meta.changes ?? 0) > 0;
+  }
+
+  async updateReadState(
+    userId: string,
+    sessionId: string,
+    action: SessionReadAction
+  ): Promise<SessionReadResult | null> {
+    let writeApplied: boolean;
+    if (action.action === "mark_message_read") {
+      const result = await this.db
+        .prepare(
+          `INSERT INTO session_read_states
+             (user_id, session_id, last_read_message_id, updated_at)
+           SELECT ?, id, latest_terminal_message_id, ?
+           FROM sessions
+           WHERE id = ? AND latest_terminal_message_id = ?
+           ON CONFLICT(user_id, session_id) DO UPDATE SET
+              last_read_message_id = excluded.last_read_message_id,
+              updated_at = excluded.updated_at
+            WHERE session_read_states.last_read_message_id
+              != excluded.last_read_message_id`
+        )
+        .bind(userId, Date.now(), sessionId, action.messageId)
+        .run();
+      writeApplied = (result.meta.changes ?? 0) > 0;
+    } else {
+      const result = await this.db
+        .prepare(
+          `INSERT INTO session_read_states
+             (user_id, session_id, last_read_message_id, updated_at)
+           SELECT ?, id, latest_terminal_message_id, ?
+           FROM sessions
+           WHERE id = ? AND latest_terminal_message_id IS NOT NULL
+           ON CONFLICT(user_id, session_id) DO UPDATE SET
+              last_read_message_id = excluded.last_read_message_id,
+              updated_at = excluded.updated_at
+            WHERE session_read_states.last_read_message_id
+              != excluded.last_read_message_id`
+        )
+        .bind(userId, Date.now(), sessionId)
+        .run();
+      writeApplied = (result.meta.changes ?? 0) > 0;
+    }
+
+    const currentReadState = await this.readStateForSession(userId, sessionId);
+    if (!currentReadState) return null;
+    const latestMessageId = currentReadState.latestMessageId;
+    if (latestMessageId === null) {
+      return {
+        sessionId,
+        outcome: "no_terminal_message",
+        unread: false,
+        latestMessageId: null,
+        version: currentReadState.version,
+      };
+    }
+    const outcome =
+      action.action === "mark_message_read" && latestMessageId !== action.messageId
+        ? "not_latest"
+        : writeApplied
+          ? "marked_read"
+          : "already_read";
+    return {
+      sessionId,
+      outcome,
+      unread: currentReadState.unread,
+      latestMessageId,
+      version: currentReadState.version,
+    };
+  }
+
+  private async readStateForSession(
+    userId: string,
+    sessionId: string
+  ): Promise<SessionReadState | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT sessions.latest_terminal_message_id,
+                sessions.latest_terminal_message_created_at,
+                ${unreadSql("sessions")} AS unread
+         FROM sessions
+         LEFT JOIN users viewer ON viewer.id = ?
+         LEFT JOIN session_read_states read_state
+           ON read_state.session_id = sessions.id
+          AND read_state.user_id = viewer.id
+         WHERE sessions.id = ?`
+      )
+      .bind(userId, sessionId)
+      .first<unknown>();
+    if (!row) return null;
+
+    const parsed = viewerReadStateRowSchema.safeParse(row);
+    if (!parsed.success) throw new Error("Malformed persisted session read-state row");
+    return readStateFromRow(parsed.data);
+  }
+
+  async updateTitle(id: string, title: string, updatedAt: number): Promise<boolean> {
+    const result = await this.db
+      .prepare("UPDATE sessions SET title = ?, updated_at = MAX(updated_at, ?) WHERE id = ?")
+      .bind(title, updatedAt, id)
       .run();
 
     return (result.meta?.changes ?? 0) > 0;
+  }
+
+  async updateStatus(id: string, status: SessionStatus, updatedAt = Date.now()): Promise<boolean> {
+    return new SessionStatusProjectionStore(this.db).updateUnclaimed(id, status, updatedAt);
   }
 
   async updateMetrics(
@@ -193,16 +817,130 @@ export class SessionIndexStore {
       activeDurationMs: number;
       messageCount: number;
       prCount: number;
+      inputTokens: number;
+      outputTokens: number;
+      reasoningTokens: number;
+      cacheReadTokens: number;
+      cacheWriteTokens: number;
+      dailyCosts: readonly SessionDailyCost[];
+      dailyTurnOutcomes: readonly SessionDailyTurnOutcome[];
+      failedTurns: readonly SessionFailedTurn[];
     }
   ): Promise<boolean> {
+    const [result] = await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE sessions SET total_cost = ?, active_duration_ms = ?, message_count = ?, pr_count = ?,
+             input_tokens = ?, output_tokens = ?, reasoning_tokens = ?, cache_read_tokens = ?,
+             cache_write_tokens = ?
+           WHERE id = ?`
+        )
+        .bind(
+          metrics.totalCost,
+          metrics.activeDurationMs,
+          metrics.messageCount,
+          metrics.prCount,
+          metrics.inputTokens,
+          metrics.outputTokens,
+          metrics.reasoningTokens,
+          metrics.cacheReadTokens,
+          metrics.cacheWriteTokens,
+          id
+        ),
+      this.db.prepare("DELETE FROM session_usage_daily WHERE session_id = ?").bind(id),
+      ...this.prepareSessionRowInserts(
+        id,
+        "session_usage_daily",
+        ["day_index", "cost_usd", "turns", "failed_turns", "failed_cost_usd"],
+        mergeSessionDailyUsage(metrics.dailyCosts, metrics.dailyTurnOutcomes).map((day) => [
+          day.dayIndex,
+          day.costUsd,
+          day.turns,
+          day.failedTurns,
+          day.failedCostUsd,
+        ])
+      ),
+      this.db.prepare("DELETE FROM session_failed_turns WHERE session_id = ?").bind(id),
+      ...this.prepareSessionRowInserts(
+        id,
+        "session_failed_turns",
+        ["message_id", "failed_at", "reason", "cost_usd"],
+        metrics.failedTurns.map((turn) => [
+          turn.messageId,
+          turn.failedAt,
+          turn.reason,
+          turn.costUsd,
+        ])
+      ),
+    ]);
+    return (result.meta?.changes ?? 0) > 0;
+  }
+
+  /**
+   * Inserts a session's rows in as few statements as D1's parameter limit allows. The guard skips
+   * them when the session row is gone, so a late projection cannot leave orphans behind.
+   */
+  private prepareSessionRowInserts(
+    id: string,
+    table: "session_usage_daily" | "session_failed_turns",
+    columns: readonly string[],
+    rows: readonly (readonly (string | number)[])[]
+  ): SqlStatement[] {
+    const rowsPerStatement = Math.floor(
+      (MAX_D1_QUERY_PARAMETERS - SESSION_ID_BINDS_PER_SESSION_ROW_INSERT) / columns.length
+    );
+    const placeholders = `(${columns.map(() => "?").join(", ")})`;
+    const values = columns.map((_, index) => `row.column${index + 1}`).join(", ");
+    const statements: SqlStatement[] = [];
+    for (let start = 0; start < rows.length; start += rowsPerStatement) {
+      const chunk = rows.slice(start, start + rowsPerStatement);
+      statements.push(
+        this.db
+          .prepare(
+            `INSERT INTO ${table} (session_id, ${columns.join(", ")})
+             SELECT ?, ${values}
+             FROM (VALUES ${chunk.map(() => placeholders).join(", ")}) row
+             WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ?)`
+          )
+          .bind(id, ...chunk.flat(), id)
+      );
+    }
+    return statements;
+  }
+
+  /**
+   * Warm sessions that never received a prompt, untouched since `staleBefore`.
+   *
+   * `created` is the status a session holds until its first prompt is enqueued,
+   * so a row still sitting there long after its last update was abandoned before
+   * any work started. Ordered oldest-first, which drains a backlog only while
+   * every visited row leaves this set — see `archiveOrphanedDraft` and
+   * the runtime's status projection for the two cases where that had to be made true.
+   */
+  async listAbandonedDraftSessionIds(staleBefore: number, limit: number): Promise<string[]> {
     const result = await this.db
       .prepare(
-        `UPDATE sessions SET total_cost = ?, active_duration_ms = ?, message_count = ?, pr_count = ?
-         WHERE id = ?`
+        `SELECT id FROM sessions
+         WHERE status = 'created' AND updated_at < ?
+         ORDER BY updated_at ASC
+         LIMIT ?`
       )
-      .bind(metrics.totalCost, metrics.activeDurationMs, metrics.messageCount, metrics.prCount, id)
-      .run();
-    return (result.meta?.changes ?? 0) > 0;
+      .bind(staleBefore, limit)
+      .all<{ id: string }>();
+
+    return (result.results ?? []).map((row) => row.id);
+  }
+
+  /**
+   * Retire an index row whose Durable Object holds no session at all.
+   *
+   * A 404 from the expiry route is definitive rather than transient: there is no
+   * Durable Object state for this row to diverge from, so the index can be
+   * corrected on its own. Guarded on `created` so a row that acquired a real
+   * session between the sweep's read and this write is left alone.
+   */
+  async archiveOrphanedDraft(id: string): Promise<boolean> {
+    return new SessionStatusProjectionStore(this.db).archiveOrphanedDraft(id);
   }
 
   async touchUpdatedAt(id: string): Promise<boolean> {
@@ -213,40 +951,122 @@ export class SessionIndexStore {
     return (result.meta?.changes ?? 0) > 0;
   }
 
-  async updateTitle(id: string, title: string | null): Promise<boolean> {
-    const result = await this.db
-      .prepare("UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?")
-      .bind(title, Date.now(), id)
-      .run();
-
-    return (result.meta?.changes ?? 0) > 0;
-  }
-
   async delete(id: string): Promise<boolean> {
-    const result = await this.db.prepare("DELETE FROM sessions WHERE id = ?").bind(id).run();
+    // Member rows are removed explicitly for clarity; the FK's ON DELETE
+    // CASCADE also covers callers that delete the session row directly.
+    const [, result] = await this.db.batch([
+      this.db.prepare("DELETE FROM session_repositories WHERE session_id = ?").bind(id),
+      this.db.prepare("DELETE FROM sessions WHERE id = ?").bind(id),
+    ]);
 
     return (result.meta?.changes ?? 0) > 0;
   }
 
   /** List children of a parent session, newest first. */
-  async listByParent(parentSessionId: string): Promise<SessionEntry[]> {
-    const result = await this.db
-      .prepare(`SELECT * FROM sessions WHERE parent_session_id = ? ORDER BY created_at DESC`)
-      .bind(parentSessionId)
-      .all<SessionRow>();
-    return (result.results || []).map(toEntry);
-  }
-
-  /** Count active (non-terminal) children for concurrent cap enforcement. */
-  async countActiveChildren(parentSessionId: string): Promise<number> {
+  async listByParent(
+    parentSessionId: string,
+    readScope: SessionReadScope,
+    mode: TeamsEnforcementMode
+  ): Promise<SessionEntry[]> {
+    const visibility =
+      readScope.kind === "internal"
+        ? { sql: "", params: [] }
+        : visibleSessionsPredicate("sessions", readScope, { mode });
     const result = await this.db
       .prepare(
-        `SELECT COUNT(*) as count FROM sessions
-         WHERE parent_session_id = ? AND status NOT IN ('completed', 'failed', 'archived', 'cancelled')`
+        `SELECT * FROM sessions WHERE parent_session_id = ? ${visibility.sql ? `AND ${visibility.sql}` : ""} ORDER BY created_at DESC`
+      )
+      .bind(parentSessionId, ...visibility.params)
+      .all<SessionRow>();
+    return this.attachListMetadata((result.results || []).map(toEntry));
+  }
+
+  /** List non-terminal descendants, deepest first, so cancellation cascades bottom-up. */
+  async listActiveDescendantIds(parentSessionId: string): Promise<string[]> {
+    const result = await this.db
+      .prepare(
+        `WITH RECURSIVE descendants(id, status, depth) AS (
+           SELECT id, status, 1 FROM sessions WHERE parent_session_id = ?
+           UNION ALL
+           SELECT sessions.id, sessions.status, descendants.depth + 1
+           FROM sessions
+           JOIN descendants ON sessions.parent_session_id = descendants.id
+           WHERE descendants.depth < ${MAX_DESCENDANT_DEPTH}
+         )
+         SELECT id FROM descendants
+         WHERE status NOT IN (${INACTIVE_SESSION_STATUS_SQL})
+         ORDER BY depth DESC`
       )
       .bind(parentSessionId)
-      .first<{ count: number }>();
-    return result?.count ?? 0;
+      .all<{ id: string }>();
+    return (result.results || []).map(({ id }) => id);
+  }
+
+  /** Atomically claim parent concurrency capacity for a child spawn or resume. */
+  async acquireChildAdmissionLease(
+    parentSessionId: string,
+    childSessionId: string,
+    maxConcurrentChildren: number
+  ): Promise<ChildAdmissionLease | null> {
+    const now = Date.now();
+    const lease: ChildAdmissionLease = {
+      token: crypto.randomUUID(),
+      childSessionId,
+      expiresAt: now + CHILD_ADMISSION_LEASE_TTL_MS,
+    };
+    await this.db
+      .prepare("DELETE FROM child_admission_leases WHERE expires_at <= ?")
+      .bind(now)
+      .run();
+    const inserted = await this.db
+      .prepare(
+        `INSERT INTO child_admission_leases
+           (lease_token, parent_session_id, child_session_id, expires_at)
+         SELECT ?, ?, ?, ?
+         WHERE (
+           SELECT COUNT(*) FROM (
+             SELECT id AS child_session_id FROM sessions
+             WHERE parent_session_id = ? AND status NOT IN (${INACTIVE_SESSION_STATUS_SQL})
+             UNION
+             SELECT child_session_id FROM child_admission_leases
+             WHERE parent_session_id = ? AND expires_at > ?
+           ) admitted_children
+         ) < ?
+         ON CONFLICT(child_session_id) DO UPDATE SET
+           lease_token = excluded.lease_token,
+           parent_session_id = excluded.parent_session_id,
+           expires_at = excluded.expires_at
+         WHERE child_admission_leases.expires_at <= ?`
+      )
+      .bind(
+        lease.token,
+        parentSessionId,
+        childSessionId,
+        lease.expiresAt,
+        parentSessionId,
+        parentSessionId,
+        now,
+        maxConcurrentChildren,
+        now
+      )
+      .run();
+    return (inserted.meta?.changes ?? 0) > 0 ? lease : null;
+  }
+
+  /** Release only the lease owned by this caller. */
+  async releaseChildAdmissionLease(lease: ChildAdmissionLease): Promise<void> {
+    await this.db
+      .prepare("DELETE FROM child_admission_leases WHERE child_session_id = ? AND lease_token = ?")
+      .bind(lease.childSessionId, lease.token)
+      .run();
+  }
+
+  /** Finalize capacity after the child-owned active projection succeeds. */
+  async finalizeChildAdmission(childSessionId: string): Promise<void> {
+    await this.db
+      .prepare("DELETE FROM child_admission_leases WHERE child_session_id = ?")
+      .bind(childSessionId)
+      .run();
   }
 
   /** Count total children ever spawned for rate-limit enforcement. */

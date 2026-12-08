@@ -1,7 +1,9 @@
-import type { RepoMetadata } from "@open-inspect/shared";
+import type { RepoMetadata } from "@open-inspect/shared/types/repository-catalog";
+import { parseJsonStringArray } from "./json-columns";
+import { MAX_D1_QUERY_PARAMETERS } from "./query-limits";
+import type { SqlDatabase } from "./sql-database";
 
-/** D1 batch() supports at most 100 statements per call. */
-const D1_BATCH_LIMIT = 100;
+const REPOS_PER_QUERY = Math.floor(MAX_D1_QUERY_PARAMETERS / 2);
 
 interface RepoMetadataRow {
   repo_owner: string;
@@ -10,6 +12,7 @@ interface RepoMetadataRow {
   aliases: string | null;
   channel_associations: string | null;
   keywords: string | null;
+  default_environment_id: string | null;
   image_build_enabled: number;
   created_at: number;
   updated_at: number;
@@ -20,30 +23,22 @@ export interface ImageBuildEnabledRepo {
   repoName: string;
 }
 
-function parseJsonArray(value: string | null): string[] | undefined {
-  if (!value) return undefined;
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function toMetadata(row: RepoMetadataRow): RepoMetadata {
   const metadata: RepoMetadata = {};
   if (row.description != null) metadata.description = row.description;
-  const aliases = parseJsonArray(row.aliases);
+  const aliases = parseJsonStringArray(row.aliases);
   if (aliases) metadata.aliases = aliases;
-  const channelAssociations = parseJsonArray(row.channel_associations);
+  const channelAssociations = parseJsonStringArray(row.channel_associations);
   if (channelAssociations) metadata.channelAssociations = channelAssociations;
-  const keywords = parseJsonArray(row.keywords);
+  const keywords = parseJsonStringArray(row.keywords);
   if (keywords) metadata.keywords = keywords;
+  if (row.default_environment_id != null)
+    metadata.defaultEnvironmentId = row.default_environment_id;
   return metadata;
 }
 
 export class RepoMetadataStore {
-  constructor(private readonly db: D1Database) {}
+  constructor(private readonly db: SqlDatabase) {}
 
   async get(owner: string, name: string): Promise<RepoMetadata | null> {
     const row = await this.db
@@ -61,13 +56,14 @@ export class RepoMetadataStore {
 
     await this.db
       .prepare(
-        `INSERT INTO repo_metadata (repo_owner, repo_name, description, aliases, channel_associations, keywords, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO repo_metadata (repo_owner, repo_name, description, aliases, channel_associations, keywords, default_environment_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(repo_owner, repo_name) DO UPDATE SET
            description = excluded.description,
            aliases = excluded.aliases,
            channel_associations = excluded.channel_associations,
            keywords = excluded.keywords,
+           default_environment_id = excluded.default_environment_id,
            updated_at = excluded.updated_at`
       )
       .bind(
@@ -77,6 +73,7 @@ export class RepoMetadataStore {
         metadata.aliases ? JSON.stringify(metadata.aliases) : null,
         metadata.channelAssociations ? JSON.stringify(metadata.channelAssociations) : null,
         metadata.keywords ? JSON.stringify(metadata.keywords) : null,
+        metadata.defaultEnvironmentId ?? null,
         now,
         now
       )
@@ -89,29 +86,40 @@ export class RepoMetadataStore {
     if (repos.length === 0) return new Map();
 
     const map = new Map<string, RepoMetadata>();
+    const uniqueRepos = new Map<string, { owner: string; name: string }>();
+    for (const repo of repos) {
+      const owner = repo.owner.toLowerCase();
+      const name = repo.name.toLowerCase();
+      uniqueRepos.set(`${owner}/${name}`, { owner, name });
+    }
+    const normalizedRepos = [...uniqueRepos.values()];
 
-    // D1 batch() has a per-call statement limit; chunk to stay within it.
-    for (let start = 0; start < repos.length; start += D1_BATCH_LIMIT) {
-      const chunk = repos.slice(start, start + D1_BATCH_LIMIT);
+    for (let start = 0; start < normalizedRepos.length; start += REPOS_PER_QUERY) {
+      const chunk = normalizedRepos.slice(start, start + REPOS_PER_QUERY);
+      const predicates = chunk.map(() => "(repo_owner = ? AND repo_name = ?)").join(" OR ");
+      const result = await this.db
+        .prepare(`SELECT * FROM repo_metadata WHERE ${predicates}`)
+        .bind(...chunk.flatMap((repo) => [repo.owner, repo.name]))
+        .all<RepoMetadataRow>();
 
-      const statements = chunk.map((repo) =>
-        this.db
-          .prepare("SELECT * FROM repo_metadata WHERE repo_owner = ? AND repo_name = ?")
-          .bind(repo.owner.toLowerCase(), repo.name.toLowerCase())
-      );
-
-      const results = await this.db.batch<RepoMetadataRow>(statements);
-
-      for (let i = 0; i < chunk.length; i++) {
-        const rows = results[i]?.results;
-        if (rows && rows.length > 0) {
-          const key = `${chunk[i].owner.toLowerCase()}/${chunk[i].name.toLowerCase()}`;
-          map.set(key, toMetadata(rows[0]));
-        }
+      for (const row of result.results) {
+        map.set(`${row.repo_owner.toLowerCase()}/${row.repo_name.toLowerCase()}`, toMetadata(row));
       }
     }
 
     return map;
+  }
+
+  /** False when no repo_metadata row exists — an unknown repo is never prebuild-enabled. */
+  async getImageBuildEnabled(owner: string, name: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(
+        "SELECT image_build_enabled FROM repo_metadata WHERE repo_owner = ? AND repo_name = ?"
+      )
+      .bind(owner.toLowerCase(), name.toLowerCase())
+      .first<{ image_build_enabled: number }>();
+
+    return row?.image_build_enabled === 1;
   }
 
   async getImageBuildEnabledRepos(): Promise<ImageBuildEnabledRepo[]> {

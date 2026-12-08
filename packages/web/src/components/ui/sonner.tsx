@@ -2,13 +2,14 @@
 
 import { useTheme } from "next-themes";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { colorSchemeOf } from "@/lib/color-themes";
 
 function Toaster(props: ToasterProps) {
   const { theme = "system" } = useTheme();
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={colorSchemeOf(theme) ?? "system"}
       className="toaster group"
       toastOptions={{
         classNames: {

@@ -3,12 +3,19 @@
 # Required environment variables:
 #   MODAL_TOKEN_ID - Modal API token ID
 #   MODAL_TOKEN_SECRET - Modal API token secret
+#   MODAL_ENVIRONMENT - Modal environment to create secrets in
+#   DEPLOY_PATH - Path to the Modal app source (for uv project resolution)
 #   SECRETS_JSON - JSON array of secrets with format:
 #     [{"name": "secret-name", "values": {"KEY1": "value1", "KEY2": "value2"}}]
 
 set -euo pipefail
 
-echo "Creating/updating Modal secrets..."
+if [[ -z "${MODAL_ENVIRONMENT:-}" ]]; then
+    echo "Error: MODAL_ENVIRONMENT environment variable is not set"
+    exit 1
+fi
+
+echo "Creating/updating Modal secrets in environment: ${MODAL_ENVIRONMENT}"
 
 # Validate SECRETS_JSON is valid JSON
 if ! echo "${SECRETS_JSON}" | jq empty 2>/dev/null; then
@@ -47,12 +54,14 @@ echo "${SECRETS_JSON}" | jq -c '.[]' | while IFS= read -r secret; do
     done < <(echo "${secret}" | jq -c '.values | to_entries | .[]')
 
     # Create or update the secret using array expansion
-    # The --force flag will update if it exists
-    if modal secret create "${secret_name}" "${args[@]}" --force; then
-        echo "Secret ${secret_name} created/updated successfully"
-    else
-        echo "Warning: Failed to create secret ${secret_name}"
+    # The --force flag will update if it exists. A failure must abort the apply:
+    # Terraform would otherwise record the new secrets hash and never retry,
+    # leaving a cleared credential in place.
+    if ! uv run --directory "${DEPLOY_PATH}" modal secret create "${secret_name}" "${args[@]}" --force; then
+        echo "Error: Failed to create secret ${secret_name}"
+        exit 1
     fi
+    echo "Secret ${secret_name} created/updated successfully"
 done
 
 echo "All Modal secrets processed successfully"

@@ -1,0 +1,336 @@
+from __future__ import annotations
+
+import contextlib
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from .boot_events import BootPhaseError, BootPhaseName, PhaseScope
+from .constants import REPO_MANIFEST_FILE_PATH
+from .repo_config import (
+    RepoConfigError,
+    RepoEntry,
+    dump_repo_manifest,
+    load_repo_manifest,
+    parse_repositories,
+)
+from .repository_sync import RepositorySyncStatus
+from .runtime_config import BootMode, RepositoryConfig
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from .boot_events import BootEventLog
+    from .repository_hooks import RepositoryHooks
+    from .repository_sync import RepositorySynchronizer
+    from .tunnel_environment import TunnelEnvironment
+
+
+# Per-repository instructions the workspace manifest points at, in the names
+# the supported harnesses read natively. A harness that starts outside a
+# member may never load them on its own.
+INSTRUCTION_PATHS = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".claude/AGENTS.md",
+    ".claude/CLAUDE.md",
+    ".claude/rules",
+)
+
+
+@dataclass(frozen=True)
+class RepositoryBootResult:
+    git_sync_success: bool
+    repository_shas: list[dict[str, str]]
+    setup_success: bool | None
+    start_success: bool | None
+    repositories: tuple[RepoEntry, ...]
+    workdir: Path
+
+
+class RepositoryBoot:
+    """Coordinate repository boot ordering and fatal-versus-warning policy."""
+
+    def __init__(
+        self,
+        config: RepositoryConfig,
+        log: Any,
+        warnings: BootEventLog,
+        tunnel_environment: TunnelEnvironment,
+        hooks: RepositoryHooks,
+        synchronizer: RepositorySynchronizer,
+    ) -> None:
+        self.config = config
+        self.log = log
+        self.warnings = warnings
+        self.tunnel_environment = tunnel_environment
+        self.hooks = hooks
+        self.synchronizer = synchronizer
+        self.sandbox_id = config.sandbox_id
+        self.repo_owner = config.repo_owner
+        self.repo_name = config.repo_name
+        self.vcs_host = config.vcs_host
+        self.has_repository = config.has_repository
+        self.workspace_path = config.workspace_path
+        self.repo_path = config.repo_path
+        self.repo_config_error: str | None = None
+        self.repositories = self._parse_repositories()
+        self.is_multi_repo = len(self.repositories) > 1
+
+    @property
+    def base_branch(self) -> str:
+        return self.config.branch
+
+    def _parse_repositories(self) -> list[RepoEntry]:
+        self.repo_config_error = None
+        try:
+            return parse_repositories(
+                {"repositories": self.config.repositories, "base_sha": self.config.base_sha},
+                workspace_path=self.workspace_path,
+                scalar_owner=self.repo_owner,
+                scalar_name=self.repo_name,
+                scalar_branch=self.base_branch,
+            )
+        except RepoConfigError as error:
+            self.repo_config_error = str(error)
+            return []
+
+    def _opencode_workdir(self) -> Path:
+        if (
+            len(self.repositories) == 1
+            and self.repo_path.exists()
+            and (self.repo_path / ".git").exists()
+        ):
+            return self.repo_path
+        return self.workspace_path
+
+    def _adopt_persisted_base_shas(self) -> None:
+        """Keep the session-start commits an earlier boot of this disk discovered.
+
+        A restored checkout skips baseline discovery (HEAD may have moved), and
+        a provider that resumes with the create-time env hands over no base SHA
+        at all. The manifest the previous boot wrote carries the SHAs it found
+        after cloning; a repository that arrives without one takes it from
+        there. One it arrives with is kept.
+        """
+        persisted = {
+            (entry.owner.lower(), entry.name.lower()): entry.base_sha
+            for entry in load_repo_manifest(REPO_MANIFEST_FILE_PATH)
+            if entry.base_sha
+        }
+        if not persisted:
+            return
+        self.repositories = [
+            replace(entry, base_sha=persisted.get((entry.owner.lower(), entry.name.lower())))
+            if entry.base_sha is None
+            else entry
+            for entry in self.repositories
+        ]
+
+    def _write_repo_manifest(self) -> None:
+        try:
+            Path(REPO_MANIFEST_FILE_PATH).write_text(dump_repo_manifest(self.repositories))
+        except Exception as error:
+            self.log.warn("supervisor.repo_manifest_write_failed", exc=error)
+
+    def _instruction_entry(self, path: Path) -> str | None:
+        # A committed .claude symlink can point somewhere the sandbox user
+        # can't search; one unreadable entry must not fail the boot.
+        try:
+            if not path.exists():
+                return None
+            return str(path) + ("/" if path.is_dir() else "")
+        except OSError as error:
+            self.log.warn("workspace.instruction_path_unreadable", path=str(path), exc=error)
+            return None
+
+    def _write_workspace_manifest(self) -> None:
+        if not self.is_multi_repo:
+            return
+        primary = self.repositories[0]
+        lines = [
+            "<!-- Generated by Open-Inspect on every boot. Do not edit. -->",
+            "",
+            "# Workspace",
+            "",
+            f"This session spans multiple repositories, checked out side by side in "
+            f"`{self.workspace_path}` (table paths are relative to it):",
+            "",
+            "| Path | Repository | Base branch |",
+            "| --- | --- | --- |",
+        ]
+        lines.extend(
+            f"| `./{repo.name}/` | {repo.owner}/{repo.name} | `{repo.branch}` |"
+            for repo in self.repositories
+        )
+        lines.append("")
+        working_branch = self.config.working_branch_name.strip()
+        if working_branch:
+            lines.extend(
+                [f"All work happens on the branch `{working_branch}` in every repository.", ""]
+            )
+        member_docs = [
+            entry
+            for repo in self.repositories
+            for name in INSTRUCTION_PATHS
+            if (entry := self._instruction_entry(repo.path / name)) is not None
+        ]
+        if member_docs:
+            lines.extend(
+                [
+                    "Each repository's own instructions may not be loaded for you. Before "
+                    "working in a repository, read its entries below unless they are already "
+                    "in your context. A trailing `/` is a directory of rule files; a rule "
+                    "with `paths` frontmatter applies only to the files it matches:",
+                    "",
+                    *(f"- `{doc}`" for doc in member_docs),
+                    "",
+                ]
+            )
+        lines.extend(
+            [
+                "To open a pull request, call the `create-pull-request` tool once per repository "
+                f'with changes, passing its `repo` argument (e.g. `repo: "{primary.owner}/{primary.name}"`). '
+                "Calling it again from the same branch updates that repository's open pull "
+                "request; to open an additional pull request, create a new branch first. "
+                "For a stacked pull request, pass the previous pull request's head branch "
+                "as `baseBranch`.",
+                "",
+            ]
+        )
+        try:
+            (self.workspace_path / "AGENTS.md").write_text("\n".join(lines))
+            self.log.info("workspace.manifest_written", repo_count=len(self.repositories))
+        except Exception as error:
+            self.log.warn("workspace.manifest_write_failed", exc=error)
+
+    def prepare_tunnel_environment(self, boot_mode: BootMode) -> list[int]:
+        expected_ports = self.tunnel_environment.expected_ports()
+        if boot_mode is BootMode.SNAPSHOT_RESTORE or expected_ports:
+            self.tunnel_environment.clear_stale_file()
+        return expected_ports
+
+    @contextlib.contextmanager
+    def _phase(
+        self, boot_mode: BootMode, phase: BootPhaseName, repo: RepoEntry | None = None
+    ) -> Iterator[PhaseScope]:
+        """Report one boot phase, except in an image build, which nobody relays."""
+        if boot_mode is BootMode.BUILD:
+            yield PhaseScope()
+            return
+        with self.warnings.phase_scope(phase, repo=repo) as scope:
+            yield scope
+
+    async def boot(
+        self, boot_mode: BootMode, expected_tunnel_ports: list[int]
+    ) -> RepositoryBootResult:
+        if self.repo_config_error:
+            raise RuntimeError(f"invalid repository config: {self.repo_config_error}")
+        if boot_mode is BootMode.SNAPSHOT_RESTORE:
+            self._adopt_persisted_base_shas()
+        self._write_repo_manifest()
+        with self._phase(boot_mode, "sync") as sync_phase:
+            if self.repositories:
+                await self.synchronizer.ensure_credentials_configured()
+            sync_result = await self.synchronizer.sync(self.repositories, boot_mode)
+            self.repositories = list(sync_result.repositories)
+            git_sync_success = not sync_result.failures
+            if sync_result.failures:
+                if boot_mode in (BootMode.FRESH, BootMode.BUILD):
+                    messages = []
+                    if sync_result.timed_out:
+                        timed_out_names = ", ".join(
+                            f"{repo.owner}/{repo.name}" for repo in sync_result.timed_out
+                        )
+                        messages.append(f"git sync timed out for {timed_out_names}")
+                    if sync_result.non_timeout_failures:
+                        failed_names = ", ".join(
+                            f"{repo.owner}/{repo.name}" for repo in sync_result.non_timeout_failures
+                        )
+                        messages.append(f"git sync failed for {failed_names}")
+                    raise RuntimeError("; ".join(messages))
+                sync_phase.warning = True
+                for outcome in sync_result.outcomes:
+                    repo = outcome.repository
+                    if outcome.status is RepositorySyncStatus.SUCCEEDED:
+                        continue
+                    if outcome.status is RepositorySyncStatus.TIMED_OUT:
+                        message = (
+                            f"Timed out updating {repo.owner}/{repo.name} from origin; "
+                            "the checkout may be stale."
+                        )
+                    else:
+                        message = (
+                            f"Could not update {repo.owner}/{repo.name} from origin; "
+                            "the checkout may be stale."
+                        )
+                    self.warnings.record("sync", message, repo)
+        self._write_repo_manifest()
+
+        repository_shas: list[dict[str, str]] = []
+        if boot_mode is BootMode.BUILD and git_sync_success and self.repositories:
+            repository_shas = [
+                {
+                    "repoOwner": repo.owner,
+                    "repoName": repo.name,
+                    "baseSha": repo.base_sha or "",
+                }
+                for repo in self.repositories
+            ]
+            head_sha = repository_shas[0]["baseSha"]
+            if head_sha:
+                self.log.info(
+                    "git.sync_complete", head_sha=head_sha, repository_shas=repository_shas
+                )
+        setup_success: bool | None = None
+        if self.repositories and boot_mode in (BootMode.FRESH, BootMode.BUILD):
+            setup_success = True
+            for repo in self.repositories:
+                with self._phase(boot_mode, "setup", repo) as setup_phase:
+                    if await self.hooks.run_setup(repo, boot_mode):
+                        continue
+                    setup_success = False
+                    if boot_mode is BootMode.BUILD:
+                        raise RuntimeError(
+                            f"setup hook failed for {repo.owner}/{repo.name} in build mode"
+                        )
+                    setup_phase.warning = True
+                    self.warnings.record(
+                        "setup",
+                        f"setup.sh failed for {repo.owner}/{repo.name}; "
+                        "the session continues without it.",
+                        repo,
+                    )
+
+        start_success: bool | None = None
+        if self.repositories and boot_mode is not BootMode.BUILD:
+            await self.tunnel_environment.wait_until_ready(expected_tunnel_ports)
+            start_success = True
+            for index, repo in enumerate(self.repositories):
+                with self._phase(boot_mode, "start", repo) as start_phase:
+                    if await self.hooks.run_start(repo, boot_mode):
+                        continue
+                    start_success = False
+                    if index == 0:
+                        raise BootPhaseError(
+                            f"start hook failed for {repo.owner}/{repo.name}",
+                            phase="start",
+                            repo=repo,
+                        )
+                    start_phase.warning = True
+                    self.warnings.record(
+                        "start",
+                        f"start.sh failed for {repo.owner}/{repo.name}; "
+                        "the session continues without it.",
+                        repo,
+                    )
+
+        self._write_workspace_manifest()
+        return RepositoryBootResult(
+            git_sync_success=git_sync_success,
+            repository_shas=repository_shas,
+            setup_success=setup_success,
+            start_success=start_success,
+            repositories=tuple(self.repositories),
+            workdir=self._opencode_workdir(),
+        )

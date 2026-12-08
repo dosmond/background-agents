@@ -3,6 +3,8 @@
  */
 
 import type { GitHubAppConfig } from "../../auth/github-app";
+import type { CacheStore } from "@open-inspect/shared/cache-store";
+import type { BranchCacheConfig } from "../branch-cache";
 
 /**
  * Configuration for GitHubSourceControlProvider.
@@ -10,16 +12,22 @@ import type { GitHubAppConfig } from "../../auth/github-app";
 export interface GitHubProviderConfig {
   /** GitHub App configuration (required for push auth) */
   appConfig?: GitHubAppConfig;
-  /** KV namespace for caching installation tokens */
-  kvCache?: KVNamespace;
+  /** Cache store for caching installation tokens */
+  cacheStore?: CacheStore;
+  branchesCache?: BranchCacheConfig;
+  /** User-Agent value sent on outbound GitHub API requests */
+  userAgent?: string;
 }
 
 /**
  * Configuration for GitLabSourceControlProvider.
  */
 export interface GitLabProviderConfig {
+  branchesCache?: BranchCacheConfig;
   /** Personal access token for GitLab API access */
   accessToken: string;
   /** GitLab group namespace to scope repository listing (optional) */
   namespace?: string;
+  /** User-Agent value sent on outbound GitLab API requests */
+  userAgent?: string;
 }

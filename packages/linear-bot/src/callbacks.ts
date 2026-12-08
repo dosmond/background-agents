@@ -4,53 +4,59 @@
  */
 
 import { Hono } from "hono";
-import type { Env, CompletionCallback, ToolCallCallback } from "./types";
+import type { Env } from "./types";
+import type { AgentResponse } from "@open-inspect/shared/types/artifacts";
+import {
+  linearCompletionCallbackSchema,
+  linearToolCallCallbackSchema,
+  type LinearCompletionCallback,
+} from "@open-inspect/shared/types/session-api";
 import {
   getLinearClient,
   emitAgentActivity,
   postIssueComment,
   updateAgentSession,
+  fetchIssueDetails,
+  fetchIssueTeamIdWithApiKey,
+  type LinearApiClient,
 } from "./utils/linear-client";
 import { extractAgentResponse, formatAgentResponse } from "./completion/extractor";
-import { timingSafeEqual } from "@open-inspect/shared";
-import { computeHmacHex } from "./utils/crypto";
+import { resolveAppName } from "@open-inspect/shared/app-name";
 import { makePlan } from "./plan";
 import { createLogger } from "./logger";
+import { createStartCallbackRouter } from "./callbacks/start-callback";
+import { rejectInvalidCallback } from "./callbacks/reject-invalid-callback";
+import { lookupIssueSession } from "./kv-store";
 
 const log = createLogger("callback");
+const EVENT_SIZE_ERROR =
+  "The agent's response exceeded the event size limit and was not delivered in full.";
 
-export async function verifyCallbackSignature<T extends { signature: string }>(
-  payload: T,
-  secret: string
-): Promise<boolean> {
-  const { signature, ...data } = payload;
-  const expectedHex = await computeHmacHex(JSON.stringify(data), secret);
-  return timingSafeEqual(signature, expectedHex);
-}
-
-export function isValidPayload(payload: unknown): payload is CompletionCallback {
-  if (!payload || typeof payload !== "object") return false;
-  const p = payload as Record<string, unknown>;
-  return (
-    typeof p.sessionId === "string" &&
-    typeof p.messageId === "string" &&
-    typeof p.success === "boolean" &&
-    typeof p.timestamp === "number" &&
-    typeof p.signature === "string" &&
-    p.context !== null &&
-    typeof p.context === "object" &&
-    typeof (p.context as Record<string, unknown>).issueId === "string"
-  );
+export function formatCompletionComment(
+  appName: string,
+  success: boolean,
+  message: string
+): string {
+  return success
+    ? `## 🤖 ${appName} completed\n\n${message}`
+    : `## ⚠️ ${appName} encountered an issue\n\n${message}`;
 }
 
 export const callbacksRouter = new Hono<{ Bindings: Env }>();
+callbacksRouter.route("/", createStartCallbackRouter());
 
 callbacksRouter.post("/complete", async (c) => {
   const startTime = Date.now();
   const traceId = c.req.header("x-trace-id") || crypto.randomUUID();
-  const payload = await c.req.json();
+  let rawPayload: unknown;
+  try {
+    rawPayload = await c.req.json();
+  } catch {
+    return c.json({ error: "invalid payload" }, 400);
+  }
+  const parsed = linearCompletionCallbackSchema.safeParse(rawPayload);
 
-  if (!isValidPayload(payload)) {
+  if (!parsed.success) {
     log.warn("http.request", {
       trace_id: traceId,
       http_path: "/callbacks/complete",
@@ -61,31 +67,15 @@ callbacksRouter.post("/complete", async (c) => {
     });
     return c.json({ error: "invalid payload" }, 400);
   }
+  const payload = parsed.data;
 
-  if (!c.env.INTERNAL_CALLBACK_SECRET) {
-    log.error("http.request", {
-      trace_id: traceId,
-      http_path: "/callbacks/complete",
-      http_status: 500,
-      outcome: "error",
-      reject_reason: "secret_not_configured",
-      duration_ms: Date.now() - startTime,
-    });
-    return c.json({ error: "not configured" }, 500);
-  }
-
-  const isValid = await verifyCallbackSignature(payload, c.env.INTERNAL_CALLBACK_SECRET);
-  if (!isValid) {
-    log.warn("http.request", {
-      trace_id: traceId,
-      http_path: "/callbacks/complete",
-      http_status: 401,
-      outcome: "rejected",
-      reject_reason: "invalid_signature",
-      duration_ms: Date.now() - startTime,
-    });
-    return c.json({ error: "unauthorized" }, 401);
-  }
+  // Verify the original object because the signature covers its JSON key order.
+  const rejection = await rejectInvalidCallback(c, rawPayload, {
+    path: "/callbacks/complete",
+    traceId,
+    startTime,
+  });
+  if (rejection) return rejection;
 
   c.executionCtx.waitUntil(handleCompletionCallback(payload, c.env, traceId));
 
@@ -94,42 +84,51 @@ callbacksRouter.post("/complete", async (c) => {
 
 // ─── Tool Call Callback ──────────────────────────────────────────────────────
 
-export function formatToolAction(tool: string, args: Record<string, unknown>): string {
+/**
+ * Linear's Agent API requires `action`-typed activities to carry `action` and
+ * `parameter` fields (not `body`). The `action` is the verb shown in the UI,
+ * the `parameter` is the operand. Both fields must be present and non-empty.
+ */
+export function formatToolAction(
+  tool: string,
+  args: Record<string, unknown>
+): { action: string; parameter: string } {
   switch (tool) {
     case "edit_file":
     case "write_file":
-      return `Editing \`${args.filepath || args.path || "file"}\``;
+      return { action: "Edit", parameter: String(args.filepath || args.path || "file") };
     case "read_file":
-      return `Reading \`${args.filepath || args.path || "file"}\``;
+      return { action: "Read", parameter: String(args.filepath || args.path || "file") };
     case "bash":
     case "execute_command": {
       const cmd = String(args.command || args.cmd || "");
-      return `Running \`${cmd.length > 80 ? cmd.slice(0, 77) + "..." : cmd}\``;
+      return {
+        action: "Run",
+        parameter: cmd.length > 80 ? cmd.slice(0, 77) + "..." : cmd || "(no command)",
+      };
     }
-    default:
-      return `Using tool: ${tool}`;
+    default: {
+      const firstStringArg = Object.values(args).find((v) => typeof v === "string");
+      return {
+        action: tool,
+        parameter: firstStringArg ? String(firstStringArg).slice(0, 200) : "(no args)",
+      };
+    }
   }
-}
-
-export function isValidToolCallPayload(payload: unknown): payload is ToolCallCallback {
-  if (!payload || typeof payload !== "object") return false;
-  const p = payload as Record<string, unknown>;
-  return (
-    typeof p.sessionId === "string" &&
-    typeof p.tool === "string" &&
-    typeof p.timestamp === "number" &&
-    typeof p.signature === "string" &&
-    p.context !== null &&
-    typeof p.context === "object"
-  );
 }
 
 callbacksRouter.post("/tool_call", async (c) => {
   const startTime = Date.now();
   const traceId = c.req.header("x-trace-id") || crypto.randomUUID();
-  const payload = await c.req.json();
+  let rawPayload: unknown;
+  try {
+    rawPayload = await c.req.json();
+  } catch {
+    return c.json({ error: "invalid payload" }, 400);
+  }
+  const parsed = linearToolCallCallbackSchema.safeParse(rawPayload);
 
-  if (!isValidToolCallPayload(payload)) {
+  if (!parsed.success) {
     log.warn("http.request", {
       trace_id: traceId,
       http_path: "/callbacks/tool_call",
@@ -140,39 +139,23 @@ callbacksRouter.post("/tool_call", async (c) => {
     });
     return c.json({ error: "invalid payload" }, 400);
   }
+  const payload = parsed.data;
 
-  if (!c.env.INTERNAL_CALLBACK_SECRET) {
-    log.error("http.request", {
-      trace_id: traceId,
-      http_path: "/callbacks/tool_call",
-      http_status: 500,
-      outcome: "error",
-      reject_reason: "secret_not_configured",
-      duration_ms: Date.now() - startTime,
-    });
-    return c.json({ error: "not configured" }, 500);
-  }
-
-  const isValid = await verifyCallbackSignature(payload, c.env.INTERNAL_CALLBACK_SECRET);
-  if (!isValid) {
-    log.warn("http.request", {
-      trace_id: traceId,
-      http_path: "/callbacks/tool_call",
-      http_status: 401,
-      outcome: "rejected",
-      reject_reason: "invalid_signature",
-      session_id: payload.sessionId,
-      duration_ms: Date.now() - startTime,
-    });
-    return c.json({ error: "unauthorized" }, 401);
-  }
+  // Verify the original object because the signature covers its JSON key order.
+  const rejection = await rejectInvalidCallback(c, rawPayload, {
+    path: "/callbacks/tool_call",
+    traceId,
+    startTime,
+    sessionId: payload.sessionId,
+  });
+  if (rejection) return rejection;
 
   c.executionCtx.waitUntil(
     (async () => {
       const processStart = Date.now();
       const { context } = payload;
 
-      if (!context.agentSessionId || !context.organizationId) {
+      if (!context.agentSessionId || !context.organizationId || !context.appUserId) {
         log.debug("callback.tool_call", {
           trace_id: traceId,
           session_id: payload.sessionId,
@@ -198,7 +181,7 @@ callbacksRouter.post("/tool_call", async (c) => {
         return;
       }
 
-      const client = await getLinearClient(c.env, context.organizationId);
+      const client = await getLinearClient(c.env, context.organizationId, context.appUserId);
       if (!client) {
         log.warn("callback.tool_call", {
           trace_id: traceId,
@@ -214,11 +197,11 @@ callbacksRouter.post("/tool_call", async (c) => {
       }
 
       try {
-        const description = formatToolAction(payload.tool, payload.args);
+        const { action, parameter } = formatToolAction(payload.tool, payload.args);
         await emitAgentActivity(
           client,
           context.agentSessionId,
-          { type: "action", body: description },
+          { type: "action", action, parameter },
           true
         );
         log.info("callback.tool_call", {
@@ -248,8 +231,50 @@ callbacksRouter.post("/tool_call", async (c) => {
 
 // ─── Completion Callback ─────────────────────────────────────────────────────
 
+const COMPLETION_WITHHELD_MESSAGE =
+  "The coding session finished, but its results cannot be shared on this issue. Open the session in Open-Inspect to review them.";
+
+type DeliveryTeam = { linearTeamId: string } | { withheldReason: string };
+
+/**
+ * Admit completion content only for the issue's current Linear team. A signed launch team
+ * is evidence of where the session started, not of where the issue lives now; legacy
+ * callbacks without one fall back to the current team, whose scoped read fails closed.
+ */
+async function resolveDeliveryTeam(
+  env: Env,
+  sessionId: string,
+  context: LinearCompletionCallback["context"],
+  client: LinearApiClient | null
+): Promise<DeliveryTeam> {
+  let currentTeamId: string | null = null;
+  try {
+    if (client) {
+      const issue = await fetchIssueDetails(client, context.issueId);
+      currentTeamId = issue?.id === context.issueId ? issue.team.id.trim() || null : null;
+    } else if (env.LINEAR_API_KEY) {
+      currentTeamId = await fetchIssueTeamIdWithApiKey(env.LINEAR_API_KEY, context.issueId);
+    }
+  } catch {
+    currentTeamId = null;
+  }
+  if (!currentTeamId) return { withheldReason: "issue_team_unverified" };
+
+  let launchTeamId = context.linearTeamId?.trim();
+  if (!launchTeamId) {
+    const mapping = await lookupIssueSession(env, context.issueId);
+    if (mapping?.sessionId === sessionId && mapping.issueId === context.issueId) {
+      launchTeamId = mapping.linearTeamId?.trim();
+    }
+  }
+  if (launchTeamId && launchTeamId !== currentTeamId) {
+    return { withheldReason: "issue_team_changed" };
+  }
+  return { linearTeamId: currentTeamId };
+}
+
 async function handleCompletionCallback(
-  payload: CompletionCallback,
+  payload: LinearCompletionCallback,
   env: Env,
   traceId?: string
 ): Promise<void> {
@@ -257,40 +282,93 @@ async function handleCompletionCallback(
   const { sessionId, context } = payload;
 
   try {
-    // Extract rich agent response from events
-    const agentResponse = await extractAgentResponse(env, sessionId, payload.messageId, traceId);
+    const client =
+      context.organizationId && context.appUserId
+        ? await getLinearClient(env, context.organizationId, context.appUserId)
+        : null;
+    const deliveryTeam = await resolveDeliveryTeam(env, sessionId, context, client);
+    let agentResponse: AgentResponse | null = null;
+    let withheldReason = "withheldReason" in deliveryTeam ? deliveryTeam.withheldReason : null;
+    if ("linearTeamId" in deliveryTeam) {
+      try {
+        agentResponse = await extractAgentResponse(
+          env,
+          sessionId,
+          payload.messageId,
+          deliveryTeam.linearTeamId,
+          traceId
+        );
+      } catch {
+        withheldReason = "session_read_failed";
+      }
+    }
+    if (withheldReason) {
+      log.warn("callback.complete", {
+        trace_id: traceId,
+        session_id: sessionId,
+        issue_id: context.issueId,
+        outcome: "withheld",
+        skip_reason: withheldReason,
+        duration_ms: Date.now() - startTime,
+      });
+    }
 
     let message: string;
     let activityType: "response" | "error";
 
-    if (payload.success) {
+    if (!agentResponse) {
+      activityType = "error";
+      message = COMPLETION_WITHHELD_MESSAGE;
+    } else if (payload.success) {
       activityType = "response";
       message = formatAgentResponse(agentResponse);
     } else {
       activityType = "error";
+      const rawFailureReason = agentResponse.error || payload.error;
+      const failureReason = rawFailureReason
+        ? rawFailureReason === EVENT_SIZE_ERROR
+          ? rawFailureReason
+          : "Error details omitted for safety."
+        : undefined;
       if (agentResponse.textContent) {
-        message = `The agent encountered an error.\n\n${agentResponse.textContent.slice(0, 500)}`;
+        message = `The agent encountered an error${failureReason ? `: ${failureReason}` : "."}\n\n${agentResponse.textContent.slice(0, 500)}`;
       } else {
-        message = `The agent was unable to complete this task.`;
+        message = failureReason
+          ? `The agent encountered an error: ${failureReason}`
+          : "The agent was unable to complete this task.";
       }
     }
 
     // Emit via Agent API if we have session context
-    if (context.agentSessionId && context.organizationId) {
-      const client = await getLinearClient(env, context.organizationId);
+    if (context.agentSessionId && context.organizationId && context.appUserId) {
       if (client) {
-        await emitAgentActivity(client, context.agentSessionId, {
+        const activityDelivered = await emitAgentActivity(client, context.agentSessionId, {
           type: activityType,
           body: message,
         });
+        if (!activityDelivered) {
+          log.error("callback.complete", {
+            trace_id: traceId,
+            session_id: sessionId,
+            issue_id: context.issueId,
+            issue_identifier: context.issueIdentifier,
+            agent_session_id: context.agentSessionId,
+            outcome: "error",
+            agent_success: payload.success,
+            delivery: "agent_activity",
+            delivery_outcome: "error",
+            duration_ms: Date.now() - startTime,
+          });
+          return;
+        }
 
         // Update plan to completed/failed
         await updateAgentSession(client, context.agentSessionId, {
-          plan: makePlan(payload.success ? "completed" : "failed"),
+          plan: makePlan(payload.success && agentResponse ? "completed" : "failed"),
         });
 
         // Update externalUrls with PR link if available
-        const prArtifact = agentResponse.artifacts.find((a) => a.type === "pr" && a.url);
+        const prArtifact = agentResponse?.artifacts.find((a) => a.type === "pr" && a.url);
         if (prArtifact) {
           const urls = [
             { label: "View Session", url: `${env.WEB_APP_URL}/session/${sessionId}` },
@@ -306,10 +384,10 @@ async function handleCompletionCallback(
           issue_identifier: context.issueIdentifier,
           agent_session_id: context.agentSessionId,
           outcome: payload.success ? "success" : "failed",
-          has_pr: agentResponse.artifacts.some((a) => a.type === "pr" && a.url),
+          has_pr: Boolean(prArtifact),
           agent_success: payload.success,
-          tool_call_count: agentResponse.toolCalls.length,
-          artifact_count: agentResponse.artifacts.length,
+          tool_call_count: agentResponse?.toolCalls.length ?? 0,
+          artifact_count: agentResponse?.artifacts.length ?? 0,
           delivery: "agent_activity",
           delivery_outcome: "success",
           duration_ms: Date.now() - startTime,
@@ -333,9 +411,7 @@ async function handleCompletionCallback(
       return;
     }
 
-    const commentBody = payload.success
-      ? `## 🤖 Open-Inspect completed\n\n${message}`
-      : `## ⚠️ Open-Inspect encountered an issue\n\n${message}`;
+    const commentBody = formatCompletionComment(resolveAppName(env), payload.success, message);
 
     const result = await postIssueComment(env.LINEAR_API_KEY, context.issueId, commentBody);
 

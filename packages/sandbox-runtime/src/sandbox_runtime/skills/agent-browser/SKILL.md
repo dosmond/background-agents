@@ -5,6 +5,7 @@ Use `agent-browser` from bash when you need visual verification in the sandbox.
 ## When To Use It
 
 - Capture screenshots of a UI before or after a change
+- Record short interaction videos that upload to the session
 - Compare two states with a visual diff
 - Inspect accessibility structure or page snapshots
 
@@ -18,6 +19,25 @@ agent-browser diff screenshot --baseline /tmp/before.png -o /tmp/diff.png
 ```
 
 Prefer `--json` when you need machine-readable output such as a saved path.
+
+## Performance, Memory and Lighthouse: Chrome DevTools
+
+Use `chrome-devtools` only to find out why a page is slow, take a memory snapshot, run a Lighthouse
+audit, or inspect CSS rules. It attaches to agent-browser's Chrome and sees only what happens after
+it attaches.
+
+```bash
+chrome-devtools start --wsEndpoint="$(agent-browser get cdp-url)"
+chrome-devtools list_pages      # your page's id
+chrome-devtools performance_start_trace <page-id>   # reloads the page
+chrome-devtools performance_analyze_insight <page-id> <insight-set-id> <insight>  # ids from the trace
+chrome-devtools stop            # agent-browser's Chrome stays open
+```
+
+The trace, `navigate_page` and `lighthouse_audit` (unless `--mode snapshot`) reload the page and
+lose unsaved input. Always `start` with `--wsEndpoint` first: it has no Chrome of its own. For
+memory snapshots, Lighthouse and CSS, see
+`/opt/openinspect/tools/node_modules/chrome-devtools-mcp/skills/chrome-devtools-cli/SKILL.md`.
 
 ## Uploading Screenshots
 
@@ -38,3 +58,42 @@ upload-media /tmp/current.png \
 2. Make or verify the UI change.
 3. Upload the screenshot with `upload-media`.
 4. When useful, upload before/after/diff images as separate artifacts.
+
+## Recording Videos
+
+Use `agent-browser record` for browser recordings. Record to an `.mp4` path so `agent-browser`
+encodes a silent MP4, then probe actual dimensions/duration with `ffprobe` and upload with
+`upload-media`.
+
+```bash
+set -e
+agent-browser open "http://127.0.0.1:3000/checkout"
+agent-browser set viewport 1440 900
+agent-browser snapshot -i
+STARTED_AT_MS=$(date +%s%3N)
+agent-browser record start /tmp/opencode/checkout-flow.mp4
+recording_started=1
+trap 'if [ "${recording_started:-0}" = "1" ]; then agent-browser record stop || true; fi' EXIT
+
+interaction_exit_code=0
+agent-browser click "[data-testid=continue]" || interaction_exit_code=$?
+agent-browser wait 1000 || interaction_exit_code=$?
+
+agent-browser record stop
+recording_started=0
+trap - EXIT
+ENDED_AT_MS=$(date +%s%3N)
+exit "$interaction_exit_code"
+```
+
+When recording manually, always pair `agent-browser record start /tmp/opencode/demo.mp4` with
+`agent-browser record stop`, then probe and upload the resulting MP4. Use the `record-video` skill
+when you need the complete metadata and upload command pattern.
+
+```bash
+ffprobe -v error -print_format json -show_streams -show_format /tmp/opencode/demo.mp4
+```
+
+Use stable selectors like `[data-testid=...]`, `[data-clear-completed]`, or `#todo-title` when
+possible. Run `agent-browser snapshot -i` before recording if labels or selectors are uncertain. Do
+not leave a recording active after completing the interaction.

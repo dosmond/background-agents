@@ -2,6 +2,7 @@
 
 import { useTheme } from "next-themes";
 import { useEffect } from "react";
+import { colorSchemeOf, type ColorScheme } from "@/lib/color-themes";
 import {
   useSyntaxHighlightPreferences,
   HLJS_THEME_REGISTRY,
@@ -22,9 +23,9 @@ export function SyntaxHighlightTheme() {
 
   useEffect(() => {
     // Determine which color scheme is active
-    let activeScheme: "light" | "dark";
+    let activeScheme: ColorScheme;
     if (colorSchemeMode === "system") {
-      activeScheme = (resolvedTheme as "light" | "dark") ?? "light";
+      activeScheme = colorSchemeOf(resolvedTheme) ?? "light";
     } else {
       activeScheme = colorSchemeMode;
     }

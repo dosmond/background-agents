@@ -5,45 +5,143 @@
  * This ensures high performance even with hundreds of concurrent sessions.
  */
 
+// Shared between SCHEMA_SQL (fresh DOs) and migration 31 (existing DOs) so
+// the two paths can never diverge.
+const SESSION_REPOSITORIES_TABLE_SQL = `CREATE TABLE IF NOT EXISTS session_repositories (
+  position INTEGER NOT NULL,
+  repo_owner TEXT NOT NULL,
+  repo_name TEXT NOT NULL,
+  repo_id INTEGER,
+  base_branch TEXT NOT NULL,
+  branch_name TEXT,                                 -- Working branch (set after first push to this repo)
+  base_sha TEXT,
+  current_sha TEXT,
+  PRIMARY KEY (repo_owner, repo_name)
+)`;
+
+const ATTACHMENTS_TABLE_SQL = `CREATE TABLE IF NOT EXISTS attachments (
+  id TEXT PRIMARY KEY,
+  mime_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  object_key TEXT NOT NULL,
+  message_id TEXT,
+  cleanup_claimed_at INTEGER,
+  created_at INTEGER NOT NULL
+)`;
+
+const SESSION_DIFF_TABLE_SQL = `CREATE TABLE IF NOT EXISTS session_diff (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  revision_id TEXT,
+  trigger_message_id TEXT,
+  bundle_json TEXT,
+  captured_at INTEGER,
+  last_error TEXT,
+  error_at INTEGER,
+  updated_at INTEGER NOT NULL
+);`;
+
+const SESSION_ALARM_STATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS session_alarm_state (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  pending_deadline INTEGER,
+  in_flight_deadline INTEGER,
+  cancelled INTEGER NOT NULL DEFAULT 0
+);`;
+
+const TERMINAL_MESSAGE_PROJECTION_TABLE_SQL = `CREATE TABLE IF NOT EXISTS terminal_message_projection_pending (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  message_id TEXT NOT NULL,
+  message_created_at INTEGER NOT NULL,
+  completed_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at INTEGER NOT NULL
+);`;
+
+const STEP_USAGE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS step_usage (
+  id TEXT PRIMARY KEY,
+  message_id TEXT,
+  model TEXT,
+  harness TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  reasoning_tokens INTEGER,
+  cache_read_tokens INTEGER,
+  cache_write_tokens INTEGER,
+  total_tokens INTEGER,
+  step_cost_usd REAL,
+  message_cost_usd REAL,
+  is_subtask INTEGER NOT NULL DEFAULT 0,
+  child_session_id TEXT,
+  task_call_id TEXT,
+  reason TEXT,
+  created_at INTEGER NOT NULL
+)`;
+
+const SESSION_COST_DAILY_TABLE_SQL = `CREATE TABLE IF NOT EXISTS session_cost_daily (
+  day_index INTEGER PRIMARY KEY,
+  cost_usd REAL NOT NULL
+)`;
+
 export const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS sandbox_preservation (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sandbox_bootstrap (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  sandbox_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  env TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
 -- Core session state
 CREATE TABLE IF NOT EXISTS session (
   id TEXT PRIMARY KEY,                              -- Same as DO ID
   session_name TEXT,                                -- External session name for WebSocket routing
   title TEXT,                                       -- Session/PR title
-  repo_owner TEXT NOT NULL,                         -- e.g., "acme-corp"
-  repo_name TEXT NOT NULL,                          -- e.g., "web-app"
+  repo_owner TEXT,                                  -- e.g., "acme-corp"; NULL for no-repo sessions
+  repo_name TEXT,                                   -- e.g., "web-app"; NULL for no-repo sessions
   repo_id INTEGER,                                  -- GitHub repository ID (stable)
-  base_branch TEXT NOT NULL DEFAULT 'main',          -- Base branch for PRs
+  base_branch TEXT,                                 -- Base branch for PRs; NULL for no-repo sessions
   branch_name TEXT,                                 -- Working branch (set after first commit)
   base_sha TEXT,                                    -- SHA of base branch at session start
   current_sha TEXT,                                 -- Current HEAD SHA
-  opencode_session_id TEXT,                         -- OpenCode session ID (for 1:1 mapping)
-  cursor_session_id TEXT,                           -- Cursor CLI session ID for --resume
+  agent_session_id TEXT,                            -- The agent's own conversation id (1:1 mapping)
+  harness TEXT NOT NULL DEFAULT 'opencode',         -- Agent harness: 'opencode' | 'claude'; fixed at create
   model TEXT DEFAULT 'anthropic/claude-haiku-4-5',   -- LLM model to use
   reasoning_effort TEXT,                            -- Session-level reasoning effort default
-  provider_mode TEXT NOT NULL DEFAULT 'cursor',     -- 'cursor' or 'provider'
-  provider_fallback_until_ms INTEGER,               -- When provider cooldown expires
-  provider_fallback_reason TEXT,                    -- Why provider fallback is active
   status TEXT DEFAULT 'created',                    -- 'created', 'active', 'completed', 'failed', 'archived', 'cancelled'
+  status_revision INTEGER NOT NULL DEFAULT 1,
   parent_session_id TEXT,                           -- Parent session ID (NULL for top-level)
   spawn_source TEXT NOT NULL DEFAULT 'user',        -- 'user' or 'agent'
   spawn_depth INTEGER NOT NULL DEFAULT 0,           -- 0 for top-level, parent.depth + 1 for children
   code_server_enabled INTEGER NOT NULL DEFAULT 0,   -- 0 = disabled, 1 = enabled (opt-in)
+  vnc_enabled INTEGER NOT NULL DEFAULT 0,           -- 0 = disabled, 1 = enabled (opt-in)
   total_cost REAL NOT NULL DEFAULT 0,              -- Running session cost from step_finish events
   sandbox_settings TEXT DEFAULT NULL,               -- JSON blob of SandboxSettings (resolved at session creation)
+  max_cost_usd REAL,                                -- Mutable effective session cost limit; NULL = unlimited
+  budget_exhausted INTEGER NOT NULL DEFAULT 0,      -- Pauses prompt admission and dispatch
+  environment_id TEXT,                              -- Launch environment provenance; NULL for repo-launched/ad-hoc sessions
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  CHECK (
+    (repo_owner IS NULL) = (repo_name IS NULL)
+    AND (
+      repo_owner IS NOT NULL
+      OR (repo_id IS NULL AND base_branch IS NULL)
+    )
+  )
 );
 
 -- Participants in the session
 CREATE TABLE IF NOT EXISTS participants (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
+  canonical_user_id TEXT,                           -- D1 users.id of the participant's account; NULL for unmapped integration authors
   scm_user_id TEXT,                                 -- SCM numeric ID
   scm_login TEXT,                                   -- SCM username
   scm_email TEXT,                                   -- For git commit attribution
   scm_name TEXT,                                    -- Display name for git commits
+  auth_name TEXT,                                   -- Dormant legacy profile snapshot; retained for schema compatibility
   role TEXT NOT NULL DEFAULT 'member',              -- 'owner', 'member'
   -- Token storage (AES-GCM encrypted)
   scm_access_token_encrypted TEXT,
@@ -59,14 +157,22 @@ CREATE TABLE IF NOT EXISTS participants (
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
   author_id TEXT NOT NULL,
+  author_canonical_user_id TEXT,                    -- Author's account when queued; NULL for Autofix turns and authors without one
   content TEXT NOT NULL,
   source TEXT NOT NULL,                             -- 'web', 'slack', 'extension', 'github'
   model TEXT,                                       -- LLM model for this specific message (per-message override)
   reasoning_effort TEXT,                            -- Per-message reasoning effort override
   attachments TEXT,                                 -- JSON array
   callback_context TEXT,                            -- JSON callback context for Slack follow-up notifications
+  client_request_id TEXT,                           -- Web-client idempotency key
+  request_fingerprint TEXT,                         -- Participant-scoped canonical request hash
+  autofix_feedback_key TEXT,                        -- Stable provider feedback identity for idempotency
+  autofix_pr_key TEXT,                              -- Stable provider PR identity for rolling attempt limits
+  origin_context TEXT,                              -- Typed JSON describing the external feedback origin
   status TEXT DEFAULT 'pending',                    -- 'pending', 'processing', 'completed', 'failed'
   error_message TEXT,                               -- If status='failed'
+  stop_confirmation_deadline INTEGER,               -- Blocks dispatch until stop is confirmed or times out
+  reported_cost_usd REAL NOT NULL DEFAULT 0,        -- Highest cumulative cost the runtime reported for this turn
   created_at INTEGER NOT NULL,
   started_at INTEGER,                               -- When processing began
   completed_at INTEGER,                             -- When processing finished
@@ -79,17 +185,30 @@ CREATE TABLE IF NOT EXISTS events (
   type TEXT NOT NULL,                               -- 'tool_call', 'tool_result', 'token', 'error', 'git_sync'
   data TEXT NOT NULL,                               -- JSON payload
   message_id TEXT,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  timeline_sequence INTEGER NOT NULL UNIQUE
 );
 
--- Artifacts (PRs, screenshots, preview URLs, recordings)
+-- Per-step usage, distinct from the timeline and from cumulative session cost.
+${STEP_USAGE_TABLE_SQL};
+
+-- Session cost per UTC day it was incurred (day index = epoch ms / 86400000).
+${SESSION_COST_DAILY_TABLE_SQL};
+
+-- Artifacts (PRs, screenshots, video recordings, preview URLs)
 CREATE TABLE IF NOT EXISTS artifacts (
   id TEXT PRIMARY KEY,
-  type TEXT NOT NULL,                               -- 'pr', 'screenshot', 'preview', 'branch', 'recording'
+  type TEXT NOT NULL,                               -- validated by shared artifactTypeSchema
   url TEXT,
   metadata TEXT,                                    -- JSON
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL                       -- last content change (PR lifecycle updates)
 );
+
+-- User session attachments stored in the media bucket (chat composer attachments).
+-- message_id is set once a message references the attachment; unreferenced rows are
+-- pruned (with their R2 objects) after a TTL.
+${ATTACHMENTS_TABLE_SQL};
 
 -- Sandbox state
 CREATE TABLE IF NOT EXISTS sandbox (
@@ -98,9 +217,12 @@ CREATE TABLE IF NOT EXISTS sandbox (
   modal_object_id TEXT,                             -- Legacy provider object ID (Modal object ID or Daytona handle)
   snapshot_id TEXT,
   snapshot_image_id TEXT,                           -- Modal Image ID for filesystem snapshot restoration
+  snapshot_runtime_version TEXT,                    -- SANDBOX_VERSION that produced snapshot_image_id (restore compatibility floor)
+  runtime_version TEXT,                             -- SANDBOX_VERSION reported by the running sandbox
   auth_token TEXT,                                  -- Token for sandbox to authenticate back to control plane
   auth_token_hash TEXT,                             -- SHA-256 hash of sandbox auth token (preferred)
-  status TEXT DEFAULT 'pending',                    -- 'pending', 'spawning', 'connecting', 'warming', 'syncing', 'ready', 'running', 'stale', 'snapshotting', 'stopped', 'failed'
+  -- Default must match DEFAULT_SANDBOX_STATUS (sandbox/sandbox-status.ts).
+  status TEXT DEFAULT 'pending',                    -- 'pending', 'spawning', 'connecting', 'warming', 'ready', 'stale', 'snapshotting', 'stopped', 'failed'
   git_sync_status TEXT DEFAULT 'pending',           -- 'pending', 'in_progress', 'completed', 'failed'
   last_heartbeat INTEGER,
   last_activity INTEGER,                            -- Last activity timestamp for inactivity-based snapshot
@@ -110,11 +232,36 @@ CREATE TABLE IF NOT EXISTS sandbox (
   last_spawn_failure INTEGER,                       -- Timestamp of last spawn failure
   code_server_url TEXT,                             -- Code-server tunnel URL (rotates on wake/restore)
   code_server_password TEXT,                        -- Code-server password (rotates on each wake/restore)
+  vnc_url TEXT,                                     -- noVNC tunnel URL (rotates on wake/restore)
+  vnc_password TEXT,                                -- VNC password (rotates on each wake/restore)
   tunnel_urls TEXT,                                 -- JSON mapping of port -> tunnel URL for extra ports
   ttyd_url TEXT,                                    -- ttyd proxy tunnel URL
   ttyd_token TEXT,                                  -- Encrypted JWT token for ttyd auth
+  active_socket_id TEXT,                            -- Bridge socket the session dispatches to (socket:<id> tag)
+  boot_phase TEXT,                                  -- JSON SandboxBootPhase the runtime last reported; NULL once ready
+  boot_seq INTEGER,                                 -- Sequence of that report, for de-duplicating resends
+  fenced INTEGER NOT NULL DEFAULT 0,                -- 1 once the generation's credentials were revoked for good (boot budget)
+  startup_rejected INTEGER NOT NULL DEFAULT 0,        -- rejected startup retains a cleanup obligation
   created_at INTEGER NOT NULL
 );
+
+-- Member repositories for multi-repo sessions, in position order
+-- (position 0 = primary, mirrored into session.repo_owner/repo_name).
+-- Pre-feature sessions have no rows; readers synthesize a one-entry list
+-- from the session scalar columns. Per-repo git state columns are written
+-- by push handling from PR-5 onward; until then the position-0 row is
+-- overlaid with the session scalar branch/sha columns at read time.
+${SESSION_REPOSITORIES_TABLE_SQL};
+
+-- Latest durable checkout diff bundle. Source patches live only in this bounded row.
+${SESSION_DIFF_TABLE_SQL}
+
+-- Runtime alarm recovery source for hosts that can be adopted by another process.
+${SESSION_ALARM_STATE_TABLE_SQL}
+
+-- A terminal message whose D1 projection has not landed yet. Only the newest
+-- is kept: the projection is monotonic, so an older one would be a no-op.
+${TERMINAL_MESSAGE_PROJECTION_TABLE_SQL}
 
 -- WebSocket client mapping for hibernation recovery
 CREATE TABLE IF NOT EXISTS ws_client_mapping (
@@ -122,20 +269,38 @@ CREATE TABLE IF NOT EXISTS ws_client_mapping (
   participant_id TEXT NOT NULL,
   client_id TEXT,
   created_at INTEGER NOT NULL,
+  authorization_expires_at INTEGER NOT NULL,
   FOREIGN KEY (participant_id) REFERENCES participants(id)
 );
+`;
 
--- Indexes for common queries
+// Indexes run only after migrations so they can safely reference columns that
+// do not exist in legacy tables. Migration-specific index creation remains in
+// the relevant migration so partially applied upgrades stay idempotent.
+const INDEXES_SQL = `
 CREATE INDEX IF NOT EXISTS idx_messages_status ON messages(status);
 CREATE INDEX IF NOT EXISTS idx_messages_author ON messages(author_id);
+CREATE INDEX IF NOT EXISTS idx_messages_created_at_id ON messages(created_at DESC, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_request_id
+ON messages(client_request_id) WHERE client_request_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_one_processing
+ON messages(status) WHERE status = 'processing';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_autofix_feedback
+ON messages(autofix_feedback_key) WHERE autofix_feedback_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_autofix_pr_created
+ON messages(autofix_pr_key, created_at) WHERE autofix_pr_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_events_message ON events(message_id);
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(type);
 CREATE INDEX IF NOT EXISTS idx_events_created_at ON events(created_at, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_events_timeline_sequence ON events(timeline_sequence);
+CREATE INDEX IF NOT EXISTS idx_step_usage_message ON step_usage(message_id);
+CREATE INDEX IF NOT EXISTS idx_step_usage_created ON step_usage(created_at, id);
 CREATE INDEX IF NOT EXISTS idx_participants_user ON participants(user_id);
 `;
 
 import { createLogger } from "../logger";
-import type { SqlStorage } from "./repository";
+import type { SqlStorage } from "./sql-storage";
+import { MS_PER_DAY } from "../db/utc-day";
 
 const schemaLog = createLogger("schema");
 
@@ -151,6 +316,32 @@ export interface SchemaMigration {
   readonly id: number;
   readonly description: string;
   readonly run: string | ((sql: SqlStorage) => void);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseSqlColumnNames(rows: unknown[]): string[] {
+  return rows.map((row, index) => {
+    if (!isRecord(row) || typeof row.name !== "string") {
+      throw new TypeError(
+        `Invalid SQLite column metadata at row ${index}: expected an object with a string name`
+      );
+    }
+    return row.name;
+  });
+}
+
+function parseAppliedMigrationIds(rows: unknown[]): number[] {
+  return rows.map((row, index) => {
+    if (!isRecord(row) || typeof row.id !== "number") {
+      throw new TypeError(
+        `Invalid schema migration metadata at row ${index}: expected an object with a numeric id`
+      );
+    }
+    return row.id;
+  });
 }
 
 /**
@@ -196,10 +387,9 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
     id: 7,
     description: "Add refresh_token_encrypted to participants",
     run: (sql) => {
-      const columns = sql.exec("PRAGMA table_info(participants)").toArray() as Array<{
-        name: string;
-      }>;
-      const names = new Set(columns.map((c) => c.name));
+      const names = new Set(
+        parseSqlColumnNames(sql.exec("PRAGMA table_info(participants)").toArray())
+      );
       // Fresh DOs (post-rename) already have scm_refresh_token_encrypted from SCHEMA_SQL.
       // Only add the old column name on pre-rename DOs that need migration 20 to rename it.
       if (
@@ -284,10 +474,9 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
     id: 20,
     description: "Rename github_* columns to scm_* in participants",
     run: (sql) => {
-      const columns = sql.exec("PRAGMA table_info(participants)").toArray() as Array<{
-        name: string;
-      }>;
-      const columnNames = new Set(columns.map((c) => c.name));
+      const columnNames = new Set(
+        parseSqlColumnNames(sql.exec("PRAGMA table_info(participants)").toArray())
+      );
 
       const renames: [string, string][] = [
         ["github_user_id", "scm_user_id"],
@@ -320,10 +509,11 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
     description: "Drop scm_provider from session and participants (now deployment-level)",
     run: (sql) => {
       for (const table of ["session", "participants"] as const) {
-        const columns = sql.exec(`PRAGMA table_info(${table})`).toArray() as Array<{
-          name: string;
-        }>;
-        if (columns.some((c) => c.name === "scm_provider")) {
+        if (
+          parseSqlColumnNames(sql.exec(`PRAGMA table_info(${table})`).toArray()).includes(
+            "scm_provider"
+          )
+        ) {
           sql.exec(`ALTER TABLE ${table} DROP COLUMN scm_provider`);
         }
       }
@@ -331,39 +521,18 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
   },
   {
     id: 24,
-    description: "Add provider_mode to session",
-    run: `ALTER TABLE session ADD COLUMN provider_mode TEXT NOT NULL DEFAULT 'cursor'`,
-  },
-  {
-    id: 25,
-    description: "Add provider_fallback_until_ms to session",
-    run: `ALTER TABLE session ADD COLUMN provider_fallback_until_ms INTEGER`,
-  },
-  {
-    id: 26,
-    description: "Add provider_fallback_reason to session",
-    run: `ALTER TABLE session ADD COLUMN provider_fallback_reason TEXT`,
-  },
-  {
-    id: 27,
-    description: "Add cursor_session_id to session",
-    run: `ALTER TABLE session ADD COLUMN cursor_session_id TEXT`,
-  },
-  {
-    id: 28,
     description: "Rename repo_default_branch to base_branch in session",
     run: (sql) => {
-      const columns = sql.exec("PRAGMA table_info(session)").toArray() as Array<{
-        name: string;
-      }>;
-      const columnNames = new Set(columns.map((c) => c.name));
+      const columnNames = new Set(
+        parseSqlColumnNames(sql.exec("PRAGMA table_info(session)").toArray())
+      );
       if (columnNames.has("repo_default_branch") && !columnNames.has("base_branch")) {
         sql.exec(`ALTER TABLE session RENAME COLUMN repo_default_branch TO base_branch`);
       }
     },
   },
   {
-    id: 29,
+    id: 25,
     description: "Add parent session tracking",
     run: `
       ALTER TABLE session ADD COLUMN parent_session_id TEXT;
@@ -372,7 +541,7 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
     `,
   },
   {
-    id: 30,
+    id: 26,
     description: "Add code-server fields to sandbox",
     // Two ALTER TABLE statements — partial failure is safe because runMigration()
     // handles "column already exists" errors, so re-running is idempotent.
@@ -382,7 +551,7 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
     `,
   },
   {
-    id: 31,
+    id: 27,
     description: "Add code_server_enabled to session",
     run: `ALTER TABLE session ADD COLUMN code_server_enabled INTEGER NOT NULL DEFAULT 0`,
   },
@@ -407,7 +576,290 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
     description: "Add total_cost to session",
     run: `ALTER TABLE session ADD COLUMN total_cost REAL NOT NULL DEFAULT 0`,
   },
+  {
+    id: 31,
+    description: "Add session_repositories table for multi-repo sessions",
+    run: SESSION_REPOSITORIES_TABLE_SQL,
+  },
+  {
+    id: 32,
+    description: "Add environment_id to session (launch environment provenance)",
+    run: `ALTER TABLE session ADD COLUMN environment_id TEXT`,
+  },
+  {
+    id: 33,
+    description: "Add auth_name to participants (provider-agnostic presence display name)",
+    run: `ALTER TABLE participants ADD COLUMN auth_name TEXT`,
+  },
+  {
+    id: 34,
+    description: "Add updated_at to artifacts (PR lifecycle tracking)",
+    // SQLite cannot ADD COLUMN with NOT NULL and no default, so migrated DOs
+    // get a nullable column plus a backfill; fresh DOs get NOT NULL from
+    // SCHEMA_SQL and createArtifact always writes it.
+    run: (sql) => {
+      runMigration(sql, `ALTER TABLE artifacts ADD COLUMN updated_at INTEGER`);
+      sql.exec(`UPDATE artifacts SET updated_at = created_at WHERE updated_at IS NULL`);
+    },
+  },
+  {
+    id: 35,
+    description: "Create attachments table",
+    run: ATTACHMENTS_TABLE_SQL,
+  },
+  {
+    id: 36,
+    description: "Add durable latest session diff bundle",
+    run: SESSION_DIFF_TABLE_SQL,
+  },
+  {
+    id: 37,
+    description: "Add canonical D1 user reference to participants",
+    run: `ALTER TABLE participants ADD COLUMN canonical_user_id TEXT`,
+  },
+  {
+    id: 38,
+    description: "Add stable event timeline sequence",
+    run: (sql) => {
+      runMigration(sql, `ALTER TABLE events ADD COLUMN timeline_sequence INTEGER`);
+      sql.exec(`UPDATE events SET timeline_sequence = rowid WHERE timeline_sequence IS NULL`);
+      sql.exec(
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_events_timeline_sequence ON events(timeline_sequence)`
+      );
+    },
+  },
+  {
+    id: 39,
+    description: "Add VNC fields",
+    run: (sql) => {
+      runMigration(sql, `ALTER TABLE sandbox ADD COLUMN vnc_url TEXT`);
+      runMigration(sql, `ALTER TABLE sandbox ADD COLUMN vnc_password TEXT`);
+      runMigration(sql, `ALTER TABLE session ADD COLUMN vnc_enabled INTEGER NOT NULL DEFAULT 0`);
+    },
+  },
+  {
+    id: 40,
+    description: "Add web prompt idempotency fields",
+    run: (sql) => {
+      runMigration(sql, `ALTER TABLE messages ADD COLUMN client_request_id TEXT`);
+      runMigration(sql, `ALTER TABLE messages ADD COLUMN request_fingerprint TEXT`);
+      sql.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_request_id
+        ON messages(client_request_id) WHERE client_request_id IS NOT NULL`);
+    },
+  },
+  {
+    id: 41,
+    description: "Add dedicated stop confirmation deadline",
+    run: `ALTER TABLE messages ADD COLUMN stop_confirmation_deadline INTEGER`,
+  },
+  {
+    id: 42,
+    description: "Allow only one processing message per session",
+    run: (sql) => {
+      // Preserve the oldest claim as the likely active execution and requeue later claims.
+      const duplicateProcessingMessages = `SELECT id FROM (
+          SELECT id, ROW_NUMBER() OVER (
+            ORDER BY COALESCE(started_at, created_at), created_at, rowid
+          ) AS processing_order
+          FROM messages
+          WHERE status = 'processing'
+        ) WHERE processing_order > 1`;
+      sql.exec(`DELETE FROM events
+        WHERE type = 'user_message'
+          AND id = 'user_message:' || message_id
+          AND message_id IN (${duplicateProcessingMessages})`);
+      sql.exec(`UPDATE messages
+        SET status = 'pending', started_at = NULL
+        WHERE id IN (${duplicateProcessingMessages})`);
+      sql.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_one_processing
+        ON messages(status) WHERE status = 'processing'`);
+    },
+  },
+  {
+    id: 43,
+    description: "Persist session alarm scheduling state",
+    run: SESSION_ALARM_STATE_TABLE_SQL,
+  },
+  {
+    id: 44,
+    description: "Record sandbox runtime version and stamp it on snapshots",
+    run: (sql) => {
+      runMigration(sql, `ALTER TABLE sandbox ADD COLUMN runtime_version TEXT`);
+      runMigration(sql, `ALTER TABLE sandbox ADD COLUMN snapshot_runtime_version TEXT`);
+    },
+  },
+  {
+    id: 45,
+    description: "Add Autofix message admission metadata",
+    run: (sql) => {
+      runMigration(sql, `ALTER TABLE messages ADD COLUMN autofix_feedback_key TEXT`);
+      runMigration(sql, `ALTER TABLE messages ADD COLUMN autofix_pr_key TEXT`);
+      runMigration(sql, `ALTER TABLE messages ADD COLUMN origin_context TEXT`);
+      sql.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_autofix_feedback
+        ON messages(autofix_feedback_key) WHERE autofix_feedback_key IS NOT NULL`);
+      sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_autofix_pr_created
+        ON messages(autofix_pr_key, created_at) WHERE autofix_pr_key IS NOT NULL`);
+    },
+  },
+  {
+    id: 46,
+    description: "Add WebSocket authorization leases",
+    run: (sql) => {
+      runMigration(
+        sql,
+        `ALTER TABLE ws_client_mapping ADD COLUMN authorization_expires_at INTEGER NOT NULL DEFAULT 0`
+      );
+    },
+  },
+  {
+    id: 47,
+    description: "Persist terminal message projections awaiting retry",
+    run: TERMINAL_MESSAGE_PROJECTION_TABLE_SQL,
+  },
+  {
+    id: 48,
+    description: "Add active_socket_id to sandbox",
+    run: `ALTER TABLE sandbox ADD COLUMN active_socket_id TEXT`,
+  },
+  {
+    id: 49,
+    description: "Add session budget state and message reported cost",
+    run: (sql) => {
+      runMigration(sql, `ALTER TABLE session ADD COLUMN max_cost_usd REAL`);
+      runMigration(
+        sql,
+        `ALTER TABLE session ADD COLUMN budget_exhausted INTEGER NOT NULL DEFAULT 0`
+      );
+      runMigration(
+        sql,
+        `ALTER TABLE messages ADD COLUMN reported_cost_usd REAL NOT NULL DEFAULT 0`
+      );
+    },
+  },
+  {
+    id: 50,
+    description: "Add session harness and rename opencode_session_id to agent_session_id",
+    run: (sql) => {
+      runMigration(sql, `ALTER TABLE session ADD COLUMN harness TEXT NOT NULL DEFAULT 'opencode'`);
+      // A fresh DO already created agent_session_id through SCHEMA_SQL, so the
+      // legacy column is absent there; only an existing DO has it to rename.
+      try {
+        sql.exec(`ALTER TABLE session RENAME COLUMN opencode_session_id TO agent_session_id`);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!msg.includes("no such column") && !msg.includes("duplicate column")) throw e;
+      }
+    },
+  },
+  {
+    id: 51,
+    description: "Fence session status projections independently of activity",
+    run: `ALTER TABLE session ADD COLUMN status_revision INTEGER NOT NULL DEFAULT 1`,
+  },
+  {
+    id: 52,
+    description: "Add sandbox boot phase, boot sequence and generation fence",
+    run: (sql) => {
+      runMigration(sql, `ALTER TABLE sandbox ADD COLUMN boot_phase TEXT`);
+      runMigration(sql, `ALTER TABLE sandbox ADD COLUMN boot_seq INTEGER`);
+      runMigration(sql, `ALTER TABLE sandbox ADD COLUMN fenced INTEGER NOT NULL DEFAULT 0`);
+    },
+  },
+  {
+    id: 53,
+    description: "Remove persisted boot hook output tails",
+    run: removePersistedHookOutputTails,
+  },
+  {
+    id: 54,
+    description: "Persist final sandbox preservation and expiry fence",
+    run: `CREATE TABLE IF NOT EXISTS sandbox_preservation (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1), state TEXT NOT NULL
+    )`,
+  },
+  {
+    id: 55,
+    description: "Persist per-step usage in the session",
+    run: STEP_USAGE_TABLE_SQL,
+  },
+  {
+    id: 56,
+    description: "Retain rejected sandbox startup cleanup intent",
+    run: "ALTER TABLE sandbox ADD COLUMN startup_rejected INTEGER NOT NULL DEFAULT 0",
+  },
+  {
+    id: 57,
+    description: "Record each prompt author's account as it was when the prompt was queued",
+    run: "ALTER TABLE messages ADD COLUMN author_canonical_user_id TEXT",
+  },
+  {
+    id: 58,
+    description: "Retain admitted MCP author and queue-owned context",
+    run: (sql) => {
+      runMigration(sql, "ALTER TABLE messages ADD COLUMN admitted_canonical_user_id TEXT");
+      runMigration(sql, "ALTER TABLE messages ADD COLUMN mcp_eligible INTEGER NOT NULL DEFAULT 0");
+      runMigration(sql, "ALTER TABLE messages ADD COLUMN mcp_revision INTEGER NOT NULL DEFAULT 0");
+      runMigration(sql, "ALTER TABLE messages ADD COLUMN mcp_context TEXT");
+      runMigration(sql, "ALTER TABLE messages ADD COLUMN mcp_closed INTEGER NOT NULL DEFAULT 1");
+      runMigration(sql, "ALTER TABLE sandbox ADD COLUMN mcp_servers TEXT");
+      runMigration(
+        sql,
+        "ALTER TABLE sandbox ADD COLUMN mcp_runtime_version INTEGER NOT NULL DEFAULT 0"
+      );
+      runMigration(
+        sql,
+        "ALTER TABLE sandbox ADD COLUMN mcp_rate_window INTEGER NOT NULL DEFAULT 0"
+      );
+      runMigration(sql, "ALTER TABLE sandbox ADD COLUMN mcp_rate_count INTEGER NOT NULL DEFAULT 0");
+      sql.exec(
+        "CREATE TABLE IF NOT EXISTS mcp_proxy_leases (id TEXT PRIMARY KEY, sandbox_id TEXT NOT NULL, expires_at INTEGER NOT NULL)"
+      );
+    },
+  },
+  {
+    id: 59,
+    description: "Distinguish bridge process replacement from transport reconnect",
+    run: "ALTER TABLE sandbox ADD COLUMN mcp_bridge_instance_id TEXT",
+  },
+  {
+    id: 60,
+    description: "Hold the environment a bootstrapping sandbox redeems once",
+    run: `CREATE TABLE IF NOT EXISTS sandbox_bootstrap (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+      sandbox_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      env TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    )`,
+  },
+  {
+    id: 61,
+    description: "Book session cost per UTC day, seeding prior cost on the creation day",
+    run: (sql) => {
+      sql.exec(SESSION_COST_DAILY_TABLE_SQL);
+      sql.exec(
+        `INSERT INTO session_cost_daily (day_index, cost_usd)
+         SELECT created_at / ${MS_PER_DAY}, total_cost FROM session WHERE total_cost > 0
+         ON CONFLICT (day_index) DO NOTHING`
+      );
+    },
+  },
 ];
+
+function removePersistedHookOutputTails(sql: SqlStorage): void {
+  sql.exec(`UPDATE events
+    SET data = CASE
+      WHEN json_valid(data) THEN json_remove(data, '$.outputTail')
+      ELSE data
+    END
+    WHERE type = 'boot_progress' AND instr(data, '"outputTail"') > 0`);
+  sql.exec(`UPDATE sandbox
+    SET boot_phase = CASE
+      WHEN json_valid(boot_phase) THEN json_remove(boot_phase, '$.outputTail')
+      ELSE boot_phase
+    END
+    WHERE boot_phase IS NOT NULL AND instr(boot_phase, '"outputTail"') > 0`);
+}
 
 /**
  * Run a migration statement, only ignoring "column already exists" errors.
@@ -435,8 +887,9 @@ export function applyMigrations(sql: SqlStorage): void {
     `CREATE TABLE IF NOT EXISTS _schema_migrations (id INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)`
   );
 
-  const rows = sql.exec(`SELECT id FROM _schema_migrations`).toArray() as Array<{ id: number }>;
-  const applied = new Set(rows.map((r) => r.id));
+  const applied = new Set(
+    parseAppliedMigrationIds(sql.exec(`SELECT id FROM _schema_migrations`).toArray())
+  );
 
   for (const migration of MIGRATIONS) {
     if (applied.has(migration.id)) continue;
@@ -448,7 +901,7 @@ export function applyMigrations(sql: SqlStorage): void {
     }
 
     sql.exec(
-      `INSERT OR IGNORE INTO _schema_migrations (id, applied_at) VALUES (?, ?)`,
+      `INSERT INTO _schema_migrations (id, applied_at) VALUES (?, ?) ON CONFLICT DO NOTHING`,
       migration.id,
       Date.now()
     );
@@ -461,4 +914,7 @@ export function applyMigrations(sql: SqlStorage): void {
 export function initSchema(sql: SqlStorage): void {
   sql.exec(SCHEMA_SQL);
   applyMigrations(sql);
+  // Reapply the idempotent scrub so rollback-era writes cannot survive a redeploy.
+  removePersistedHookOutputTails(sql);
+  sql.exec(INDEXES_SQL);
 }

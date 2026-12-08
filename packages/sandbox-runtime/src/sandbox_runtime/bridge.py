@@ -4,104 +4,111 @@ Agent bridge - bidirectional communication between sandbox and control plane.
 This module handles:
 - WebSocket connection to control plane Durable Object
 - Heartbeat loop for connection health
-- Event forwarding from OpenCode to control plane
+- Event forwarding from the agent harness to the control plane
 - Command handling from control plane (prompt, stop, snapshot)
 - Git identity configuration per prompt author
+
+The agent itself sits behind the ``AgentHarness`` seam (see ``harness/``);
+this module never speaks a vendor protocol.
+
+In early-connect mode (``--early-connect``, requested by the control plane
+through ``SESSION_CONFIG``) the bridge starts transport-only: it connects
+before the repository boots, relays the supervisor's boot phases, holds
+prompts, and attaches its harness only when the supervisor reports the
+harness phase complete. ``ready`` is sent after that attach, and again on
+every reconnect, so the control plane learns readiness from the runtime
+rather than from the socket.
 """
+
+from __future__ import annotations
 
 import argparse
 import asyncio
 import contextlib
 import json
+import math
 import os
-import re
-import secrets
-import subprocess
+import sys
 import tempfile
 import time
-from collections.abc import AsyncIterator
+import uuid
 from pathlib import Path
-from typing import Any, ClassVar
-from urllib.parse import quote
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import websockets
 from websockets import ClientConnection, State
 from websockets.exceptions import InvalidStatus
 
+from .activity_supervisor import ActivitySupervisor
+from .attachment_processor import (
+    AttachmentProcessor,
+    parse_session_image_attachments,
+)
+from .boot_attach import BootAttach
+from .constants import (
+    BRIDGE_FATAL_ERROR_FILE_PATH,
+    REPO_MANIFEST_FILE_PATH,
+    runtime_state_dir,
+)
+from .diff_capture import ControlPlaneDiffClient, SessionDiffRefreshWorker
+from .event_forwarder import BufferedEventForwarder
+from .event_size import MAX_EVENT_BYTES, event_size_bytes
+from .git_signing import GitSigningError, GitSigningRuntime
+from .harness import (
+    DEFAULT_HARNESS_ID,
+    DETERMINISTIC_FAILURE_EXIT_CODE,
+    AgentHarness,
+    BridgeIdentity,
+    HarnessId,
+    HarnessPrompt,
+    HarnessStartError,
+    TurnOutcome,
+    build_agent_harness,
+    parse_harness_id,
+)
 from .log_config import configure_logging, get_logger
+from .prompt_budgets import resolve_prompt_limits
+from .push_operation import PushOperation, PushRejected, PushRequest
+from .reconnect_backoff import HEARTBEAT_INTERVAL_SECONDS, ReconnectBackoff
+from .repo_config import load_repo_manifest
+from .shutdown_preparation import ShutdownPreparationCoordinator
 from .types import GitUser
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from .attachment_processor import HydratedSessionAttachment
 
 configure_logging()
 
-# Fallback git identity when prompt author has no SCM name/email configured.
-# Matches the co-author trailer used in generateCommitMessage (shared/git.ts).
-FALLBACK_GIT_USER = GitUser(name="OpenInspect", email="open-inspect@noreply.github.com")
+MAX_SAFE_GENERATION_CREATED_AT = 9_007_199_254_740_991
+HEALTH_LOG_INTERVAL_SECONDS = 60.0
+HEARTBEAT_DELAY_WARNING_SECONDS = 5.0
+HEARTBEAT_SEND_WARNING_SECONDS = 5.0
 
 
-class OpenCodeIdentifier:
-    """
-    Generate OpenCode-compatible ascending IDs.
+def parse_prompt_git_author(author_data: object) -> GitUser | None:
+    """Parse the control plane's explicit Git author mode without inference."""
+    if not isinstance(author_data, dict):
+        raise GitSigningError("Invalid prompt Git identity")
 
-    Port of OpenCode's TypeScript implementation:
-    https://github.com/anomalyco/opencode/blob/8f0d08fae07c97a090fcd31d0d4c4a6fa7eeaa1d/packages/opencode/src/id/id.ts
+    identity = author_data.get("gitIdentity")
+    if not isinstance(identity, dict):
+        raise GitSigningError("Invalid prompt Git identity")
 
-    Format: {prefix}_{timestamp_hex}{random_base62}
-    - prefix: type identifier (e.g., "msg" for messages)
-    - timestamp_hex: 12 hex chars encoding (timestamp_ms * 0x1000 + counter)
-    - random_base62: 14 random base62 characters
+    mode = identity.get("mode")
+    if mode == "agent-only":
+        return None
+    if mode != "attributed-user":
+        raise GitSigningError("Invalid prompt Git identity")
 
-    IDs are monotonically increasing, ensuring new user messages always have
-    IDs greater than previous assistant messages (required for OpenCode's
-    prompt loop).
-
-    Note: Uses class-level state for monotonic generation. Safe for async code
-    but NOT thread-safe.
-    """
-
-    PREFIXES: ClassVar[dict[str, str]] = {
-        "session": "ses",
-        "message": "msg",
-        "part": "prt",
-    }
-    BASE62_CHARS: ClassVar[str] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-    RANDOM_LENGTH: ClassVar[int] = 14
-
-    _last_timestamp: ClassVar[int] = 0
-    _counter: ClassVar[int] = 0
-
-    @classmethod
-    def ascending(cls, prefix: str) -> str:
-        """Generate an ascending ID with the given prefix."""
-        if prefix not in cls.PREFIXES:
-            raise ValueError(f"Unknown prefix: {prefix}")
-
-        prefix_str = cls.PREFIXES[prefix]
-        current_timestamp = int(time.time() * 1000)
-
-        if current_timestamp != cls._last_timestamp:
-            cls._last_timestamp = current_timestamp
-            cls._counter = 0
-        cls._counter += 1
-
-        encoded = current_timestamp * 0x1000 + cls._counter
-        encoded_48bit = encoded & 0xFFFFFFFFFFFF
-        timestamp_bytes = encoded_48bit.to_bytes(6, byteorder="big")
-        timestamp_hex = timestamp_bytes.hex()
-        random_suffix = cls._random_base62(cls.RANDOM_LENGTH)
-
-        return f"{prefix_str}_{timestamp_hex}{random_suffix}"
-
-    @classmethod
-    def _random_base62(cls, length: int) -> str:
-        """Generate random base62 string."""
-        return "".join(cls.BASE62_CHARS[secrets.randbelow(62)] for _ in range(length))
-
-
-class SSEConnectionError(Exception):
-    """Raised when SSE connection fails."""
-
-    pass
+    name = identity.get("name")
+    email = identity.get("email")
+    if not isinstance(name, str) or not name.strip():
+        raise GitSigningError("Invalid prompt Git identity")
+    if not isinstance(email, str) or not email.strip():
+        raise GitSigningError("Invalid prompt Git identity")
+    return GitUser(name=name.strip(), email=email.strip())
 
 
 class SessionTerminatedError(Exception):
@@ -117,44 +124,17 @@ class SessionTerminatedError(Exception):
 
 class AgentBridge:
     """
-    Bridge between sandbox OpenCode instance and control plane.
+    Bridge between the sandbox's agent harness and the control plane.
 
     Handles:
     - WebSocket connection management with reconnection
     - Heartbeat for connection health
-    - Event streaming from OpenCode to control plane
+    - Event streaming from the harness to the control plane
     - Command handling (prompt, stop, snapshot, shutdown)
     - Git identity management per prompt author
     """
 
-    HEARTBEAT_INTERVAL = 30.0
-    RECONNECT_BACKOFF_BASE = 2.0
-    RECONNECT_MAX_DELAY = 60.0
-    SSE_INACTIVITY_TIMEOUT = 120.0
-    SSE_INACTIVITY_TIMEOUT_MIN = 5.0
-    SSE_INACTIVITY_TIMEOUT_MAX = 3600.0
-    HTTP_CONNECT_TIMEOUT = 30.0
-    HTTP_DEFAULT_TIMEOUT = 30.0
-    OPENCODE_REQUEST_TIMEOUT = 30.0
-    GIT_PUSH_TIMEOUT_SECONDS = 300.0
-    GIT_PUSH_TERMINATE_GRACE_SECONDS = 5.0
-    PROMPT_MAX_DURATION = 5400.0
-    CURSOR_REQUEST_TIMEOUT = 5400.0
-    CURSOR_STDOUT_IDLE_LOG_SECONDS = 30.0
-    PROOF_RECORDING_MAX_DURATION_SECONDS = 120.0
-    PROOF_RECORDING_UPLOAD_TIMEOUT_SECONDS = 120.0
-    PROOF_RECORDING_WIDTH = 1280
-    PROOF_RECORDING_HEIGHT = 720
-    GIT_CONFIG_TIMEOUT_SECONDS = 10.0
-    MAX_PENDING_PART_EVENTS = 2000
-    MAX_EVENT_BUFFER_SIZE = 1000
-    CRITICAL_EVENT_TYPES: ClassVar[set[str]] = {
-        "execution_complete",
-        "error",
-        "snapshot_ready",
-        "push_complete",
-        "push_error",
-    }
+    DIFF_REFRESH_SHUTDOWN_TIMEOUT_SECONDS = 5.0
 
     def __init__(
         self,
@@ -163,13 +143,19 @@ class AgentBridge:
         control_plane_url: str,
         auth_token: str,
         opencode_port: int = 4096,
+        harness_id: HarnessId = DEFAULT_HARNESS_ID,
+        harness: AgentHarness | None = None,
+        *,
+        early_connect: bool = False,
+        harness_factory: Callable[[], AgentHarness] | None = None,
+        reconnect_backoff: ReconnectBackoff | None = None,
     ):
         self.sandbox_id = sandbox_id
+        self.bridge_instance_id = str(uuid.uuid4())
         self.session_id = session_id
         self.control_plane_url = control_plane_url
         self.auth_token = auth_token
         self.opencode_port = opencode_port
-        self.opencode_base_url = f"http://localhost:{opencode_port}"
 
         # Logger
         self.log = get_logger(
@@ -178,37 +164,124 @@ class AgentBridge:
             sandbox_id=sandbox_id,
             session_id=session_id,
         )
-
-        self.sse_inactivity_timeout = self._resolve_timeout_seconds(
-            name="BRIDGE_SSE_INACTIVITY_TIMEOUT",
-            default=self.SSE_INACTIVITY_TIMEOUT,
-            min_value=self.SSE_INACTIVITY_TIMEOUT_MIN,
-            max_value=self.SSE_INACTIVITY_TIMEOUT_MAX,
+        self.attachment_processor = AttachmentProcessor(
+            control_plane_url=control_plane_url,
+            session_id=session_id,
+            auth_token=auth_token,
+            log=self.log,
+            warn_user=self._send_media_warning,
         )
+
+        self.prompt_limits = resolve_prompt_limits(self.log, harness_id)
 
         self.ws: ClientConnection | None = None
         self.shutdown_event = asyncio.Event()
         self.git_sync_complete = asyncio.Event()
 
-        # Session state
-        self.opencode_session_id: str | None = None
-        self.session_id_file = Path(tempfile.gettempdir()) / "opencode-session-id"
-        self.cursor_session_id: str | None = None
-        self.cursor_session_id_file = Path(tempfile.gettempdir()) / "cursor-session-id"
+        # Vendor session id persistence, in the runtime state directory so a
+        # resume that lands on a fresh machine still finds it. The legacy file
+        # name is still read so snapshots taken before the rename keep their
+        # conversation history.
+        state_dir = runtime_state_dir(tempfile.gettempdir())
+        self.session_id_file = state_dir / "agent-session-id"
+        self.legacy_session_id_file = state_dir / "opencode-session-id"
         self.repo_path = Path("/workspace")
+        # Supervisor-written canonical repo manifest; push targeting resolves
+        # member checkout paths through it rather than joining spec-supplied
+        # names into the filesystem.
+        self.repo_manifest_path = Path(REPO_MANIFEST_FILE_PATH)
+        self.git_signing = GitSigningRuntime(
+            control_plane_url=control_plane_url,
+            session_id=session_id,
+            auth_token=auth_token,
+            repo_manifest_path=self.repo_manifest_path,
+        )
 
-        # HTTP client for OpenCode API
-        self.http_client: httpx.AsyncClient | None = None
+        # BootAttach decides when this factory can safely read handoffs and
+        # probe the vendor server. Transport can start without either.
+        self._harness_id = harness_id
+        build_harness: Callable[[], AgentHarness] = (
+            harness_factory
+            if harness_factory is not None
+            else lambda: build_agent_harness(
+                harness_id,
+                identity=BridgeIdentity(
+                    sandbox_id=sandbox_id,
+                    session_id=session_id,
+                    control_plane_url=control_plane_url,
+                    auth_token=auth_token,
+                    repo_manifest_path=self.repo_manifest_path,
+                ),
+                attachment_processor=self.attachment_processor,
+                log=self.log,
+                limits=self.prompt_limits,
+                opencode_port=opencode_port,
+            )
+        )
+        self.shutdown_preparation = ShutdownPreparationCoordinator()
+        self._generation_request_serial = 0
+        self._reauthenticating_generation = False
+        self.diff_refresh = SessionDiffRefreshWorker(
+            client=ControlPlaneDiffClient(
+                control_plane_url=self.control_plane_url,
+                session_id=self.session_id,
+                auth_token=self.auth_token,
+            ),
+            manifest_path=self.repo_manifest_path,
+            log=self.log,
+        )
 
-        # Track the current prompt task so _handle_stop can cancel it
-        self._current_prompt_task: asyncio.Task[None] | None = None
+        # Reconnect-safe event delivery: buffers while the WS is down and
+        # re-sends unacknowledged critical events (see event_forwarder.py).
+        self.event_forwarder = BufferedEventForwarder(sandbox_id=sandbox_id, log=self.log)
+        self.boot_attach = BootAttach(
+            early_connect=early_connect,
+            harness=harness,
+            harness_factory=build_harness,
+            git_signing=self.git_signing,
+            event_forwarder=self.event_forwarder,
+            shutdown_event=self.shutdown_event,
+            log=self.log,
+            load_session_id=lambda harness: self._load_session_id(harness),
+            build_ready_event=self._build_ready_event,
+            send_event=lambda event: self._send_event(event),
+            end_run=self._end_run,
+            record_fatal_error=self._record_fatal_error,
+        )
+        self.activity = ActivitySupervisor(
+            send_event=lambda event: self._send_event(event),
+            prompt_finished=lambda: self.diff_refresh.prompt_finished(),
+            refresh_diff=lambda message_id: self.diff_refresh.request(message_id),
+            log=self.log,
+        )
 
-        # Event buffer: survives WS reconnection, flushed on reconnect
-        self._event_buffer: list[dict[str, Any]] = []
+        self.reconnect_backoff = (
+            reconnect_backoff if reconnect_backoff is not None else ReconnectBackoff()
+        )
+        self._connected_at_monotonic: float | None = None
+        self._connection_count = 0
+        self._reconnect_attempt_count = 0
+        # Latest heartbeat timing, retained across reconnects for bridge.health.
+        self._last_heartbeat: dict[str, Any] = {
+            "scheduling_delay_seconds": None,
+            "send_duration_seconds": None,
+            "heartbeat_delivered": None,
+        }
+        self._total_connected_duration_seconds = 0.0
 
-        # Pending ACKs: events sent but not yet acknowledged by the control plane.
-        # Keyed by ackId, re-sent on reconnect until the DO confirms receipt.
-        self._pending_acks: dict[str, dict[str, Any]] = {}
+    @property
+    def harness(self) -> AgentHarness | None:
+        return self.boot_attach.harness
+
+    @property
+    def agent_session_id(self) -> str | None:
+        """The vendor session id, once created or resumed."""
+        return self.harness.session_id if self.harness is not None else None
+
+    def _require_harness(self) -> AgentHarness:
+        if self.harness is None:
+            raise RuntimeError("agent harness is not attached yet")
+        return self.harness
 
     @property
     def ws_url(self) -> str:
@@ -216,14 +289,41 @@ class AgentBridge:
         url = self.control_plane_url.replace("https://", "wss://").replace("http://", "ws://")
         return f"{url}/sessions/{self.session_id}/ws?type=sandbox"
 
-    @staticmethod
-    def _redact_git_stderr(stderr_text: str, push_url: str, redacted_push_url: str) -> str:
-        """Redact credential-bearing URLs from git stderr."""
-        redacted_stderr = stderr_text
-        if push_url and redacted_push_url:
-            redacted_stderr = redacted_stderr.replace(push_url, redacted_push_url)
-
-        return re.sub(r"(https?://)([^/\s@]+)@", r"\1***@", redacted_stderr)
+    def _build_ready_event(self) -> dict[str, Any]:
+        harness = self._require_harness()
+        repositories = load_repo_manifest(self.repo_manifest_path)
+        # The image bakes SANDBOX_VERSION; reporting it lets the control plane
+        # stamp snapshots with the runtime that produced them and retire the
+        # ones a later compatibility floor rules out.
+        runtime_version = os.environ.get("SANDBOX_VERSION", "")
+        return {
+            "type": "ready",
+            "sandboxId": self.sandbox_id,
+            "opencodeSessionId": harness.session_id,
+            "bridgeInstanceId": self.bridge_instance_id,
+            "harness": harness.id.value,
+            "preservationProtocolVersion": 1,
+            **(
+                {
+                    "managedMcpVersion": (
+                        1 if harness.id in (HarnessId.OPENCODE, HarnessId.CLAUDE) else 0
+                    )
+                }
+                if getattr(harness, "cleanup_failed", False) is not True
+                else {}
+            ),
+            **({"runtimeVersion": runtime_version} if runtime_version else {}),
+            "repositories": [
+                {
+                    "position": position,
+                    "repoOwner": repository.owner,
+                    "repoName": repository.name,
+                    "baseSha": repository.base_sha,
+                }
+                for position, repository in enumerate(repositories)
+                if repository.base_sha
+            ],
+        }
 
     async def run(self) -> None:
         """Main bridge loop with reconnection handling.
@@ -231,79 +331,156 @@ class AgentBridge:
         Handles reconnection for transient errors (network issues, etc.) but
         exits gracefully for terminal errors like HTTP 410 (session terminated).
         """
-        self.log.info("bridge.run_start")
-
-        self.http_client = httpx.AsyncClient(
-            timeout=httpx.Timeout(
-                self.HTTP_DEFAULT_TIMEOUT,
-                connect=self.HTTP_CONNECT_TIMEOUT,
-            )
+        self.log.info(
+            "bridge.run_start",
+            harness=self._harness_id.value,
+            early_connect=self.boot_attach.early_connect,
         )
-        await self._load_session_id()
-        self._load_cursor_session_id()
+        run_outcome = "harness_start_failed"
+        # Run-scoped rather than connection-scoped, so delivery pressure stays
+        # visible during sustained outages and rapid reconnects.
+        health_task = asyncio.create_task(self._health_loop())
 
-        reconnect_attempts = 0
-
+        # One lifecycle: whatever the harness acquires in open() is released
+        # in the finally below, whether startup, session loading or the run
+        # loop is what ends the bridge.
         try:
+            await self.boot_attach.start()
+            run_outcome = "shutdown"
             while not self.shutdown_event.is_set():
+                run_outcome = "shutdown"
                 try:
+                    await self.boot_attach.before_connect()
                     await self._connect_and_run()
-                    reconnect_attempts = 0
-                except SessionTerminatedError as e:
-                    # Non-recoverable: session has been terminated by control plane
-                    self.log.info(
-                        "bridge.disconnect",
-                        reason="session_terminated",
-                        detail=str(e),
-                    )
+                    if not self.shutdown_event.is_set():
+                        run_outcome = "connection_closed"
+                except SessionTerminatedError:
+                    run_outcome = "session_terminated"
                     self.shutdown_event.set()
                     break
-                except websockets.ConnectionClosed as e:
-                    self.log.warn(
-                        "bridge.disconnect",
-                        reason="connection_closed",
-                        ws_close_code=e.code,
-                    )
+                except websockets.ConnectionClosed:
+                    run_outcome = "connection_closed"
                 except Exception as e:
                     error_str = str(e)
+                    if isinstance(e, GitSigningError) and not e.retryable:
+                        if self.shutdown_event.is_set():
+                            break
+                        run_outcome = "fatal_error"
+                        self._record_fatal_error(error_str)
+                        raise
                     # Check for fatal HTTP errors that shouldn't trigger retry
                     if self._is_fatal_connection_error(error_str):
-                        self.log.error(
-                            "bridge.disconnect",
-                            reason="fatal_error",
-                            exc=e,
-                        )
+                        run_outcome = "fatal_error"
                         self.shutdown_event.set()
                         break
+                    run_outcome = "connection_error"
                     self.log.warn(
-                        "bridge.disconnect",
-                        reason="connection_error",
+                        "bridge.connect_error",
                         detail=error_str,
                     )
 
                 if self.shutdown_event.is_set():
                     break
 
-                reconnect_attempts += 1
-                delay = min(
-                    self.RECONNECT_BACKOFF_BASE**reconnect_attempts,
-                    self.RECONNECT_MAX_DELAY,
-                )
+                self._reconnect_attempt_count += 1
+                delay = self.reconnect_backoff.next_delay_seconds()
                 self.log.info(
                     "bridge.reconnect",
-                    attempt=reconnect_attempts,
+                    attempt=self.reconnect_backoff.attempt,
+                    reconnect_attempt_count=self._reconnect_attempt_count,
                     delay_s=round(delay, 1),
                 )
-                await asyncio.sleep(delay)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self.shutdown_event.wait(), timeout=delay)
+
+            if self.boot_attach.outcome is not None:
+                run_outcome = self.boot_attach.outcome
+            if self.boot_attach.failure is not None:
+                raise self.boot_attach.failure
 
         finally:
-            # Cancel any in-flight prompt task before closing resources
-            if self._current_prompt_task and not self._current_prompt_task.done():
-                self._current_prompt_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await self._current_prompt_task
-            if self.http_client:
-                await self.http_client.aclose()
+            health_task.cancel()
+            await self.boot_attach.stop()
+            await self.activity.shutdown()
+            # Cleanup failures are logged, never raised: an exception here
+            # would replace the one that ended the run, and a deterministic
+            # startup failure has to reach main() so the supervisor sees its
+            # dedicated exit code.
+            try:
+                await self.diff_refresh.close(
+                    timeout_seconds=self.DIFF_REFRESH_SHUTDOWN_TIMEOUT_SECONDS
+                )
+            except Exception as close_error:
+                self.log.error("bridge.diff_refresh_close_failed", exc=close_error)
+            if self.harness is not None:
+                try:
+                    await self.harness.close()
+                except Exception as close_error:
+                    self.log.error("bridge.harness_close_failed", exc=close_error)
+            self.log.info(
+                "bridge.run_complete",
+                outcome=run_outcome,
+                connection_count=self._connection_count,
+                reconnect_count=max(0, self._connection_count - 1),
+                reconnect_attempt_count=self._reconnect_attempt_count,
+                total_connected_duration_seconds=round(self._total_connected_duration_seconds, 3),
+            )
+
+    def _mark_connected(self, *, now_monotonic: float | None = None) -> None:
+        self._connection_count += 1
+        self._connected_at_monotonic = time.monotonic() if now_monotonic is None else now_monotonic
+
+    def _finalize_connection(
+        self, *, now_monotonic: float | None = None
+    ) -> dict[str, float | int] | None:
+        """End the active connection: settle its accounting and reconnect backoff.
+
+        Returns the fields for the disconnect log, or None without a connection.
+        """
+        if self._connected_at_monotonic is None:
+            return None
+
+        ended_at = time.monotonic() if now_monotonic is None else now_monotonic
+        connection_duration_seconds = max(0.0, ended_at - self._connected_at_monotonic)
+        self._connected_at_monotonic = None
+        self._total_connected_duration_seconds += connection_duration_seconds
+        # However the connection ended, a long-lived one resets the backoff.
+        self.reconnect_backoff.connection_ended(connection_duration_seconds)
+
+        return {
+            "connection_duration_seconds": round(connection_duration_seconds, 3),
+            "total_connected_duration_seconds": round(self._total_connected_duration_seconds, 3),
+            "connection_count": self._connection_count,
+            "reconnect_count": max(0, self._connection_count - 1),
+            "reconnect_attempt_count": self._reconnect_attempt_count,
+        }
+
+    def _log_disconnect(
+        self,
+        connection_fields: dict[str, float | int],
+        *,
+        reason: str,
+        level: str = "info",
+        **fields: Any,
+    ) -> None:
+        log_method = getattr(self.log, level)
+        log_method("bridge.disconnect", reason=reason, **connection_fields, **fields)
+
+    def _disconnect_log_fields(
+        self, ws: ClientConnection, closed_error: websockets.ConnectionClosed | None
+    ) -> dict[str, Any]:
+        if closed_error is not None:
+            return {
+                "reason": "connection_closed",
+                "level": "warn",
+                "ws_close_code": closed_error.code,
+            }
+        close_code = getattr(ws, "close_code", None)
+        return {
+            "reason": "shutdown_requested" if self.shutdown_event.is_set() else "connection_closed",
+            "level": "warn" if close_code not in (None, 1000, 1001) else "info",
+            **({"ws_close_code": close_code} if close_code is not None else {}),
+        }
 
     def _is_fatal_connection_error(self, error_str: str) -> bool:
         """Check if a connection error is fatal and shouldn't trigger retry.
@@ -345,24 +522,32 @@ class AgentBridge:
                 ping_interval=20,
                 ping_timeout=10,
             ) as ws:
+                if self.shutdown_event.is_set():
+                    # The run ended while this handshake was in flight (a
+                    # failed harness attach, for one). The socket was never
+                    # ours to hand to the forwarder, and a quiet control
+                    # plane would leave the receive loop below waiting for a
+                    # message that never comes.
+                    self.log.info("bridge.connect_abandoned", reason="shutdown_requested")
+                    return
                 self.ws = ws
-                self.log.info("bridge.connect", outcome="success")
-
-                await self._send_event(
-                    {
-                        "type": "ready",
-                        "sandboxId": self.sandbox_id,
-                        "opencodeSessionId": self.opencode_session_id,
-                    }
-                )
-
-                just_flushed = await self._flush_event_buffer()
-                await self._flush_pending_acks(skip_ack_ids=just_flushed)
-
-                heartbeat_task = asyncio.create_task(self._heartbeat_loop())
+                self._mark_connected()
+                heartbeat_task: asyncio.Task[None] | None = None
                 background_tasks: set[asyncio.Task[None]] = set()
+                closed_error: websockets.ConnectionClosed | None = None
 
                 try:
+                    self.log.info(
+                        "bridge.connect",
+                        outcome="success",
+                        connection_count=self._connection_count,
+                        reconnect_count=max(0, self._connection_count - 1),
+                        reconnect_attempt_count=self._reconnect_attempt_count,
+                    )
+                    await self.event_forwarder.bind(ws)
+                    await self.boot_attach.on_connect()
+
+                    heartbeat_task = asyncio.create_task(self._heartbeat_loop())
                     async for message in ws:
                         if self.shutdown_event.is_set():
                             break
@@ -378,11 +563,22 @@ class AgentBridge:
                         except Exception as e:
                             self.log.error("bridge.command_error", exc=e)
 
+                except websockets.ConnectionClosed as e:
+                    closed_error = e
+                    raise
+
                 finally:
-                    heartbeat_task.cancel()
+                    if heartbeat_task is not None:
+                        heartbeat_task.cancel()
                     for task in background_tasks:
                         task.cancel()
                     self.ws = None
+                    self.event_forwarder.unbind()
+                    connection_fields = self._finalize_connection()
+                    if connection_fields is not None:
+                        self._log_disconnect(
+                            connection_fields, **self._disconnect_log_fields(ws, closed_error)
+                        )
 
         except InvalidStatus as e:
             status = getattr(getattr(e, "response", None), "status_code", None)
@@ -392,144 +588,93 @@ class AgentBridge:
                 ) from e
             raise
 
+    def _heartbeat_event(self) -> dict[str, Any]:
+        # `ready` is the readiness signal. Older control planes still require
+        # this ignored status field before they will record heartbeat liveness.
+        return {
+            "type": "heartbeat",
+            "sandboxId": self.sandbox_id,
+            "status": "booting" if self.boot_attach.booting else "ready",
+            "timestamp": time.time(),
+        }
+
     async def _heartbeat_loop(self) -> None:
         """Send periodic heartbeat events."""
         while not self.shutdown_event.is_set():
-            await asyncio.sleep(self.HEARTBEAT_INTERVAL)
-
-            if self.ws and self.ws.state == State.OPEN:
-                await self._send_event(
-                    {
-                        "type": "heartbeat",
-                        "sandboxId": self.sandbox_id,
-                        "status": "ready",
-                        "timestamp": time.time(),
-                    }
+            expected_wake = time.monotonic() + HEARTBEAT_INTERVAL_SECONDS
+            await asyncio.sleep(HEARTBEAT_INTERVAL_SECONDS)
+            woke_at = time.monotonic()
+            scheduling_delay_seconds = max(woke_at - expected_wake, 0.0)
+            if scheduling_delay_seconds >= HEARTBEAT_DELAY_WARNING_SECONDS:
+                self.log.warn(
+                    "bridge.heartbeat_delayed",
+                    scheduling_delay_seconds=scheduling_delay_seconds,
+                    **self.event_forwarder.health_snapshot(),
                 )
 
-    async def _send_event(self, event: dict[str, Any]) -> None:
-        """Send event to control plane, buffering if WS is unavailable."""
-        event_type = event.get("type", "unknown")
-        event["sandboxId"] = self.sandbox_id
-        event["timestamp"] = event.get("timestamp", time.time())
+            delivered: bool | None = None
+            send_duration_seconds: float | None = None
+            if self.ws and self.ws.state == State.OPEN:
+                send_started = time.monotonic()
+                delivered = await self._send_event(self._heartbeat_event())
+                send_duration_seconds = time.monotonic() - send_started
+                if send_duration_seconds >= HEARTBEAT_SEND_WARNING_SECONDS:
+                    self.log.warn(
+                        "bridge.heartbeat_send_slow",
+                        send_duration_seconds=send_duration_seconds,
+                        delivered=delivered,
+                        **self.event_forwarder.health_snapshot(),
+                    )
+            self._last_heartbeat = {
+                "scheduling_delay_seconds": scheduling_delay_seconds,
+                "send_duration_seconds": send_duration_seconds,
+                "heartbeat_delivered": delivered,
+            }
 
-        is_critical = event_type in self.CRITICAL_EVENT_TYPES
-        if is_critical and "ackId" not in event:
-            event["ackId"] = self._make_ack_id(event)
+    async def _health_loop(self) -> None:
+        """Log delivery health periodically, whether or not a socket is bound."""
+        while not self.shutdown_event.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(
+                    self.shutdown_event.wait(), timeout=HEALTH_LOG_INTERVAL_SECONDS
+                )
+            if self.shutdown_event.is_set():
+                return
+            self.log.info(
+                "bridge.health",
+                connected=bool(self.ws and self.ws.state == State.OPEN),
+                booting=self.boot_attach.booting,
+                harness_id=self._harness_id.value,
+                connection_count=self._connection_count,
+                reconnect_attempt_count=self._reconnect_attempt_count,
+                **self._last_heartbeat,
+                **self.event_forwarder.health_snapshot(),
+            )
 
-        if not self.ws or self.ws.state != State.OPEN:
-            self._buffer_event(event)
-            return
+    async def _end_run(self) -> None:
+        """End the run loop from outside it.
 
-        try:
-            await self.ws.send(json.dumps(event))
-            if is_critical:
-                self._pending_acks[event["ackId"]] = event
-        except Exception as e:
-            self.log.warn("bridge.send_error", event_type=event_type, exc=e)
-            self._buffer_event(event)
-
-    async def _flush_event_buffer(self) -> set[str]:
-        """Flush buffered events to the control plane after reconnect.
-
-        Returns the set of ackIds that were added to _pending_acks during this
-        flush, so the caller can skip them in _flush_pending_acks (avoiding
-        double-send on the same reconnect).
+        The receive loop only re-checks ``shutdown_event`` when a message
+        arrives, and a quiet control plane sends none, so the open socket is
+        closed as well. The coordinator retains the outcome and any attach
+        failure for ``run()`` to report.
         """
-        if not self._event_buffer:
-            return set()
+        self.shutdown_event.set()
+        ws = self.ws
+        if ws is not None:
+            with contextlib.suppress(Exception):
+                await ws.close()
 
-        self.log.info("bridge.flush_buffer_start", buffer_size=len(self._event_buffer))
-        flushed = 0
-        just_added: set[str] = set()
-        while self._event_buffer:
-            event = self._event_buffer[0]
-            if not self.ws or self.ws.state != State.OPEN:
-                break
-            try:
-                await self.ws.send(json.dumps(event))
-                self._event_buffer.pop(0)
-                flushed += 1
-                # Track critical events sent from buffer as pending ACKs
-                if event.get("type") in self.CRITICAL_EVENT_TYPES and "ackId" in event:
-                    self._pending_acks[event["ackId"]] = event
-                    just_added.add(event["ackId"])
-            except Exception as e:
-                self.log.warn("bridge.flush_send_error", exc=e)
-                break
+    async def _send_media_warning(self, message: str) -> None:
+        """Surface non-fatal media handling failures to the user timeline."""
+        await self._send_event({"type": "warning", "scope": "media", "message": message})
 
-        self.log.info(
-            "bridge.flush_buffer_complete",
-            flushed=flushed,
-            remaining=len(self._event_buffer),
-        )
-        return just_added
+    async def _send_event(self, event: dict[str, Any]) -> bool:
+        """Send event to control plane, buffering if WS is unavailable.
 
-    def _buffer_event(self, event: dict[str, Any]) -> None:
-        """Buffer an event for later delivery after WS reconnect."""
-        if len(self._event_buffer) >= self.MAX_EVENT_BUFFER_SIZE:
-            # Evict oldest non-critical event; fall back to oldest if all critical
-            evicted = False
-            for i, buffered in enumerate(self._event_buffer):
-                if buffered.get("type") not in self.CRITICAL_EVENT_TYPES:
-                    self._event_buffer.pop(i)
-                    evicted = True
-                    break
-            if not evicted:
-                self._event_buffer.pop(0)
-
-        self._event_buffer.append(event)
-        self.log.debug(
-            "bridge.event_buffered",
-            event_type=event.get("type", "unknown"),
-            buffer_size=len(self._event_buffer),
-        )
-
-    @staticmethod
-    def _make_ack_id(event: dict[str, Any]) -> str:
-        """Generate a deterministic ack ID for a critical event.
-
-        Format: "{type}:{messageId}" for events with messageId,
-        "{type}:{random_hex}" for events without (e.g., snapshot_ready).
-        Deterministic IDs give natural deduplication on the DO side.
+        Returns whether it reached an open connection (see the forwarder).
         """
-        event_type = event.get("type", "unknown")
-        message_id = event.get("messageId")
-        if message_id:
-            return f"{event_type}:{message_id}"
-        return f"{event_type}:{secrets.token_hex(8)}"
-
-    async def _flush_pending_acks(self, skip_ack_ids: set[str] | None = None) -> None:
-        """Re-send unacknowledged critical events on a new WS connection.
-
-        Events stay in _pending_acks until the DO sends an ACK command.
-
-        Args:
-            skip_ack_ids: ackIds to skip (already sent during _flush_event_buffer
-                          on this same reconnect).
-        """
-        if not self._pending_acks:
-            return
-
-        self.log.info("bridge.flush_pending_acks_start", count=len(self._pending_acks))
-        resent = 0
-        for ack_id, event in list(self._pending_acks.items()):
-            if skip_ack_ids and ack_id in skip_ack_ids:
-                continue
-            if not self.ws or self.ws.state != State.OPEN:
-                break
-            try:
-                await self.ws.send(json.dumps(event))
-                resent += 1
-            except Exception as e:
-                self.log.warn("bridge.flush_pending_ack_error", ack_id=ack_id, exc=e)
-                break
-
-        self.log.info(
-            "bridge.flush_pending_acks_complete",
-            resent=resent,
-            total=len(self._pending_acks),
-        )
+        return await self.event_forwarder.send(event)
 
     async def _handle_command(self, cmd: dict[str, Any]) -> asyncio.Task[None] | None:
         """Handle command from control plane.
@@ -541,39 +686,33 @@ class AgentBridge:
         """
         cmd_type = cmd.get("type")
         self.log.debug("bridge.command_received", cmd_type=cmd_type)
+        if await self.boot_attach.handle_command(cmd):
+            return None
 
         if cmd_type == "prompt":
             message_id = cmd.get("messageId") or cmd.get("message_id", "unknown")
-            task = asyncio.create_task(self._handle_prompt(cmd))
-            self._current_prompt_task = task
-
-            def handle_task_exception(t: asyncio.Task[None], mid: str = message_id) -> None:
-                if self._current_prompt_task is t:
-                    self._current_prompt_task = None
-                if t.cancelled():
-                    asyncio.create_task(
-                        self._send_event(
-                            {
-                                "type": "execution_complete",
-                                "messageId": mid,
-                                "success": False,
-                                "error": "Task was cancelled",
-                            }
-                        )
-                    )
-                elif exc := t.exception():
-                    asyncio.create_task(
-                        self._send_event(
-                            {
-                                "type": "execution_complete",
-                                "messageId": mid,
-                                "success": False,
-                                "error": str(exc),
-                            }
-                        )
-                    )
-
-            task.add_done_callback(handle_task_exception)
+            if self._reauthenticating_generation:
+                await self._send_event(
+                    {
+                        "type": "execution_complete",
+                        "messageId": message_id,
+                        "success": False,
+                        "error": "harness_reauthenticating",
+                    }
+                )
+                return None
+            if self.shutdown_preparation.fenced:
+                await self._send_event(
+                    {
+                        "type": "execution_complete",
+                        "messageId": message_id,
+                        "success": False,
+                        "error": "sandbox_lifetime_expiring",
+                    }
+                )
+                return None
+            self.diff_refresh.prompt_started()
+            self.activity.start_prompt(message_id, lambda: self._handle_prompt(cmd))
             # Don't return the task — prompt tasks must survive WS disconnects.
             # Returning it would add it to background_tasks, which gets cancelled
             # in the _connect_and_run finally block on WS close.
@@ -582,1448 +721,355 @@ class AgentBridge:
             await self._handle_stop()
         elif cmd_type == "snapshot":
             await self._handle_snapshot()
+        elif cmd_type == "sandbox_generation":
+            await self._handle_sandbox_generation(cmd)
+        elif cmd_type == "prepare_preservation":
+            await self._handle_prepare_shutdown(cmd)
         elif cmd_type == "shutdown":
             await self._handle_shutdown()
         elif cmd_type == "git_sync_complete":
             self.git_sync_complete.set()
         elif cmd_type == "push":
-            await self._handle_push(cmd)
+            if self.shutdown_preparation.fenced:
+                await self._refuse_push_for_shutdown(cmd)
+            else:
+                self._start_push(cmd)
+        elif cmd_type == "refresh_diff":
+            if self.shutdown_preparation.fenced:
+                self.log.warn("bridge.command_refused_for_preservation", cmd_type=cmd_type)
+            else:
+                self.diff_refresh.request(None)
         elif cmd_type == "ack":
             ack_id = cmd.get("ackId")
-            if ack_id and ack_id in self._pending_acks:
-                del self._pending_acks[ack_id]
+            if ack_id and self.event_forwarder.acknowledge(ack_id):
                 self.log.debug("bridge.ack_received", ack_id=ack_id)
         else:
             self.log.debug("bridge.unknown_command", cmd_type=cmd_type)
         return None
 
-    async def _handle_prompt(self, cmd: dict[str, Any]) -> None:
-        """Handle prompt command - send to OpenCode and stream response."""
+    async def _handle_prompt(self, cmd: dict[str, Any]) -> dict[str, Any]:
+        """Run a harness turn and return its terminal-event candidate."""
         message_id = cmd.get("messageId") or cmd.get("message_id", "unknown")
         content = cmd.get("content", "")
         model = cmd.get("model")
         reasoning_effort = cmd.get("reasoningEffort")
-        provider_mode = cmd.get("providerMode") or cmd.get("provider_mode") or "provider"
-        proof_recording_requested = bool(
-            cmd.get("proofRecordingRequested") or cmd.get("proof_recording_requested")
-        )
-        cursor_session_id = cmd.get("cursorSessionId") or cmd.get("cursor_session_id")
-        if isinstance(cursor_session_id, str) and cursor_session_id.strip():
-            self.cursor_session_id = cursor_session_id.strip()
-            self._save_cursor_session_id()
+        raw_attachments = cmd.get("attachments")
         author_data = cmd.get("author", {})
-        start_time = time.time()
-        outcome = "success"
+        source_outcome: str | None = None
+        error_category: str | None = None
+        error_type: str | None = None
+        phase = "preflight"
+        emitted_event_count = 0
+        tool_call_event_count = 0
+        message_cost_usd: float | None = None
         had_error = False
-        error_message: str | None = None
-        proof_recording_state: dict[str, Any] | None = None
+        error_message = None
 
         self.log.info(
             "prompt.start",
             message_id=message_id,
             model=model,
             reasoning_effort=reasoning_effort,
-            proof_recording_requested=proof_recording_requested,
         )
 
-        scm_name = author_data.get("scmName")
-        scm_email = author_data.get("scmEmail")
-        await self._configure_git_identity(
-            GitUser(
-                name=scm_name or FALLBACK_GIT_USER.name,
-                email=scm_email or FALLBACK_GIT_USER.email,
-            )
+        # One deadline for the whole prompt, set at receipt: the wait for a
+        # booting sandbox, the preflight and the turn itself all spend it,
+        # so no prompt can outlive the configured maximum and eat the
+        # snapshot reserve.
+        turn_deadline = asyncio.get_running_loop().time() + (
+            self.prompt_limits.prompt_max_duration_seconds
         )
-
-        if proof_recording_requested:
-            proof_recording_state = await self._start_proof_recording(message_id, content)
 
         try:
-            cursor_cli_enabled = os.environ.get("CURSOR_CLI_ENABLED", "true") != "false"
-            use_cursor_cli = provider_mode == "cursor" and cursor_cli_enabled
-            if provider_mode == "cursor" and not cursor_cli_enabled:
-                self.log.warn("cursor.prompt.disabled", message_id=message_id)
-
-            if not use_cursor_cli and not self.opencode_session_id:
-                await self._create_opencode_session()
-
-            event_stream = (
-                self._stream_cursor_cli_response(message_id, content, model)
-                if use_cursor_cli
-                else self._stream_opencode_response_sse(
-                    message_id, content, model, reasoning_effort
-                )
+            harness, attachments = await self._prepare_turn(
+                message_id, author_data, raw_attachments, turn_deadline
             )
 
-            async for event in event_stream:
-                if event.get("type") == "error":
-                    had_error = True
-                    error_message = event.get("error")
-                if proof_recording_state:
-                    await self._append_proof_recording_event(proof_recording_state, event)
-                await self._send_event(event)
+            emitted_output = False
+            text_undelivered = False
 
-            if had_error:
-                outcome = "error"
+            async def emit(event: dict[str, Any]) -> None:
+                nonlocal emitted_output, text_undelivered, message_cost_usd
+                nonlocal emitted_event_count, tool_call_event_count
+                if event.get("type") == "execution_complete":
+                    raise RuntimeError("harness must not emit execution_complete")
+                emitted_event_count += 1
+                if event.get("type") == "tool_call":
+                    tool_call_event_count += 1
+                if event.get("type") in ("token", "tool_call", "step_finish"):
+                    emitted_output = True
+                # A cancelled turn never returns an outcome, so the last cost
+                # report is the only figure execution_complete can carry then.
+                # When an outcome does arrive it is authoritative (below).
+                if event.get("type") == "step_finish" and "messageCostUsd" in event:
+                    message_cost_usd = event["messageCostUsd"]
+                delivered = await self._send_event(event)
+                # Token content is cumulative, so a token the forwarder refuses
+                # as oversized (it sizes the event after stamping it in place)
+                # leaves the control plane's copy of that text incomplete. Any
+                # other undelivered token was buffered for replay.
+                if (
+                    not delivered
+                    and event.get("type") == "token"
+                    and event_size_bytes(event) > MAX_EVENT_BYTES
+                ):
+                    text_undelivered = True
 
-            await self._send_event(
-                {
-                    "type": "execution_complete",
-                    "messageId": message_id,
-                    "success": not had_error,
-                    **({"error": error_message} if error_message else {}),
-                    **(
-                        {"cursorSessionId": self.cursor_session_id}
-                        if self.cursor_session_id
-                        else {}
+            phase = "harness"
+            turn: TurnOutcome = await harness.run_prompt(
+                HarnessPrompt(
+                    message_id=message_id,
+                    text=content,
+                    managed_mcp=cmd.get("managedMcp"),
+                    model=model,
+                    reasoning_effort=reasoning_effort,
+                    attachments=tuple(attachments or ()),
+                    author=author_data if isinstance(author_data, dict) else {},
+                    max_duration_seconds=max(
+                        turn_deadline - asyncio.get_running_loop().time(), 0.0
                     ),
-                }
+                ),
+                emit,
             )
+            source_outcome = (
+                "cancelled" if turn.cancelled else "success" if turn.success else "error"
+            )
+            phase = "session_persistence"
+            await self._persist_rotated_session_id(harness)
+            phase = "output_checks"
+            # The outcome is authoritative for cost and success once it
+            # exists; the bridge adds only the output guards below.
+            if turn.message_cost_usd is not None:
+                message_cost_usd = turn.message_cost_usd
+            if not turn.success:
+                had_error = True
+                error_category = "harness_failure"
+                error_message = turn.error or "Unknown error"
+            if turn.cancelled:
+                raise asyncio.CancelledError
 
+            if not had_error and not emitted_output:
+                had_error = True
+                error_category = "no_output"
+                error_message = "The agent completed without emitting assistant output."
+                self.log.error(
+                    "prompt.no_output",
+                    message_id=message_id,
+                    model=model,
+                    reasoning_effort=reasoning_effort,
+                )
+
+            if not had_error and text_undelivered:
+                had_error = True
+                error_category = "text_undelivered"
+                error_message = (
+                    "The agent's response exceeded the event size limit and was not "
+                    "delivered in full."
+                )
+                self.log.error(
+                    "prompt.text_undelivered",
+                    message_id=message_id,
+                    model=model,
+                    reasoning_effort=reasoning_effort,
+                )
+
+        except asyncio.CancelledError:
+            # This top-level command boundary settles cancellation just like
+            # other prompt failures, while the turn's cost is still available.
+            # The done callback remains a fallback for cancellation before start.
+            error_category = "cancelled"
+            had_error = True
+            error_message = "Task was cancelled"
         except Exception as e:
-            outcome = "error"
-            self.log.error("prompt.error", exc=e, message_id=message_id)
+            error_category = "exception"
+            error_type = type(e).__qualname__
             had_error = True
             error_message = str(e)
-            await self._send_event(
+            self.log.error("prompt.error", exc=e, message_id=message_id)
+        finally:
+            # ActivitySupervisor owns the terminal event, so it emits the
+            # prompt.run summary once it has selected what the client receives.
+            self.activity.record_prompt_diagnostics(
                 {
-                    "type": "execution_complete",
-                    "messageId": message_id,
-                    "success": False,
-                    "error": str(e),
+                    "model": model,
+                    "reasoning_effort": reasoning_effort,
+                    "harness_id": self._harness_id.value,
+                    "source_outcome": source_outcome,
+                    "phase": phase,
+                    "error_category": error_category,
+                    "error_type": error_type,
+                    "emitted_event_count": emitted_event_count,
+                    "tool_call_event_count": tool_call_event_count,
                 }
             )
-        finally:
-            if proof_recording_state:
-                artifact_event = await self._finalize_proof_recording(
-                    proof_recording_state=proof_recording_state,
-                    message_id=message_id,
-                    success=not had_error,
-                    error_message=error_message,
-                )
-                if artifact_event:
-                    await self._send_event(artifact_event)
 
-            duration_ms = int((time.time() - start_time) * 1000)
-            self.log.info(
-                "prompt.run",
-                message_id=message_id,
-                model=model,
-                reasoning_effort=reasoning_effort,
-                provider_mode=provider_mode,
-                outcome=outcome,
-                duration_ms=duration_ms,
-            )
-
-    def _resolve_repo_workdir(self) -> Path:
-        """Resolve repository working directory if available."""
-        repo_dirs = list(self.repo_path.glob("*/.git"))
-        if repo_dirs:
-            return repo_dirs[0].parent
-        return self.repo_path
-
-    @staticmethod
-    def _build_proof_recording_html(message_id: str, prompt_preview: str) -> str:
-        safe_preview = (
-            prompt_preview.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").strip()
-        )
-        if len(safe_preview) > 240:
-            safe_preview = f"{safe_preview[:237]}..."
-        return f"""<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <title>Open-Inspect Proof Recording</title>
-    <style>
-      body {{
-        margin: 0;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        background: #0f172a;
-        color: #e2e8f0;
-      }}
-      .container {{
-        display: grid;
-        grid-template-rows: auto 1fr;
-        height: 100vh;
-      }}
-      .header {{
-        border-bottom: 1px solid #334155;
-        padding: 16px 20px;
-      }}
-      .title {{
-        font-size: 18px;
-        font-weight: 600;
-      }}
-      .meta {{
-        margin-top: 6px;
-        color: #94a3b8;
-        font-size: 12px;
-      }}
-      .prompt {{
-        margin-top: 10px;
-        color: #cbd5e1;
-        font-size: 13px;
-        white-space: pre-wrap;
-      }}
-      .events {{
-        overflow: hidden;
-        padding: 16px 20px 20px;
-      }}
-      #timeline {{
-        height: calc(100vh - 140px);
-        overflow: auto;
-        border: 1px solid #334155;
-        background: #020617;
-        padding: 12px;
-      }}
-      .line {{
-        white-space: pre-wrap;
-        font-size: 12px;
-        line-height: 1.55;
-        color: #cbd5e1;
-        margin-bottom: 8px;
-      }}
-    </style>
-  </head>
-  <body>
-    <div class="container">
-      <div class="header">
-        <div class="title">Open-Inspect Proof Recording</div>
-        <div class="meta">messageId: {message_id}</div>
-        <div class="prompt">{safe_preview}</div>
-      </div>
-      <div class="events">
-        <div id="timeline"></div>
-      </div>
-    </div>
-    <script>
-      const timeline = document.getElementById("timeline");
-      window.appendEvent = (line) => {{
-        const row = document.createElement("div");
-        row.className = "line";
-        row.textContent = line;
-        timeline.appendChild(row);
-        timeline.scrollTop = timeline.scrollHeight;
-      }};
-    </script>
-  </body>
-</html>"""
-
-    async def _start_proof_recording(
-        self,
-        message_id: str,
-        prompt_content: str,
-    ) -> dict[str, Any] | None:
-        """Start an internal proof recording timeline and capture video."""
-        try:
-            from playwright.async_api import async_playwright
-
-            record_dir = Path(tempfile.gettempdir()) / "open-inspect-proof-recordings"
-            record_dir.mkdir(parents=True, exist_ok=True)
-
-            playwright = await async_playwright().start()
-            browser = await playwright.chromium.launch()
-            context = await browser.new_context(
-                record_video_dir=str(record_dir),
-                record_video_size={
-                    "width": self.PROOF_RECORDING_WIDTH,
-                    "height": self.PROOF_RECORDING_HEIGHT,
-                },
-                viewport={
-                    "width": self.PROOF_RECORDING_WIDTH,
-                    "height": self.PROOF_RECORDING_HEIGHT,
-                },
-            )
-            page = await context.new_page()
-            await page.set_content(
-                self._build_proof_recording_html(message_id, prompt_content),
-                wait_until="domcontentloaded",
-            )
-            await page.evaluate("window.appendEvent(arguments[0])", "Recording requested by user.")
-
-            self.log.info("proof.recording_started", message_id=message_id)
-            return {
-                "playwright": playwright,
-                "browser": browser,
-                "context": context,
-                "page": page,
-                "video": page.video,
-                "record_dir": record_dir,
-                "started_at": time.time(),
-                "stopped": False,
-                "timed_out": False,
-            }
-        except Exception as e:
-            self.log.warn("proof.recording_start_failed", message_id=message_id, exc=e)
-            return None
-
-    @staticmethod
-    def _format_proof_recording_event(event: dict[str, Any]) -> str | None:
-        event_type = str(event.get("type") or "")
-        if event_type == "token":
-            return None
-        if event_type == "tool_call":
-            tool = str(event.get("tool") or "tool")
-            status = str(event.get("status") or "running")
-            return f"[tool_call] {tool} ({status})"
-        if event_type == "tool_result":
-            call_id = str(event.get("callId") or "unknown")
-            has_error = bool(event.get("error"))
-            if has_error:
-                return f"[tool_result] {call_id} failed"
-            return f"[tool_result] {call_id} completed"
-        if event_type == "step_start":
-            return "[step] started"
-        if event_type == "step_finish":
-            reason = event.get("reason")
-            if isinstance(reason, str) and reason:
-                return f"[step] finished ({reason})"
-            return "[step] finished"
-        if event_type == "error":
-            return f"[error] {event.get('error') or 'unknown error'}"
-        if event_type == "execution_complete":
-            return f"[execution_complete] success={bool(event.get('success'))}"
-        return f"[event] {event_type}"
-
-    async def _append_proof_recording_event(
-        self,
-        proof_recording_state: dict[str, Any],
-        event: dict[str, Any],
-    ) -> None:
-        if proof_recording_state.get("stopped"):
-            return
-
-        elapsed = time.time() - float(proof_recording_state["started_at"])
-        if elapsed >= self.PROOF_RECORDING_MAX_DURATION_SECONDS:
-            proof_recording_state["timed_out"] = True
-            page = proof_recording_state.get("page")
-            if page:
-                with contextlib.suppress(Exception):
-                    await page.evaluate(
-                        "window.appendEvent(arguments[0])",
-                        "Recording reached 2-minute cap and was stopped.",
-                    )
-            await self._stop_proof_recording_capture(proof_recording_state)
-            return
-
-        line = self._format_proof_recording_event(event)
-        if not line:
-            return
-
-        page = proof_recording_state.get("page")
-        if not page:
-            return
-
-        try:
-            timestamp = time.strftime("%H:%M:%S", time.localtime())
-            await page.evaluate("window.appendEvent(arguments[0])", f"{timestamp} {line}")
-        except Exception:
-            # Best effort only; recording should not impact prompt execution.
-            return
-
-    async def _stop_proof_recording_capture(self, proof_recording_state: dict[str, Any]) -> None:
-        if proof_recording_state.get("stopped"):
-            return
-
-        proof_recording_state["stopped"] = True
-
-        context = proof_recording_state.get("context")
-        browser = proof_recording_state.get("browser")
-        playwright = proof_recording_state.get("playwright")
-
-        with contextlib.suppress(Exception):
-            if context:
-                await context.close()
-        with contextlib.suppress(Exception):
-            if browser:
-                await browser.close()
-        with contextlib.suppress(Exception):
-            if playwright:
-                await playwright.stop()
-
-    async def _upload_proof_recording(
-        self,
-        recording_path: Path,
-        metadata: dict[str, Any],
-    ) -> tuple[str, int, str | None] | None:
-        if not self.http_client:
-            return None
-
-        upload_url = (
-            f"{self.control_plane_url}/sessions/{self.session_id}/artifacts/upload"
-            f"?filename={quote(recording_path.name)}&mimeType={quote('video/webm')}"
-        )
-        headers = {
-            "Authorization": f"Bearer {self.auth_token}",
-            "Content-Type": "video/webm",
-            "Content-Length": str(recording_path.stat().st_size),
-            "X-Artifact-Type": "recording",
-            "X-Artifact-Metadata": json.dumps(metadata),
+        return {
+            "type": "execution_complete",
+            "messageId": message_id,
+            "success": not had_error,
+            **(
+                {"managedMcpReady": False}
+                if getattr(self.harness, "cleanup_failed", False) is True
+                else {}
+            ),
+            **({"error": error_message} if error_message else {}),
+            **({"messageCostUsd": message_cost_usd} if message_cost_usd is not None else {}),
         }
 
-        def iter_file_chunks(path: Path, chunk_size: int = 1024 * 1024):
-            with path.open("rb") as file:
-                while True:
-                    chunk = file.read(chunk_size)
-                    if not chunk:
-                        break
-                    yield chunk
-
-        response = await self.http_client.post(
-            upload_url,
-            headers=headers,
-            content=iter_file_chunks(recording_path),
-            timeout=httpx.Timeout(self.PROOF_RECORDING_UPLOAD_TIMEOUT_SECONDS),
-        )
-        if response.status_code >= 400:
-            self.log.warn(
-                "proof.recording_upload_failed",
-                status_code=response.status_code,
-                response=response.text,
-            )
-            return None
-
-        payload = response.json()
-        url = payload.get("url")
-        expires_at = payload.get("expiresAt")
-        storage_key = payload.get("storageKey")
-        if not isinstance(url, str) or not isinstance(expires_at, int):
-            self.log.warn("proof.recording_upload_invalid_response", payload=payload)
-            return None
-        return url, expires_at, storage_key if isinstance(storage_key, str) else None
-
-    async def _finalize_proof_recording(
+    async def _prepare_turn(
         self,
-        proof_recording_state: dict[str, Any],
         message_id: str,
-        success: bool,
-        error_message: str | None,
-    ) -> dict[str, Any] | None:
-        page = proof_recording_state.get("page")
-        if page and not proof_recording_state.get("stopped"):
-            completion_line = (
-                "Execution completed successfully."
-                if success
-                else f"Execution failed: {error_message or 'unknown error'}"
-            )
-            with contextlib.suppress(Exception):
-                await page.evaluate("window.appendEvent(arguments[0])", completion_line)
+        author_data: Any,
+        raw_attachments: Any,
+        deadline: float,
+    ) -> tuple[AgentHarness, list[HydratedSessionAttachment] | None]:
+        """The harness and hydrated attachments a turn needs, within the prompt's deadline.
 
-        video = proof_recording_state.get("video")
-        record_dir = proof_recording_state.get("record_dir")
-        started_at = float(proof_recording_state["started_at"])
-        duration_ms = int((time.time() - started_at) * 1000)
-        duration_ms = min(
-            duration_ms,
-            int(self.PROOF_RECORDING_MAX_DURATION_SECONDS * 1000),
-        )
-
-        await self._stop_proof_recording_capture(proof_recording_state)
-
-        if not video:
-            return None
-
-        if isinstance(record_dir, Path):
-            saved_path = record_dir / f"{message_id}-{secrets.token_hex(8)}.webm"
-        else:
-            saved_path = Path(tempfile.gettempdir()) / f"{message_id}-{secrets.token_hex(8)}.webm"
-
+        Everything before the turn spends the prompt's own budget: the wait
+        for a booting sandbox, the git identity, the vendor session and the
+        attachment downloads. A prompt whose deadline passes here fails the
+        way a turn that never finishes would, and `stop` cancels it like any
+        running turn.
+        """
         try:
-            await video.save_as(str(saved_path))
-            if not saved_path.exists():
-                self.log.warn("proof.recording_missing_file", message_id=message_id)
-                return None
-
-            upload_metadata: dict[str, Any] = {
-                "messageId": message_id,
-                "durationMs": duration_ms,
-                "mimeType": "video/webm",
-                "sizeBytes": saved_path.stat().st_size,
-                "timedOut": bool(proof_recording_state.get("timed_out")),
-            }
-            upload_result = await self._upload_proof_recording(saved_path, upload_metadata)
-            if not upload_result:
-                return None
-            url, expires_at, storage_key = upload_result
-            upload_metadata["expiresAt"] = expires_at
-            if storage_key:
-                upload_metadata["storageKey"] = storage_key
-
-            return {
-                "type": "artifact",
-                "artifactType": "recording",
-                "url": url,
-                "metadata": upload_metadata,
-            }
-        except Exception as e:
-            self.log.warn("proof.recording_finalize_failed", message_id=message_id, exc=e)
-            return None
-        finally:
-            with contextlib.suppress(OSError):
-                saved_path.unlink()
-
-    @staticmethod
-    def _normalize_cursor_model(model: str | None) -> str | None:
-        """Normalize Open-Inspect model format to Cursor CLI model format."""
-        if not model:
-            return None
-        if "/" in model:
-            _, model_id = model.split("/", 1)
-            return model_id
-        return model
-
-    @staticmethod
-    def _extract_cursor_assistant_text(event: dict[str, Any]) -> str:
-        """Extract plain text from Cursor stream-json assistant payloads."""
-        message = event.get("message")
-        if not isinstance(message, dict):
-            return ""
-        content = message.get("content")
-        if not isinstance(content, list):
-            return ""
-        text_parts: list[str] = []
-        for part in content:
-            if isinstance(part, dict) and part.get("type") == "text":
-                text = part.get("text")
-                if isinstance(text, str) and text:
-                    text_parts.append(text)
-        return "".join(text_parts)
-
-    @staticmethod
-    def _extract_cursor_tool_info(tool_call: dict[str, Any]) -> tuple[str, dict[str, Any], Any]:
-        """Extract tool name, args, and result from Cursor tool call payload."""
-        for tool_name, payload in tool_call.items():
-            if isinstance(payload, dict):
-                args = payload.get("args")
-                result = payload.get("result")
-                if isinstance(args, dict):
-                    return str(tool_name), args, result
-                return str(tool_name), {}, result
-        return "unknown_tool", {}, None
-
-    async def _stream_cursor_cli_response(
-        self,
-        message_id: str,
-        content: str,
-        model: str | None = None,
-    ) -> AsyncIterator[dict[str, Any]]:
-        """Execute prompt via Cursor CLI and stream mapped bridge events."""
-        cmd = [
-            "agent",
-            "-p",
-            content,
-            "--output-format",
-            "stream-json",
-            "--force",
-        ]
-        normalized_model = self._normalize_cursor_model(model)
-        if normalized_model:
-            cmd.extend(["--model", normalized_model])
-        if self.cursor_session_id:
-            cmd.extend(["--resume", self.cursor_session_id])
-
-        env = os.environ.copy()
-        cursor_api_key = env.get("CURSOR_API_KEY")
-        if cursor_api_key:
-            cmd.extend(["--api-key", cursor_api_key])
-        workdir = self._resolve_repo_workdir()
-        has_cursor_api_key = bool(cursor_api_key)
-        self.log.info(
-            "cursor.prompt.start",
-            message_id=message_id,
-            model=normalized_model,
-            has_resume=bool(self.cursor_session_id),
-            has_cursor_api_key=has_cursor_api_key,
-            cwd=str(workdir),
-        )
-        if not has_cursor_api_key:
-            self.log.warn(
-                "cursor.prompt.missing_api_key",
-                message_id=message_id,
-                detail="CURSOR_API_KEY is not set; CLI may block waiting for auth",
-            )
-
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            cwd=str(workdir),
-            env=env,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        process_pid = getattr(process, "pid", None)
-        self.log.info(
-            "cursor.prompt.process_spawned",
-            message_id=message_id,
-            pid=process_pid,
-            has_resume=bool(self.cursor_session_id),
-            model=normalized_model,
-        )
-
-        stderr_chunks: list[str] = []
-        latest_text = ""
-        had_error = False
-
-        async def consume_stderr() -> None:
-            if not process.stderr:
-                return
-            while True:
-                chunk = await process.stderr.readline()
-                if not chunk:
-                    break
-                line = chunk.decode("utf-8", errors="replace").rstrip()
-                stderr_chunks.append(line)
-                self.log.debug(
-                    "cursor.stream.stderr",
-                    message_id=message_id,
-                    pid=process_pid,
-                    line_preview=line[:300],
+            self._assert_authenticated_generation()
+            if self.shutdown_preparation.fenced:
+                raise RuntimeError("sandbox_lifetime_expiring")
+            async with asyncio.timeout_at(deadline):
+                await self.boot_attach.wait_until_ready(message_id, deadline)
+                self._assert_authenticated_generation()
+                harness = self._require_harness()
+                await self._configure_git_identity(parse_prompt_git_author(author_data))
+                await self._ensure_agent_session(harness)
+                session_attachments, rejected_attachments = parse_session_image_attachments(
+                    raw_attachments
                 )
-
-        stderr_task = asyncio.create_task(consume_stderr())
-
-        try:
-            if process.stdout:
-                while True:
-                    try:
-                        line = await asyncio.wait_for(
-                            process.stdout.readline(),
-                            timeout=self.CURSOR_STDOUT_IDLE_LOG_SECONDS,
-                        )
-                    except TimeoutError:
-                        if process.returncode is not None:
-                            self.log.info(
-                                "cursor.stream.stdout_closed",
-                                message_id=message_id,
-                                pid=process_pid,
-                                return_code=process.returncode,
-                            )
-                            break
-                        self.log.info(
-                            "cursor.stream.waiting_for_output",
-                            message_id=message_id,
-                            pid=process_pid,
-                            waited_seconds=self.CURSOR_STDOUT_IDLE_LOG_SECONDS,
-                            stderr_lines=len(stderr_chunks),
-                        )
-                        continue
-                    if not line:
-                        break
-
-                    raw = line.decode("utf-8", errors="replace").strip()
-                    if not raw:
-                        continue
-
-                    try:
-                        event = json.loads(raw)
-                    except json.JSONDecodeError:
-                        self.log.debug("cursor.stream.parse_error", line=raw[:200])
-                        continue
-
-                    event_type = event.get("type")
-                    self.log.debug(
-                        "cursor.stream.event",
-                        message_id=message_id,
-                        pid=process_pid,
-                        event_type=event_type,
-                    )
-                    if event_type in ("system", "result"):
-                        session_id = event.get("session_id")
-                        if isinstance(session_id, str) and session_id.strip():
-                            self.cursor_session_id = session_id.strip()
-                            self._save_cursor_session_id()
-
-                    if event_type == "assistant":
-                        text = self._extract_cursor_assistant_text(event)
-                        if text and text != latest_text:
-                            latest_text = text
-                            yield {
-                                "type": "token",
-                                "content": latest_text,
-                                "messageId": message_id,
-                            }
-                        continue
-
-                    if event_type == "tool_call":
-                        subtype = event.get("subtype")
-                        call_id = event.get("call_id") or "cursor-tool-call"
-                        tool_payload = event.get("tool_call")
-                        if isinstance(tool_payload, dict):
-                            tool_name, tool_args, tool_result = self._extract_cursor_tool_info(
-                                tool_payload
-                            )
-                        else:
-                            tool_name, tool_args, tool_result = "unknown_tool", {}, None
-
-                        if subtype == "started":
-                            yield {
-                                "type": "tool_call",
-                                "tool": tool_name,
-                                "args": tool_args,
-                                "callId": str(call_id),
-                                "status": "running",
-                                "messageId": message_id,
-                            }
-                        elif subtype == "completed":
-                            yield {
-                                "type": "tool_result",
-                                "callId": str(call_id),
-                                "result": json.dumps(tool_result)
-                                if tool_result is not None
-                                else "",
-                                "messageId": message_id,
-                            }
-                        continue
-
-                    if event_type == "result":
-                        is_error = bool(event.get("is_error"))
-                        if is_error:
-                            had_error = True
-                            yield {
-                                "type": "error",
-                                "error": str(event.get("result") or "Cursor CLI request failed"),
-                                "messageId": message_id,
-                            }
-                        continue
-        finally:
-            with contextlib.suppress(asyncio.CancelledError):
-                await stderr_task
-            return_code = await process.wait()
-            self.log.info(
-                "cursor.prompt.process_exit",
-                message_id=message_id,
-                pid=process_pid,
-                return_code=return_code,
-                stderr_lines=len(stderr_chunks),
-                had_error=had_error,
-            )
-
-            if return_code != 0 and not had_error:
-                stderr_text = "\n".join(stderr_chunks).strip()
-                yield {
-                    "type": "error",
-                    "error": stderr_text or f"Cursor CLI exited with status {return_code}",
-                    "messageId": message_id,
-                }
-
-    async def _create_opencode_session(self) -> None:
-        """Create a new OpenCode session."""
-        if not self.http_client:
-            raise RuntimeError("HTTP client not initialized")
-
-        resp = await self.http_client.post(
-            f"{self.opencode_base_url}/session",
-            json={},
-            timeout=self.OPENCODE_REQUEST_TIMEOUT,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-
-        self.opencode_session_id = data.get("id")
-        self.log.info(
-            "opencode.session.ensure",
-            opencode_session_id=self.opencode_session_id,
-            action="created",
-        )
-
-        await self._save_session_id()
-
-    @staticmethod
-    def _extract_error_message(error: object) -> str | None:
-        """Extract message from OpenCode NamedError: { "name": "...", "data": { "message": "..." } }."""
-        if isinstance(error, dict):
-            data = error.get("data")
-            if isinstance(data, dict) and "message" in data:
-                return str(data["message"])
-            message = error.get("message") or error.get("name")
-            return str(message) if message else None
-        return str(error) if error else None
-
-    def _transform_part_to_event(
-        self,
-        part: dict[str, Any],
-        message_id: str,
-    ) -> dict[str, Any] | None:
-        """Transform a single OpenCode part to a bridge event."""
-        part_type = part.get("type")
-
-        if part_type == "text":
-            text = part.get("text", "")
-            if text:
-                return {
-                    "type": "token",
-                    "content": text,
-                    "messageId": message_id,
-                }
-        elif part_type == "tool":
-            state = part.get("state", {})
-            status = state.get("status", "")
-            tool_input = state.get("input", {})
-
-            self.log.debug(
-                "bridge.tool_part",
-                tool=part.get("tool"),
-                status=status,
-            )
-
-            if status in ("pending", "") and not tool_input:
-                return None
-
-            return {
-                "type": "tool_call",
-                "tool": part.get("tool", ""),
-                "args": tool_input,
-                "callId": part.get("callID", ""),
-                "status": status,
-                "output": state.get("output", ""),
-                "messageId": message_id,
-            }
-        elif part_type == "step-finish":
-            return {
-                "type": "step_finish",
-                "cost": part.get("cost"),
-                "tokens": part.get("tokens"),
-                "reason": part.get("reason"),
-                "messageId": message_id,
-            }
-        elif part_type == "step-start":
-            return {
-                "type": "step_start",
-                "messageId": message_id,
-            }
-
-        return None
-
-    # Anthropic extended thinking budget tokens by reasoning effort level.
-    # "max" uses 31,999 — the API maximum for streaming responses.
-    # "high" uses 16,000 — a balanced level for faster responses with good reasoning.
-    ANTHROPIC_THINKING_BUDGETS: ClassVar[dict[str, int]] = {
-        "high": 16_000,
-        "max": 31_999,
-    }
-    ANTHROPIC_ADAPTIVE_THINKING_MODELS: ClassVar[set[str]] = {
-        "claude-opus-4-6",
-        "claude-sonnet-4-6",
-    }
-    ANTHROPIC_ADAPTIVE_EFFORTS: ClassVar[set[str]] = {"low", "medium", "high", "max"}
-
-    def _build_prompt_request_body(
-        self,
-        content: str,
-        model: str | None,
-        opencode_message_id: str | None = None,
-        reasoning_effort: str | None = None,
-    ) -> dict[str, Any]:
-        """Build request body for OpenCode prompt requests.
-
-        Args:
-            content: The prompt text content
-            model: Optional model override (e.g., "claude-haiku-4-5" or "anthropic/claude-haiku-4-5")
-            opencode_message_id: OpenCode-compatible ascending message ID (e.g., "msg_...").
-                                 When provided, OpenCode uses this as the user message ID,
-                                 and assistant responses will have parentID pointing to it.
-            reasoning_effort: Optional reasoning effort level (e.g., "high", "max")
-        """
-        request_body: dict[str, Any] = {"parts": [{"type": "text", "text": content}]}
-
-        if opencode_message_id:
-            request_body["messageID"] = opencode_message_id
-
-        if model:
-            if "/" in model:
-                provider_id, model_id = model.split("/", 1)
-            else:
-                provider_id, model_id = "anthropic", model
-            model_spec: dict[str, Any] = {
-                "providerID": provider_id,
-                "modelID": model_id,
-            }
-
-            if reasoning_effort:
-                if provider_id == "anthropic":
-                    if model_id in self.ANTHROPIC_ADAPTIVE_THINKING_MODELS:
-                        anthropic_options: dict[str, Any] = {
-                            "thinking": {"type": "adaptive"},
-                        }
-                        if reasoning_effort in self.ANTHROPIC_ADAPTIVE_EFFORTS:
-                            anthropic_options["outputConfig"] = {"effort": reasoning_effort}
-                        model_spec["options"] = anthropic_options
-                    else:
-                        budget = self.ANTHROPIC_THINKING_BUDGETS.get(reasoning_effort)
-                        if budget is not None:
-                            model_spec["options"] = {
-                                "thinking": {"type": "enabled", "budgetTokens": budget}
-                            }
-                elif provider_id == "openai":
-                    model_spec["options"] = {
-                        "reasoningEffort": reasoning_effort,
-                        "reasoningSummary": "auto",
-                    }
-
-            request_body["model"] = model_spec
-
-        return request_body
-
-    async def _parse_sse_stream(
-        self,
-        response: httpx.Response,
-        timeout_ctx: asyncio.Timeout | None = None,
-    ) -> AsyncIterator[dict[str, Any]]:
-        """Parse Server-Sent Events stream from OpenCode.
-
-        SSE format:
-            data: {"type": "...", "properties": {...}}
-
-            data: {"type": "...", "properties": {...}}
-
-        Events are separated by double newlines.
-        If timeout_ctx is provided, the deadline is reset on every chunk received.
-        """
-        buffer = ""
-        async for chunk in response.aiter_text():
-            buffer += chunk
-            if timeout_ctx is not None:
-                timeout_ctx.reschedule(
-                    asyncio.get_running_loop().time() + self.sse_inactivity_timeout
-                )
-
-            # Process complete events (separated by double newlines)
-            while "\n\n" in buffer:
-                event_str, buffer = buffer.split("\n\n", 1)
-
-                # Parse the event lines
-                data_lines: list[str] = []
-                for line in event_str.split("\n"):
-                    if line.startswith("data:"):
-                        # Handle both "data: {...}" and "data:{...}" formats
-                        data_content = line[5:].lstrip()
-                        if data_content:
-                            data_lines.append(data_content)
-
-                # Join multi-line data and parse JSON
-                if data_lines:
-                    try:
-                        raw_data = "\n".join(data_lines)
-                        event = json.loads(raw_data)
-                        yield event
-                    except json.JSONDecodeError as e:
-                        self.log.debug("bridge.sse_parse_error", exc=e)
-
-    async def _stream_opencode_response_sse(
-        self,
-        message_id: str,
-        content: str,
-        model: str | None = None,
-        reasoning_effort: str | None = None,
-    ) -> AsyncIterator[dict[str, Any]]:
-        """Stream response from OpenCode using Server-Sent Events.
-
-        Uses messageID-based correlation for reliable event attribution:
-        1. Generate an OpenCode-compatible ascending ID for the user message
-        2. OpenCode creates assistant messages with parentID = our ascending ID
-        3. Filter events to only process parts from our assistant messages
-        4. Use control plane's message_id for events sent back
-        5. Track child sessions (sub-tasks) and forward their non-text events
-           with isSubtask=True
-
-        The ascending ID ensures our user message ID is lexicographically greater
-        than any previous assistant message IDs, preventing the early exit condition
-        in OpenCode's prompt loop (lastUser.id < lastAssistant.id).
-        """
-        if not self.http_client or not self.opencode_session_id:
-            raise RuntimeError("OpenCode session not initialized")
-
-        opencode_message_id = OpenCodeIdentifier.ascending("message")
-        request_body = self._build_prompt_request_body(
-            content, model, opencode_message_id, reasoning_effort
-        )
-
-        sse_url = f"{self.opencode_base_url}/event"
-        async_url = f"{self.opencode_base_url}/session/{self.opencode_session_id}/prompt_async"
-
-        cumulative_text: dict[str, str] = {}
-        emitted_tool_states: set[str] = set()
-        allowed_assistant_msg_ids: set[str] = set()
-        pending_parts: dict[str, list[tuple[dict[str, Any], Any]]] = {}
-        pending_parts_total = 0
-        pending_drop_logged = False
-
-        # Child session tracking (sub-tasks)
-        tracked_child_session_ids: set[str] = set()
-
-        # Compaction tracking: after compaction, parentID changes so we must
-        # accept all non-summary assistant messages from the parent session
-        compaction_occurred = False
-
-        start_time = time.time()
-        loop = asyncio.get_running_loop()
-
-        def buffer_part(oc_msg_id: str, part: dict[str, Any], delta: Any) -> None:
-            nonlocal pending_parts_total
-            nonlocal pending_drop_logged
-            if pending_parts_total >= self.MAX_PENDING_PART_EVENTS:
-                if not pending_drop_logged:
+                if rejected_attachments:
                     self.log.warn(
-                        "bridge.pending_parts_dropped",
+                        "prompt.invalid_attachments",
                         message_id=message_id,
-                        limit=self.MAX_PENDING_PART_EVENTS,
+                        rejected_count=rejected_attachments,
                     )
-                    pending_drop_logged = True
-                return
-            pending_parts.setdefault(oc_msg_id, []).append((part, delta))
-            pending_parts_total += 1
-
-        def handle_part(
-            part: dict[str, Any],
-            delta: Any,
-            *,
-            is_subtask: bool = False,
-        ) -> list[dict[str, Any]]:
-            part_type = part.get("type", "")
-            part_id = part.get("id", "")
-            events: list[dict[str, Any]] = []
-
-            if part_type == "text":
-                if is_subtask:
-                    return events  # Don't forward child text tokens
-                text = part.get("text", "")
-                if delta:
-                    cumulative_text[part_id] = cumulative_text.get(part_id, "") + delta
-                else:
-                    cumulative_text[part_id] = text
-
-                if cumulative_text.get(part_id):
-                    events.append(
-                        {
-                            "type": "token",
-                            "content": cumulative_text[part_id],
-                            "messageId": message_id,
-                        }
+                    await self._send_media_warning(
+                        f"{rejected_attachments} invalid attachment(s) were skipped."
                     )
-
-            elif part_type == "tool":
-                tool_event = self._transform_part_to_event(part, message_id)
-                if tool_event:
-                    state = part.get("state", {})
-                    status = state.get("status", "")
-                    call_id = part.get("callID", "")
-                    part_sid = part.get("sessionID", "")
-                    tool_key = f"tool:{part_sid}:{call_id}:{status}"
-
-                    if tool_key not in emitted_tool_states:
-                        emitted_tool_states.add(tool_key)
-                        events.append(tool_event)
-
-            elif part_type == "step-start":
-                events.append(
-                    {
-                        "type": "step_start",
-                        "messageId": message_id,
-                    }
-                )
-
-            elif part_type == "step-finish":
-                events.append(
-                    {
-                        "type": "step_finish",
-                        "cost": part.get("cost"),
-                        "tokens": part.get("tokens"),
-                        "reason": part.get("reason"),
-                        "messageId": message_id,
-                    }
-                )
-
-            if is_subtask:
-                for ev in events:
-                    ev["isSubtask"] = True
-            return events
-
-        try:
-            deadline = asyncio.get_running_loop().time() + self.sse_inactivity_timeout
-            async with asyncio.timeout_at(deadline) as timeout_ctx:
-                async with self.http_client.stream(
-                    "GET",
-                    sse_url,
-                    timeout=httpx.Timeout(None, connect=self.HTTP_CONNECT_TIMEOUT, read=None),
-                ) as sse_response:
-                    if sse_response.status_code != 200:
-                        raise SSEConnectionError(
-                            f"SSE connection failed: {sse_response.status_code}"
-                        )
-
-                    prompt_start = loop.time()
-                    prompt_response = await self.http_client.post(
-                        async_url,
-                        json=request_body,
-                        timeout=self.OPENCODE_REQUEST_TIMEOUT,
-                    )
-                    if prompt_response.status_code not in [200, 204]:
-                        error_body = prompt_response.text
-                        self.log.error(
-                            "bridge.prompt_request_error",
-                            status_code=prompt_response.status_code,
-                            error_body=error_body,
-                        )
-                        raise RuntimeError(
-                            f"Async prompt failed: {prompt_response.status_code} - {error_body}"
-                        )
-
-                    async for event in self._parse_sse_stream(sse_response, timeout_ctx):
-                        event_type = event.get("type")
-                        props = event.get("properties", {})
-
-                        if event_type == "server.connected":
-                            pass
-                        elif event_type != "server.heartbeat":
-                            # Track direct child sessions before filtering
-                            if event_type == "session.created":
-                                info = props.get("info", {})
-                                child_id = info.get("id")
-                                child_parent = info.get("parentID")
-                                if child_id and child_parent == self.opencode_session_id:
-                                    tracked_child_session_ids.add(child_id)
-                                    self.log.info(
-                                        "bridge.child_session_detected",
-                                        child_session_id=child_id,
-                                        source="session.created",
-                                    )
-                                # Always continue: no downstream handler processes session.created,
-                                # and non-matching events would just fall through to no-op.
-                                continue
-
-                            event_session_id = props.get("sessionID") or props.get("part", {}).get(
-                                "sessionID"
-                            )
-                            is_child = event_session_id in tracked_child_session_ids
-                            if (
-                                not event_session_id
-                                or event_session_id == self.opencode_session_id
-                                or is_child
-                            ):
-                                if event_type == "message.updated":
-                                    info = props.get("info", {})
-                                    msg_session_id = info.get("sessionID")
-                                    if msg_session_id == self.opencode_session_id:
-                                        oc_msg_id = info.get("id", "")
-                                        parent_id = info.get("parentID", "")
-                                        role = info.get("role", "")
-                                        finish = info.get("finish", "")
-
-                                        parent_matches = parent_id == opencode_message_id
-                                        is_compaction_summary = info.get("summary") is True
-
-                                        self.log.debug(
-                                            "bridge.message_updated",
-                                            role=role,
-                                            oc_msg_id=oc_msg_id,
-                                            parent_match=parent_matches,
-                                            compaction_occurred=compaction_occurred,
-                                            is_compaction_summary=is_compaction_summary,
-                                        )
-
-                                        if role == "assistant" and oc_msg_id:
-                                            # Accept if: parentID matches our message,
-                                            # OR compaction happened and this isn't the
-                                            # compaction summary itself
-                                            if parent_matches or (
-                                                compaction_occurred and not is_compaction_summary
-                                            ):
-                                                allowed_assistant_msg_ids.add(oc_msg_id)
-                                                pending = pending_parts.pop(oc_msg_id, [])
-                                                if pending:
-                                                    pending_parts_total -= len(pending)
-                                                    for part, delta in pending:
-                                                        for part_event in handle_part(part, delta):
-                                                            yield part_event
-
-                                        if finish and finish not in ("tool-calls", ""):
-                                            self.log.debug(
-                                                "bridge.message_finished",
-                                                finish=finish,
-                                            )
-
-                                    elif msg_session_id in tracked_child_session_ids:
-                                        # Child session: authorize all assistant messages
-                                        oc_msg_id = info.get("id", "")
-                                        role = info.get("role", "")
-                                        if role == "assistant" and oc_msg_id:
-                                            allowed_assistant_msg_ids.add(oc_msg_id)
-                                            pending = pending_parts.pop(oc_msg_id, [])
-                                            if pending:
-                                                pending_parts_total -= len(pending)
-                                                for part, delta in pending:
-                                                    for ev in handle_part(
-                                                        part, delta, is_subtask=True
-                                                    ):
-                                                        yield ev
-
-                                elif event_type == "message.part.updated":
-                                    part = props.get("part", {})
-                                    delta = props.get("delta")
-                                    oc_msg_id = part.get("messageID", "")
-                                    part_session_id = part.get("sessionID", "")
-
-                                    # Discover child sessions from task tool metadata (covers task_id resume)
-                                    if (
-                                        part.get("tool") == "task"
-                                        and part_session_id == self.opencode_session_id
-                                    ):
-                                        metadata = part.get("metadata")
-                                        child_sid = (
-                                            metadata.get("sessionId")
-                                            if isinstance(metadata, dict)
-                                            else None
-                                        )
-                                        if child_sid and child_sid not in tracked_child_session_ids:
-                                            tracked_child_session_ids.add(child_sid)
-                                            self.log.info(
-                                                "bridge.child_session_detected",
-                                                child_session_id=child_sid,
-                                                source="task_metadata",
-                                            )
-
-                                    if oc_msg_id in allowed_assistant_msg_ids:
-                                        if part_session_id in tracked_child_session_ids:
-                                            for ev in handle_part(part, delta, is_subtask=True):
-                                                yield ev
-                                        else:
-                                            for part_event in handle_part(part, delta):
-                                                yield part_event
-                                    elif oc_msg_id:
-                                        buffer_part(oc_msg_id, part, delta)
-
-                                elif event_type == "session.idle":
-                                    idle_session_id = props.get("sessionID")
-                                    # Only parent idle terminates the stream
-                                    if idle_session_id == self.opencode_session_id:
-                                        elapsed = time.time() - start_time
-                                        self.log.debug(
-                                            "bridge.session_idle",
-                                            elapsed_s=round(elapsed, 1),
-                                            tracked_msgs=len(allowed_assistant_msg_ids),
-                                        )
-                                        async for final_event in self._fetch_final_message_state(
-                                            message_id,
-                                            opencode_message_id,
-                                            cumulative_text,
-                                            allowed_assistant_msg_ids,
-                                            compaction_occurred=compaction_occurred,
-                                        ):
-                                            yield final_event
-                                        return
-
-                                elif event_type == "session.status":
-                                    status_session_id = props.get("sessionID")
-                                    status = props.get("status", {})
-                                    # Only parent status=idle terminates the stream
-                                    if (
-                                        status_session_id == self.opencode_session_id
-                                        and status.get("type") == "idle"
-                                    ):
-                                        elapsed = time.time() - start_time
-                                        self.log.debug(
-                                            "bridge.session_status_idle",
-                                            elapsed_s=round(elapsed, 1),
-                                            tracked_msgs=len(allowed_assistant_msg_ids),
-                                        )
-                                        async for final_event in self._fetch_final_message_state(
-                                            message_id,
-                                            opencode_message_id,
-                                            cumulative_text,
-                                            allowed_assistant_msg_ids,
-                                            compaction_occurred=compaction_occurred,
-                                        ):
-                                            yield final_event
-                                        return
-
-                                elif event_type == "session.error":
-                                    error_session_id = props.get("sessionID")
-                                    if error_session_id == self.opencode_session_id:
-                                        error_msg = self._extract_error_message(
-                                            props.get("error", {})
-                                        )
-                                        self.log.error("bridge.session_error", error_msg=error_msg)
-                                        yield {
-                                            "type": "error",
-                                            "error": error_msg or "Unknown error",
-                                            "messageId": message_id,
-                                        }
-                                        return
-                                    elif error_session_id in tracked_child_session_ids:
-                                        error_msg = self._extract_error_message(
-                                            props.get("error", {})
-                                        )
-                                        self.log.error(
-                                            "bridge.child_session_error",
-                                            error_msg=error_msg,
-                                            child_session_id=error_session_id,
-                                        )
-                                        yield {
-                                            "type": "error",
-                                            "error": error_msg or "Sub-task error",
-                                            "messageId": message_id,
-                                            "isSubtask": True,
-                                        }
-                                        # No return — parent stream continues
-
-                                elif event_type == "session.compacted":
-                                    compacted_session_id = props.get("sessionID")
-                                    if compacted_session_id == self.opencode_session_id:
-                                        compaction_occurred = True
-                                        self.log.info(
-                                            "bridge.session_compacted",
-                                            message_id=message_id,
-                                        )
-
-                        if loop.time() > prompt_start + self.PROMPT_MAX_DURATION:
-                            elapsed = time.time() - start_time
-                            self.log.error(
-                                "bridge.prompt_max_duration_timeout",
-                                timeout_ms=int(self.PROMPT_MAX_DURATION * 1000),
-                                elapsed_ms=int(elapsed * 1000),
-                                message_id=message_id,
-                            )
-                            await self._request_opencode_stop(reason="prompt_max_duration_timeout")
-                            async for final_event in self._fetch_final_message_state(
-                                message_id,
-                                opencode_message_id,
-                                cumulative_text,
-                                allowed_assistant_msg_ids,
-                                compaction_occurred=compaction_occurred,
-                            ):
-                                yield final_event
-                            raise RuntimeError(
-                                f"Prompt exceeded max duration of {self.PROMPT_MAX_DURATION:.0f}s."
-                            )
-
+                attachments = await self.attachment_processor.process(session_attachments)
         except TimeoutError:
-            elapsed = time.time() - start_time
-            self.log.error(
-                "bridge.sse_inactivity_timeout",
-                timeout_name="sse_inactivity",
-                timeout_ms=int(self.sse_inactivity_timeout * 1000),
-                elapsed_ms=int(elapsed * 1000),
-                operation="bridge.sse",
-                message_id=message_id,
-            )
-            await self._request_opencode_stop(reason="inactivity_timeout")
-            async for final_event in self._fetch_final_message_state(
-                message_id,
-                opencode_message_id,
-                cumulative_text,
-                allowed_assistant_msg_ids,
-                compaction_occurred=compaction_occurred,
-            ):
-                yield final_event
-            raise RuntimeError(
-                f"SSE stream inactive for {self.sse_inactivity_timeout:.0f}s "
-                f"(no data received). Total elapsed: {elapsed:.0f}s"
-            )
+            budget = int(self.prompt_limits.prompt_max_duration_seconds)
+            if self.boot_attach.booting:
+                raise RuntimeError(f"sandbox did not become ready within {budget} s") from None
+            raise RuntimeError(f"prompt could not start within {budget} s") from None
+        if self.shutdown_preparation.fenced:
+            raise RuntimeError("sandbox_lifetime_expiring")
+        self._assert_authenticated_generation()
+        return harness, attachments
 
-        except httpx.ReadError as e:
-            self.log.error("bridge.sse_read_error", exc=e)
-            raise SSEConnectionError(f"SSE read error: {e}")
+    def _assert_authenticated_generation(self) -> None:
+        if self._reauthenticating_generation:
+            raise RuntimeError("harness_reauthenticating")
 
-    async def _fetch_final_message_state(
-        self,
-        message_id: str,
-        opencode_message_id: str,
-        cumulative_text: dict[str, str],
-        tracked_msg_ids: set[str] | None = None,
-        compaction_occurred: bool = False,
-    ) -> AsyncIterator[dict[str, Any]]:
-        """Fetch final message state from API to ensure complete text.
-
-        This is called after session.idle to capture any text that may have
-        been missed due to SSE event ordering. It fetches the latest message
-        state and emits any text that's longer than what we've already sent.
-
-        Args:
-            message_id: Control plane message ID (used in events sent back)
-            opencode_message_id: OpenCode ascending ID (used for parentID correlation)
-            cumulative_text: Text already sent, keyed by part ID
-            tracked_msg_ids: Assistant message IDs tracked during SSE streaming
-            compaction_occurred: Whether session compaction happened during this prompt.
-                When True, accepts non-summary assistant messages even if parentID
-                doesn't match, since compaction changes the message chain.
-
-        Uses parentID-based correlation if available, falling back to
-        tracked_msg_ids from SSE streaming if parentID doesn't match.
-        """
-        if not self.http_client or not self.opencode_session_id:
+    async def _ensure_agent_session(self, harness: AgentHarness | None = None) -> None:
+        """Create the vendor session on first use and persist its id."""
+        harness = harness if harness is not None else self._require_harness()
+        if harness.session_id:
             return
-
-        messages_url = f"{self.opencode_base_url}/session/{self.opencode_session_id}/message"
-
-        try:
-            response = await self.http_client.get(
-                messages_url,
-                timeout=self.OPENCODE_REQUEST_TIMEOUT,
-            )
-            if response.status_code != 200:
-                self.log.warn(
-                    "bridge.final_state_fetch_error",
-                    status_code=response.status_code,
-                )
-                return
-
-            messages = response.json()
-
-            for msg in messages:
-                info = msg.get("info", {})
-                role = info.get("role", "")
-                msg_id = info.get("id", "")
-                parent_id = info.get("parentID", "")
-
-                if role != "assistant":
-                    continue
-
-                parent_matches = parent_id == opencode_message_id
-                in_tracked_set = tracked_msg_ids and msg_id in tracked_msg_ids
-                is_compaction_summary = info.get("summary") is True
-
-                # Accept if: parentID matches, was tracked during SSE, or
-                # compaction occurred and this isn't the summary message
-                should_accept = (
-                    parent_matches
-                    or in_tracked_set
-                    or (compaction_occurred and not is_compaction_summary)
-                )
-                if not should_accept:
-                    continue
-
-                parts = msg.get("parts", [])
-                for part in parts:
-                    part_type = part.get("type", "")
-                    part_id = part.get("id", "")
-
-                    if part_type == "text":
-                        text = part.get("text", "")
-                        previously_sent = cumulative_text.get(part_id, "")
-                        if len(text) > len(previously_sent):
-                            self.log.debug(
-                                "bridge.final_text_update",
-                                prev_len=len(previously_sent),
-                                new_len=len(text),
-                            )
-                            cumulative_text[part_id] = text
-                            yield {
-                                "type": "token",
-                                "content": text,
-                                "messageId": message_id,
-                            }
-
-        except Exception as e:
-            self.log.error("bridge.final_state_error", exc=e)
+        await harness.create_session()
+        await self._save_session_id(harness)
 
     async def _handle_stop(self) -> None:
-        """Handle stop command - cancel prompt task and request OpenCode stop."""
+        """Handle stop command - cancel prompt task and ask the harness to abort."""
         self.log.info("bridge.stop")
-        task = self._current_prompt_task
-        if task and not task.done():
-            task.cancel()
-        # Best-effort: also tell OpenCode to stop (saves LLM compute cost)
-        await self._request_opencode_stop(reason="command")
+        self.activity.interrupt_prompt("Task was cancelled")
+        # Best-effort: also tell the agent to stop (saves LLM compute cost)
+        if self.harness is not None:
+            await self.harness.abort()
+
+    @staticmethod
+    def _parse_generation(value: Any) -> dict[str, Any] | None:
+        if not isinstance(value, dict):
+            return None
+        sandbox_id = value.get("sandboxId")
+        created_at = value.get("createdAt")
+        if not isinstance(sandbox_id, str) or not sandbox_id:
+            return None
+        if isinstance(created_at, bool) or not isinstance(created_at, (int, float)):
+            return None
+        if isinstance(created_at, int):
+            valid_created_at = 0 < created_at <= MAX_SAFE_GENERATION_CREATED_AT
+        else:
+            valid_created_at = (
+                math.isfinite(created_at)
+                and created_at.is_integer()
+                and 0 < created_at <= MAX_SAFE_GENERATION_CREATED_AT
+            )
+        if not valid_created_at:
+            return None
+        return {"sandboxId": sandbox_id, "createdAt": int(created_at)}
+
+    async def _handle_sandbox_generation(self, cmd: dict[str, Any]) -> None:
+        """Establish or advance the authenticated retained-runtime generation."""
+        generation = self._parse_generation(cmd.get("generation"))
+        if generation is None or generation["sandboxId"] != self.sandbox_id:
+            self.log.warn("bridge.sandbox_generation_invalid")
+            return
+        current = self.shutdown_preparation.state.generation
+        hook = getattr(self.harness, "reauthenticate_generation", None)
+        if (
+            hook is not None
+            and current is not None
+            and generation["createdAt"] < current["createdAt"]
+        ):
+            self.log.warn("bridge.sandbox_generation_stale")
+            return
+        if hook is not None and current is not None and generation != current:
+            self._generation_request_serial += 1
+            serial = self._generation_request_serial
+            self._reauthenticating_generation = True
+            try:
+                await hook(generation)
+                if serial != self._generation_request_serial:
+                    return
+            except Exception as error:
+                # Failure keeps admission fenced; reconnect must never implicitly
+                # clear it. Readiness is resent on every connection and the control
+                # plane answers with this generation, so reconnecting is the retry.
+                self.log.error("bridge.sandbox_generation_reauth_failed", exc=error)
+                if self.ws is not None:
+                    await self.ws.close(code=1011, reason="generation reauthentication failed")
+                return
+            else:
+                self._reauthenticating_generation = False
+        await self._send_event(self.shutdown_preparation.establish_generation(generation))
+
+    async def _handle_prepare_shutdown(self, cmd: dict[str, Any]) -> None:
+        """Fence admission and confirm the active harness execution stopped."""
+        generation = self._parse_generation(cmd.get("generation"))
+        if generation is None:
+            self.log.warn("bridge.preservation_generation_invalid")
+            return
+
+        async def contain_activity(deadline: float) -> bool:
+            harness = self._require_harness()
+            return await self.activity.drain_for_shutdown(
+                deadline=deadline,
+                prompt_error="sandbox_lifetime_expiring",
+                push_cancellation_event=self._shutdown_push_error_event,
+                stop_execution=harness.stop_execution,
+            )
+
+        async def persist_session() -> None:
+            # The provider prepares Docker during capture, after the stop deadline.
+            await self._persist_rotated_session_id(self._require_harness(), strict=True)
+
+        result = await self.shutdown_preparation.prepare(
+            cmd,
+            parsed_generation=generation,
+            contain_activity=contain_activity,
+            persist_session=persist_session,
+            log=self.log,
+        )
+        if result is not None:
+            await self._send_event(result)
 
     async def _handle_snapshot(self) -> None:
         """Handle snapshot command - prepare for snapshot."""
@@ -2031,355 +1077,126 @@ class AgentBridge:
         await self._send_event(
             {
                 "type": "snapshot_ready",
-                "opencodeSessionId": self.opencode_session_id,
+                "opencodeSessionId": self.agent_session_id,
             }
         )
 
     async def _handle_shutdown(self) -> None:
         """Handle shutdown command - graceful shutdown."""
         self.log.info("bridge.shutdown_requested")
-        if self._current_prompt_task and not self._current_prompt_task.done():
-            self._current_prompt_task.cancel()
-        self.shutdown_event.set()
+        await self.boot_attach.stop()
+        await self.activity.shutdown()
+        await self.boot_attach.end_run("shutdown")
 
-    async def _handle_push(self, cmd: dict[str, Any]) -> None:
-        """Handle push command using provider-generated push spec."""
-        push_spec = cmd.get("pushSpec") if isinstance(cmd.get("pushSpec"), dict) else None
-        branch_name = str(push_spec.get("targetBranch", "")).strip() if push_spec else ""
+    async def _refuse_push_for_shutdown(self, cmd: dict[str, Any]) -> None:
+        await self._send_event(self._shutdown_push_error_event(cmd))
 
-        self.log.info(
-            "git.push_start",
-            branch_name=branch_name,
-            mode="push_spec",
-        )
-
-        repo_dirs = list(self.repo_path.glob("*/.git"))
-        if not repo_dirs:
-            self.log.warn("git.push_error", reason="no_repository")
-            await self._send_event(
-                {
-                    "type": "push_error",
-                    "error": "No repository found",
-                    "timestamp": time.time(),
-                }
-            )
-            return
-
-        repo_dir = repo_dirs[0].parent
-
+    def _shutdown_push_error_event(self, cmd: dict[str, Any]) -> dict[str, Any]:
         try:
-            if not push_spec:
-                self.log.warn("git.push_error", reason="missing_push_spec")
-                await self._send_event(
-                    {
-                        "type": "push_error",
-                        "error": "Push failed - missing push specification",
-                        "branchName": branch_name,
-                        "timestamp": time.time(),
-                    }
-                )
-                return
+            request: PushRequest | None = PushRequest.from_push_spec(cmd.get("pushSpec"))
+        except PushRejected as rejected:
+            request = rejected.request
+        return {
+            "type": "push_error",
+            "error": "Push failed — the sandbox is shutting down.",
+            "branchName": request.branch_name if request is not None else "",
+            **(request.repo_fields() if request is not None else {}),
+            "timestamp": time.time(),
+        }
 
-            if not branch_name:
-                self.log.warn("git.push_error", reason="missing_target_branch")
-                await self._send_event(
-                    {
-                        "type": "push_error",
-                        "error": "Push failed - missing target branch",
-                        "branchName": "",
-                        "timestamp": time.time(),
-                    }
-                )
-                return
+    def _start_push(self, cmd: dict[str, Any]) -> None:
+        async def execute() -> dict[str, Any]:
+            if self.shutdown_preparation.fenced:
+                return self._shutdown_push_error_event(cmd)
+            return await self._handle_push(cmd)
 
-            refspec = str(push_spec.get("refspec", "")).strip()
-            push_url = str(push_spec.get("remoteUrl", "")).strip()
-            redacted_push_url = str(push_spec.get("redactedRemoteUrl", "")).strip()
-            force_push = bool(push_spec.get("force", False))
+        self.activity.start_push(cmd, execute)
 
-            if not refspec or not push_url:
-                self.log.warn("git.push_error", reason="invalid_push_spec")
-                await self._send_event(
-                    {
-                        "type": "push_error",
-                        "error": "Push failed - invalid push specification",
-                        "branchName": branch_name,
-                        "timestamp": time.time(),
-                    }
-                )
-                return
+    async def _handle_push(self, cmd: dict[str, Any]) -> dict[str, Any]:
+        """Execute a local push and return its timestamped result candidate."""
+        result = await PushOperation(
+            repo_path=self.repo_path,
+            manifest_path=self.repo_manifest_path,
+            logger=self.log,
+        ).execute(cmd.get("pushSpec"))
+        return {
+            "type": "push_error" if result.error is not None else "push_complete",
+            **({"error": result.error} if result.error is not None else {}),
+            # Even an empty branch resolves the control plane's pending push.
+            "branchName": result.request.branch_name,
+            **result.request.repo_fields(),
+            "timestamp": time.time(),
+        }
 
-            self.log.info(
-                "git.push_command",
-                branch_name=branch_name,
-                refspec=refspec,
-                force=force_push,
-                remote_url=redacted_push_url,
-            )
+    async def _configure_git_identity(self, user: GitUser | None) -> None:
+        """Refresh signing state and configure prompt-scoped author identity."""
+        await self.git_signing.refresh(user)
 
-            result = await asyncio.create_subprocess_exec(
-                "git",
-                "push",
-                push_url,
-                refspec,
-                *(["-f"] if force_push else []),
-                cwd=repo_dir,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
+    def _read_persisted_session_id(self) -> str | None:
+        for path in (self.session_id_file, self.legacy_session_id_file):
+            if not path.exists():
+                continue
+            persisted = path.read_text().strip()
+            if persisted:
+                return persisted
+        return None
 
-            try:
-                _stdout, _stderr = await asyncio.wait_for(
-                    result.communicate(),
-                    timeout=self.GIT_PUSH_TIMEOUT_SECONDS,
-                )
-            except TimeoutError:
-                self.log.warn(
-                    "git.push_timeout",
-                    branch_name=branch_name,
-                    timeout_ms=int(self.GIT_PUSH_TIMEOUT_SECONDS * 1000),
-                )
+    async def _load_session_id(self, harness: AgentHarness | None = None) -> None:
+        """Resume the persisted vendor session, if any, through the harness.
 
-                with contextlib.suppress(ProcessLookupError):
-                    result.terminate()
-
-                try:
-                    await asyncio.wait_for(
-                        result.wait(),
-                        timeout=self.GIT_PUSH_TERMINATE_GRACE_SECONDS,
-                    )
-                except TimeoutError:
-                    self.log.warn(
-                        "git.push_kill",
-                        branch_name=branch_name,
-                        timeout_ms=int(self.GIT_PUSH_TERMINATE_GRACE_SECONDS * 1000),
-                    )
-                    with contextlib.suppress(ProcessLookupError):
-                        result.kill()
-                    await result.wait()
-
-                await self._send_event(
-                    {
-                        "type": "push_error",
-                        "error": (
-                            "Push failed - git push timed out "
-                            f"after {int(self.GIT_PUSH_TIMEOUT_SECONDS)}s"
-                        ),
-                        "branchName": branch_name,
-                        "timestamp": time.time(),
-                    }
-                )
-                return
-
-            if result.returncode != 0:
-                stderr_text = _stderr.decode("utf-8", errors="replace").strip() if _stderr else ""
-                redacted_stderr_text = self._redact_git_stderr(
-                    stderr_text,
-                    push_url,
-                    redacted_push_url,
-                )
-                self.log.warn(
-                    "git.push_failed",
-                    branch_name=branch_name,
-                    stderr=redacted_stderr_text,
-                )
-                await self._send_event(
-                    {
-                        "type": "push_error",
-                        "error": f"Push failed: {redacted_stderr_text}"
-                        if redacted_stderr_text
-                        else "Push failed - unknown error",
-                        "branchName": branch_name,
-                        "timestamp": time.time(),
-                    }
-                )
-            else:
-                self.log.info("git.push_complete", branch_name=branch_name)
-                await self._send_event(
-                    {
-                        "type": "push_complete",
-                        "branchName": branch_name,
-                        "timestamp": time.time(),
-                    }
-                )
-
+        Startup only resumes. A missing or invalid id leaves the harness
+        without a session and the first prompt creates one, as it always has;
+        startup never replaces a conversation as a side effect of loading it.
+        """
+        harness = harness if harness is not None else self._require_harness()
+        try:
+            persisted = self._read_persisted_session_id()
         except Exception as e:
-            self.log.error("git.push_error", exc=e, branch_name=branch_name)
-            await self._send_event(
-                {
-                    "type": "push_error",
-                    "error": str(e),
-                    "branchName": branch_name,
-                    "timestamp": time.time(),
-                }
-            )
-
-    async def _configure_git_identity(self, user: GitUser) -> None:
-        """Configure git identity for commit attribution."""
-        self.log.debug("git.identity_configure", git_name=user.name, git_email=user.email)
-
-        repo_dirs = list(self.repo_path.glob("*/.git"))
-        if not repo_dirs:
-            self.log.debug("git.identity_skip", reason="no_repository")
+            self.log.error("agent.session.load_error", exc=e)
             return
-
-        repo_dir = repo_dirs[0].parent
-
-        async def _run_git_config(*args: str) -> None:
-            cmd = ["git", "config", "--local", *args]
-            process = await asyncio.create_subprocess_exec(
-                *cmd,
-                cwd=repo_dir,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-            )
-
-            try:
-                _, stderr = await asyncio.wait_for(
-                    process.communicate(),
-                    timeout=self.GIT_CONFIG_TIMEOUT_SECONDS,
-                )
-            except TimeoutError as e:
-                process.kill()
-                with contextlib.suppress(ProcessLookupError):
-                    await process.wait()
-                raise subprocess.TimeoutExpired(
-                    cmd=cmd,
-                    timeout=self.GIT_CONFIG_TIMEOUT_SECONDS,
-                ) from e
-
-            if process.returncode != 0:
-                if process.returncode is None:
-                    raise RuntimeError("git config exited without a return code")
-                raise subprocess.CalledProcessError(
-                    returncode=process.returncode,
-                    cmd=cmd,
-                    stderr=stderr,
-                )
-
+        if not persisted:
+            return
         try:
-            await _run_git_config("user.name", user.name)
-            await _run_git_config("user.email", user.email)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-            self.log.error("git.identity_error", exc=e)
-
-    async def _load_session_id(self) -> None:
-        """Load OpenCode session ID from file if it exists."""
-        if self.session_id_file.exists():
-            try:
-                self.opencode_session_id = self.session_id_file.read_text().strip()
-                self.log.info(
-                    "opencode.session.ensure",
-                    opencode_session_id=self.opencode_session_id,
-                    action="loaded",
-                )
-
-                if self.http_client:
-                    try:
-                        resp = await self.http_client.get(
-                            f"{self.opencode_base_url}/session/{self.opencode_session_id}",
-                            timeout=self.OPENCODE_REQUEST_TIMEOUT,
-                        )
-                        if resp.status_code != 200:
-                            self.log.info(
-                                "opencode.session.invalid",
-                                opencode_session_id=self.opencode_session_id,
-                            )
-                            self.opencode_session_id = None
-                    except Exception:
-                        self.opencode_session_id = None
-
-            except Exception as e:
-                self.log.error("opencode.session.load_error", exc=e)
-
-    async def _save_session_id(self) -> None:
-        """Save OpenCode session ID to file for persistence."""
-        if self.opencode_session_id:
-            try:
-                self.session_id_file.write_text(self.opencode_session_id)
-            except Exception as e:
-                self.log.error("opencode.session.save_error", exc=e)
-
-    def _load_cursor_session_id(self) -> None:
-        """Load Cursor CLI session ID from file if it exists."""
-        if self.cursor_session_id_file.exists():
-            try:
-                loaded = self.cursor_session_id_file.read_text().strip()
-                if loaded:
-                    self.cursor_session_id = loaded
-            except Exception as e:
-                self.log.error("cursor.session.load_error", exc=e)
-
-    def _save_cursor_session_id(self) -> None:
-        """Persist Cursor CLI session ID for sandbox restarts."""
-        if self.cursor_session_id:
-            try:
-                self.cursor_session_id_file.write_text(self.cursor_session_id)
-            except Exception as e:
-                self.log.error("cursor.session.save_error", exc=e)
-
-    async def _request_opencode_stop(self, reason: str) -> bool:
-        if not self.http_client or not self.opencode_session_id:
-            return False
-
-        try:
-            await self.http_client.post(
-                f"{self.opencode_base_url}/session/{self.opencode_session_id}/abort",
-                timeout=self.OPENCODE_REQUEST_TIMEOUT,
-            )
-            self.log.info("bridge.stop_requested", reason=reason)
-            return True
+            resumed = await harness.resume_session(persisted)
         except Exception as e:
-            self.log.warn("bridge.stop_request_error", exc=e, reason=reason)
-            return False
+            self.log.error("agent.session.load_error", exc=e)
+            return
+        if resumed:
+            await self._save_session_id(harness)
 
-    def _resolve_timeout_seconds(
-        self,
-        name: str,
-        default: float,
-        min_value: float,
-        max_value: float,
-    ) -> float:
-        raw = os.environ.get(name)
-        if raw is None or raw == "":
-            value = default
-        else:
+    async def _persist_rotated_session_id(
+        self, harness: AgentHarness, *, strict: bool = False
+    ) -> None:
+        """A conversation reset rotates the vendor id mid-connection; keep the file current."""
+        try:
+            persisted = self._read_persisted_session_id()
+        except Exception as e:
+            self.log.error("agent.session.load_error", exc=e)
+            if strict:
+                raise
+            return
+        if harness.session_id and harness.session_id != persisted:
+            await self._save_session_id(harness, strict=strict)
+
+    async def _save_session_id(
+        self, harness: AgentHarness | None = None, *, strict: bool = False
+    ) -> None:
+        """Persist the vendor session id so a snapshot restore can resume it."""
+        harness = harness if harness is not None else self._require_harness()
+        session_id = harness.session_id
+        if session_id:
             try:
-                value = float(raw)
-            except ValueError:
-                self.log.warn(
-                    "bridge.timeout_invalid",
-                    timeout_name=name,
-                    timeout_ms=int(default * 1000),
-                    detail=f"invalid value '{raw}', using default",
-                )
-                value = default
+                self.session_id_file.write_text(session_id)
+            except Exception as e:
+                self.log.error("agent.session.save_error", exc=e)
+                if strict:
+                    raise
 
-        if value < min_value:
-            self.log.warn(
-                "bridge.timeout_clamped",
-                timeout_name=name,
-                timeout_ms=int(min_value * 1000),
-                detail=f"below min ({min_value}s), clamped",
-            )
-            value = min_value
-        elif value > max_value:
-            self.log.warn(
-                "bridge.timeout_clamped",
-                timeout_name=name,
-                timeout_ms=int(max_value * 1000),
-                detail=f"above max ({max_value}s), clamped",
-            )
-            value = max_value
-
-        self.log.info(
-            "bridge.timeout_config",
-            timeout_name=name,
-            timeout_ms=int(value * 1000),
-            min_ms=int(min_value * 1000),
-            max_ms=int(max_value * 1000),
-        )
-        return value
+    @staticmethod
+    def _record_fatal_error(message: str) -> None:
+        """Leave the deterministic-failure cause where the supervisor reports it from."""
+        with contextlib.suppress(Exception):
+            Path(BRIDGE_FATAL_ERROR_FILE_PATH).write_text(message)
 
 
 async def main() -> None:
@@ -2390,6 +1207,16 @@ async def main() -> None:
     parser.add_argument("--control-plane", required=True, help="Control plane URL")
     parser.add_argument("--token", required=True, help="Auth token")
     parser.add_argument("--opencode-port", type=int, default=4096, help="OpenCode port")
+    parser.add_argument(
+        "--harness",
+        default=DEFAULT_HARNESS_ID.value,
+        help="Agent harness id",
+    )
+    parser.add_argument(
+        "--early-connect",
+        action="store_true",
+        help="Connect before the repository boots; attach the harness when the supervisor reports it up",
+    )
 
     args = parser.parse_args()
 
@@ -2399,9 +1226,16 @@ async def main() -> None:
         control_plane_url=args.control_plane,
         auth_token=args.token,
         opencode_port=args.opencode_port,
+        harness_id=parse_harness_id(args.harness),
+        early_connect=args.early_connect,
     )
 
-    await bridge.run()
+    try:
+        await bridge.run()
+    except (HarnessStartError, GitSigningError):
+        # The cause is already recorded for the supervisor; this exit code
+        # tells it not to spend its restart budget.
+        sys.exit(DETERMINISTIC_FAILURE_EXIT_CODE)
 
 
 if __name__ == "__main__":

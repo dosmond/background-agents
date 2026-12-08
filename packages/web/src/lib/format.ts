@@ -2,21 +2,16 @@
  * Utility functions for formatting display values
  */
 
-import { MODEL_OPTIONS, normalizeModelId } from "@open-inspect/shared";
-
-// Build a lookup map once at module level
-const MODEL_DISPLAY_NAMES = new Map<string, string>(
-  MODEL_OPTIONS.flatMap((g) => g.models.map((m) => [m.id, m.name]))
-);
+import { getModelDisplayName } from "@open-inspect/shared/models";
 
 /**
  * Format model ID to display name.
  * e.g., "anthropic/claude-sonnet-4-5" → "Claude Sonnet 4.5"
- * e.g., "openai/gpt-5.2-codex" → "GPT 5.2 Codex"
+ * e.g., "openai/gpt-6-sol" → "GPT-6 Sol"
  */
 export function formatModelName(modelId: string): string {
   if (!modelId) return "Unknown Model";
-  return MODEL_DISPLAY_NAMES.get(normalizeModelId(modelId)) ?? modelId;
+  return getModelDisplayName(modelId);
 }
 
 /**
@@ -25,7 +20,7 @@ export function formatModelName(modelId: string): string {
  */
 export function formatModelNameLower(modelId: string): string {
   if (!modelId) return "unknown model";
-  return (MODEL_DISPLAY_NAMES.get(normalizeModelId(modelId)) ?? modelId).toLowerCase();
+  return getModelDisplayName(modelId).toLowerCase();
 }
 
 /**
@@ -62,39 +57,4 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/**
- * Format file path for display (show basename or last N characters)
- */
-export function formatFilePath(
-  filePath: string,
-  maxLength = 40
-): { display: string; full: string } {
-  if (!filePath) return { display: "", full: "" };
-
-  const parts = filePath.split("/");
-  const basename = parts[parts.length - 1];
-
-  if (basename.length <= maxLength) {
-    return { display: basename, full: filePath };
-  }
-
-  return {
-    display: basename.slice(0, maxLength - 3) + "...",
-    full: filePath,
-  };
-}
-
-/**
- * Format number with +/- prefix for diff stats
- */
-export function formatDiffStat(
-  additions: number,
-  deletions: number
-): { additions: string; deletions: string } {
-  return {
-    additions: additions > 0 ? `+${additions}` : "+0",
-    deletions: deletions > 0 ? `-${deletions}` : "-0",
-  };
 }

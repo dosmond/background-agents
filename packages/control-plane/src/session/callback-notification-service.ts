@@ -7,17 +7,29 @@
  * - HMAC payload signing for callback authentication
  */
 
-import { computeHmacHex } from "@open-inspect/shared";
+import { computeHmacHex } from "@open-inspect/shared/auth";
+import {
+  automationCallbackContextSchema,
+  githubReviewCallbackContextSchema,
+  type GitHubReviewCallbackContext,
+  linearCompletionCallbackPayloadSchema,
+  linearToolCallCallbackPayloadSchema,
+  SLACK_ACTIVITY_REFRESH_KIND,
+} from "@open-inspect/shared/types/session-api";
+import { callbackSigningSecret, type CallbackDestination } from "../auth/service/callback-signing";
+import { slackPostGate, type SlackPostScope } from "../authorization/slack-post-gate";
 import type { Logger } from "../logger";
+import { deliverWithRetry, retryDelivery } from "./callback-delivery";
+import { notifyLinearStarted } from "./linear-start-callback";
 import type { SessionRow } from "./types";
+import type { MessageRepository } from "./message-repository";
+import type { FetchClient } from "../platform-ports";
+import type { AutomationRunCompletion } from "../scheduler/contracts";
 
 /**
  * Narrow repository interface — only the methods CallbackNotificationService needs.
  */
 export interface CallbackRepository {
-  getMessageCallbackContext(
-    messageId: string
-  ): { callback_context: string | null; source: string | null } | null;
   getSession(): SessionRow | null;
 }
 
@@ -25,34 +37,139 @@ export interface CallbackRepository {
  * Narrow env interface — only the bindings CallbackNotificationService needs.
  */
 export interface CallbackServiceEnv {
-  INTERNAL_CALLBACK_SECRET?: string;
-  SLACK_BOT?: Fetcher;
-  LINEAR_BOT?: Fetcher;
-  SCHEDULER_CALLBACK?: Fetcher;
+  // Destination-bot signing keys for callback bodies; the CP
+  // holds every bot's key as verifier and signs callbacks with the
+  // destination's own.
+  SERVICE_AUTH_SECRET_SLACK_BOT?: string;
+  SERVICE_AUTH_SECRET_LINEAR_BOT?: string;
+  SLACK_BOT?: FetchClient;
+  LINEAR_BOT?: FetchClient;
 }
+
+export type AutomationRunCompletionHandler = (completion: AutomationRunCompletion) => Promise<void>;
+
+/** Replaces a GitHub bot review's `pending` commit status; never throws. */
+export type GitHubReviewStatusHandler = (params: {
+  sessionId: string;
+  messageId: string;
+  context: GitHubReviewCallbackContext;
+  success: boolean;
+  error?: string;
+}) => Promise<string>;
 
 /**
  * Dependencies injected into CallbackNotificationService.
  */
 export interface CallbackServiceDeps {
   repository: CallbackRepository;
+  messageRepository: MessageRepository;
+  slackPostScope: SlackPostScope;
   env: CallbackServiceEnv;
   log: Logger;
   getSessionId: () => string;
+  completeAutomationRun?: AutomationRunCompletionHandler;
+  completeGitHubReviewStatus?: GitHubReviewStatusHandler;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Per-session cap on remembered tool callIds. Used to dedupe notifications
+ * across provider lifecycles (Anthropic emits running+completed, OpenAI may
+ * emit only completed). FIFO eviction; the failure mode on overflow is a
+ * single duplicate Linear/Slack activity, not data loss.
+ */
+const NOTIFIED_CALL_IDS_CAP = 500;
+const EMPTY_TOOL_ARGS: Record<string, unknown> = {};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function hasSlackThreadCoordinates(context: unknown): context is {
+  channel: string;
+  threadTs: string;
+} {
+  return (
+    isRecord(context) &&
+    typeof context.channel === "string" &&
+    !!context.channel &&
+    typeof context.threadTs === "string" &&
+    !!context.threadTs
+  );
+}
+
+/**
+ * How stale a Slack assistant-thread activity indicator may get before the
+ * next sandbox heartbeat refreshes it.
+ *
+ * Slack clears the indicator two minutes after the last `setStatus`. The
+ * sandbox bridge heartbeats every 30s while a turn is in flight, and the
+ * control plane declares a sandbox dead after 90s without one, so a sandbox
+ * the session still believes in has proven itself within the last 90s. One
+ * refresh per minute therefore lands with a full minute to spare, and costs
+ * nothing on a session that is already emitting tool calls.
+ *
+ * The window is per activation, so an evicted runtime refreshes on its first
+ * heartbeat back. That can only make a refresh earlier, never later, and the
+ * floor is the 30s heartbeat itself — well under what a single turn already
+ * spends on tool-call status updates.
+ */
+export const SLACK_ACTIVITY_REFRESH_INTERVAL_MS = 60_000;
+
+/**
+ * Bound the entire refresh, including authorization and signing. A retry
+ * would buy a second correlated shot at the same binding while widening the
+ * window in which a turn can terminate under an in-flight refresh; the next
+ * heartbeat is the better retry.
+ */
+const ACTIVITY_REFRESH_TIMEOUT_MS = 10_000;
+
+interface CallbackDeliveryResult {
+  delivered: boolean;
+  attempts: number;
+  httpStatus?: number;
+  rejectReason?: string;
 }
 
 export class CallbackNotificationService {
   private readonly repository: CallbackRepository;
+  private readonly messageRepository: MessageRepository;
+  private readonly slackPostScope: SlackPostScope;
   private readonly env: CallbackServiceEnv;
   private readonly log: Logger;
   private readonly getSessionId: () => string;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly completeAutomationRun: AutomationRunCompletionHandler | undefined;
+  private readonly completeGitHubReviewStatus: GitHubReviewStatusHandler | undefined;
   private _lastToolCallCallbackTs = 0;
+  /**
+   * When Slack's activity indicator was last (re)asserted for this session, by
+   * any path that calls `setStatus` — tool-call progress or an explicit
+   * refresh. In memory on purpose: losing it on eviction costs one redundant
+   * refresh, never a missed one.
+   */
+  private _lastSlackActivityAt = 0;
+  private readonly slackActivityRefreshes = new Map<string, Promise<void>>();
+  private readonly notifiedCallIds = new Set<string>();
 
   constructor(deps: CallbackServiceDeps) {
     this.repository = deps.repository;
+    this.messageRepository = deps.messageRepository;
+    this.slackPostScope = deps.slackPostScope;
     this.env = deps.env;
     this.log = deps.log;
     this.getSessionId = deps.getSessionId;
+    this.completeAutomationRun = deps.completeAutomationRun;
+    this.completeGitHubReviewStatus = deps.completeGitHubReviewStatus;
+    this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  }
+
+  private markCallIdNotified(callId: string): void {
+    this.notifiedCallIds.add(callId);
+    if (this.notifiedCallIds.size > NOTIFIED_CALL_IDS_CAP) {
+      const oldest = this.notifiedCallIds.values().next().value;
+      if (oldest !== undefined) this.notifiedCallIds.delete(oldest);
+    }
   }
 
   /**
@@ -62,180 +179,553 @@ export class CallbackNotificationService {
     return computeHmacHex(JSON.stringify(data), secret);
   }
 
-  /**
-   * Resolve the callback service binding based on the message source.
-   * Returns the appropriate Fetcher for the originating client.
-   */
-  private getBinding(source: string | null): Fetcher | undefined {
-    switch (source) {
-      case "automation":
-        return this.env.SCHEDULER_CALLBACK;
-      case "linear":
-        return this.env.LINEAR_BOT;
-      case "slack":
-        return this.env.SLACK_BOT;
-      default:
-        // Default to SLACK_BOT for backward compatibility (web sources, etc.)
-        return this.env.SLACK_BOT;
+  private async slackPostDenial(sessionId: string, context: unknown): Promise<string | null> {
+    if (!isRecord(context) || typeof context.channel !== "string" || !context.channel) {
+      return "invalid_callback_context";
     }
+    const [session, binding] = await Promise.all([
+      this.slackPostScope.getSession(sessionId),
+      this.slackPostScope.getChannelBinding(context.channel),
+    ]);
+    return slackPostGate(session, binding);
   }
 
-  /**
-   * Notify the originating client of completion with retry.
-   * Routes to the correct service binding based on the message source.
-   */
-  async notifyComplete(messageId: string, success: boolean, error?: string): Promise<void> {
-    // Safely query for callback context
-    const message = this.repository.getMessageCallbackContext(messageId);
-    if (!message?.callback_context) {
-      this.log.debug("No callback context for message, skipping notification", {
-        message_id: messageId,
-      });
-      return;
+  /** Closure carries coordinates only, never session content or tool arguments. */
+  private async notifySlackThreadClosed(
+    sessionId: string,
+    context: unknown,
+    binding: FetchClient,
+    secret: string,
+    cancellationSignal?: AbortSignal
+  ): Promise<CallbackDeliveryResult> {
+    if (!hasSlackThreadCoordinates(context)) {
+      return { delivered: false, attempts: 0 };
     }
+    return deliverWithRetry(
+      (signal) =>
+        this.sendSlackThreadClosed(
+          sessionId,
+          context,
+          binding,
+          secret,
+          cancellationSignal ? AbortSignal.any([signal, cancellationSignal]) : signal
+        ),
+      this.sleep,
+      ({ attempt, response, error }) => {
+        this.log.warn("callback.thread_closed_delivery_attempt_failed", {
+          session_id: sessionId,
+          attempt,
+          ...(response ? { http_status: response.status } : {}),
+          ...(error !== undefined ? { error: error instanceof Error ? error : String(error) } : {}),
+        });
+      }
+    );
+  }
 
-    const context = JSON.parse(message.callback_context);
-
-    // Route automation callbacks to SchedulerDO (different URL + payload)
-    if (context.source === "automation") {
-      return this.notifyAutomationComplete(context, success, error);
-    }
-
-    if (!this.env.INTERNAL_CALLBACK_SECRET) {
-      this.log.debug("INTERNAL_CALLBACK_SECRET not configured, skipping notification");
-      return;
-    }
-
-    // Resolve the callback binding based on message source
-    const source = message.source ?? null;
-    const binding = this.getBinding(source);
-    if (!binding) {
-      this.log.debug("No callback binding for source, skipping notification", {
-        message_id: messageId,
-        source,
-      });
-      return;
-    }
-
-    const sessionId = this.getSessionId();
-    const timestamp = Date.now();
-
-    // Build payload without signature
-    const payloadData = {
+  private async sendSlackThreadClosed(
+    sessionId: string,
+    context: { channel: string; threadTs: string },
+    binding: FetchClient,
+    secret: string,
+    signal: AbortSignal
+  ): Promise<Response> {
+    const unsigned = {
+      kind: "slack.thread_closed",
       sessionId,
-      messageId,
-      success,
-      timestamp,
-      context,
+      timestamp: Date.now(),
+      context: { channel: context.channel, threadTs: context.threadTs },
     };
-
-    // Sign the payload
-    const signature = await this.signPayload(payloadData, this.env.INTERNAL_CALLBACK_SECRET);
-
-    const payload = { ...payloadData, signature };
-
-    // Try with retry (max 2 attempts)
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const response = await binding.fetch("https://internal/callbacks/complete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-
-        if (response.ok) {
-          this.log.info("Callback succeeded", { message_id: messageId, source });
-          return;
-        }
-
-        const responseText = await response.text();
-        this.log.error("Callback failed", {
-          message_id: messageId,
-          source,
-          status: response.status,
-          response_text: responseText,
-        });
-      } catch (e) {
-        this.log.error("Callback attempt failed", {
-          message_id: messageId,
-          source,
-          attempt: attempt + 1,
-          error: e instanceof Error ? e : String(e),
-        });
-      }
-
-      // Wait before retry
-      if (attempt < 1) {
-        await new Promise((r) => setTimeout(r, 1000));
-      }
-    }
-
-    this.log.error("Failed to notify callback client after retries", {
-      message_id: messageId,
-      source,
+    const signature = await this.signPayload(unsigned, secret);
+    signal.throwIfAborted();
+    return binding.fetch("https://internal/callbacks/thread_closed", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...unsigned, signature }),
+      signal,
     });
   }
 
   /**
-   * Notify the SchedulerDO of automation run completion.
-   * Uses a different URL and payload shape than bot callbacks.
+   * Where a non-automation callback goes and which key signs it — one
+   * decision, so destination and signing key cannot diverge (the CP signs
+   * with the DESTINATION bot's secret). Automation callbacks
+   * are routed to the automation scheduler before this is consulted. Non-linear
+   * sources default to the slack bot for backward compatibility (web
+   * sources, etc.).
+   */
+  private resolveCallbackRoute(source: string | null): {
+    binding: FetchClient | undefined;
+    secret: string | undefined;
+  } {
+    const destination: CallbackDestination = source === "linear" ? "linear-bot" : "slack-bot";
+    return {
+      binding: destination === "linear-bot" ? this.env.LINEAR_BOT : this.env.SLACK_BOT,
+      secret: callbackSigningSecret(this.env, destination),
+    };
+  }
+
+  /** Notify the Linear worker after a Linear message is dispatched to a live sandbox. */
+  async notifyStarted(messageId: string): Promise<void> {
+    const message = this.messageRepository.getMessageCallbackContext(messageId);
+    if (!message?.callback_context || message.source !== "linear") {
+      this.log.debug("callback.started", {
+        message_id: messageId,
+        outcome: "skipped",
+        skip_reason: message?.callback_context ? "non_linear_source" : "no_callback_context",
+      });
+      return;
+    }
+
+    const { binding, secret } = this.resolveCallbackRoute("linear");
+    if (!secret) {
+      this.log.debug("callback.started", {
+        message_id: messageId,
+        outcome: "skipped",
+        skip_reason: "no_secret",
+      });
+      return;
+    }
+    if (!binding) {
+      this.log.debug("callback.started", {
+        message_id: messageId,
+        outcome: "skipped",
+        skip_reason: "no_binding",
+      });
+      return;
+    }
+
+    await notifyLinearStarted({
+      messageId,
+      callbackContext: message.callback_context,
+      sessionId: this.getSessionId(),
+      secret,
+      binding,
+      log: this.log,
+      sleep: this.sleep,
+    });
+  }
+
+  /**
+   * Best-effort notification of the originating client with retry.
+   * Routes to the correct service binding based on the message source.
+   */
+  async notifyComplete(messageId: string, success: boolean, error?: string): Promise<void> {
+    const startedAt = Date.now();
+    let sessionId: string | null = null;
+    let source: string | null = null;
+    let result: CallbackDeliveryResult = {
+      delivered: false,
+      attempts: 0,
+      rejectReason: "unexpected_error",
+    };
+    let thrownError: unknown;
+
+    try {
+      const callbackSessionId = this.getSessionId();
+      sessionId = callbackSessionId;
+      const message = this.messageRepository.getMessageCallbackContext(messageId);
+      if (!message?.callback_context) {
+        result.rejectReason = "no_callback_context";
+        return;
+      }
+
+      const rawContext: unknown = JSON.parse(message.callback_context);
+      source =
+        isRecord(rawContext) &&
+        (rawContext.source === "automation" || rawContext.source === "github_review")
+          ? rawContext.source
+          : (message.source ?? null);
+
+      const refresh = this.slackActivityRefreshes.get(messageId);
+      if (source === "slack" && refresh) {
+        // The message is terminal before this notification is submitted. Wait
+        // for the pending refresh attempt, bounded by its overall deadline.
+        await Promise.allSettled([refresh]);
+      }
+
+      // A GitHub bot review's callback is its commit status, written here with the App token.
+      if (source === "github_review") {
+        const reviewContext = githubReviewCallbackContextSchema.safeParse(rawContext);
+        if (!reviewContext.success) {
+          result.rejectReason = "invalid_callback_context";
+          return;
+        }
+        if (!this.completeGitHubReviewStatus) {
+          result.rejectReason = "no_github_review_status_handler";
+          return;
+        }
+        const outcome = await this.completeGitHubReviewStatus({
+          sessionId: callbackSessionId,
+          messageId,
+          context: reviewContext.data,
+          success,
+          ...(error != null ? { error } : {}),
+        });
+        result =
+          outcome === "written"
+            ? { delivered: true, attempts: 1 }
+            : { delivered: false, attempts: 1, rejectReason: outcome };
+        return;
+      }
+
+      // Route automation callbacks to the scheduler's completion function.
+      if (source === "automation") {
+        const automationContext = automationCallbackContextSchema.safeParse(rawContext);
+        if (!automationContext.success) {
+          result.rejectReason = "invalid_callback_context";
+          return;
+        }
+        result = await this.notifyAutomationComplete(
+          automationContext.data,
+          success,
+          error,
+          messageId
+        );
+        return;
+      }
+
+      const { binding, secret } = this.resolveCallbackRoute(source);
+      if (!secret) {
+        result.rejectReason = "no_secret";
+        return;
+      }
+      if (!binding) {
+        result.rejectReason = "no_binding";
+        return;
+      }
+
+      const timestamp = Date.now();
+      const callbackData = {
+        sessionId,
+        messageId,
+        success,
+        ...(error != null ? { error } : {}),
+        timestamp,
+        context: rawContext,
+      };
+      const parsedCallback =
+        source === "linear"
+          ? linearCompletionCallbackPayloadSchema.safeParse(callbackData)
+          : undefined;
+      if (parsedCallback && !parsedCallback.success) {
+        result.rejectReason = "invalid_payload";
+        return;
+      }
+      const payloadData = parsedCallback?.data ?? callbackData;
+      let rejectReason: string | undefined;
+      const delivery = await retryDelivery<Response | null, Response>(
+        async (signal) => {
+          const denial =
+            rejectReason ??
+            (source === "linear"
+              ? null
+              : await this.slackPostDenial(callbackSessionId, rawContext));
+          // D1 reads cannot be canceled; an expired attempt must not reach the wire.
+          signal.throwIfAborted();
+          // The bot can tombstone the thread even when closure delivery fails.
+          rejectReason = denial ?? undefined;
+          let response: Response;
+          if (denial) {
+            if (!hasSlackThreadCoordinates(rawContext)) {
+              return { outcome: "delivered", value: null };
+            }
+            response = await this.sendSlackThreadClosed(
+              callbackSessionId,
+              rawContext,
+              binding,
+              secret,
+              signal
+            );
+          } else {
+            const signature = await this.signPayload(payloadData, secret);
+            signal.throwIfAborted();
+            response = await binding.fetch("https://internal/callbacks/complete", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ...payloadData, signature }),
+              signal,
+            });
+          }
+          return response.ok
+            ? { outcome: "delivered", value: response }
+            : { outcome: "retryable_failure", failure: response };
+        },
+        this.sleep,
+        ({ attempt, failure: response, error: deliveryError }) => {
+          this.log.warn(
+            rejectReason
+              ? "callback.thread_closed_delivery_attempt_failed"
+              : "callback.complete_delivery_attempt_failed",
+            {
+              ...(!rejectReason ? { message_id: messageId, source } : {}),
+              session_id: sessionId,
+              attempt,
+              ...(response ? { http_status: response.status } : {}),
+              ...(deliveryError !== undefined
+                ? { error: deliveryError instanceof Error ? deliveryError : String(deliveryError) }
+                : {}),
+            }
+          );
+        }
+      );
+      const response = delivery.outcome === "delivered" ? delivery.value : delivery.failure;
+      result = {
+        delivered: delivery.outcome === "delivered" && delivery.value !== null,
+        attempts:
+          delivery.outcome === "delivered" && delivery.value === null && delivery.attempts === 1
+            ? 0
+            : delivery.attempts,
+        ...(response ? { httpStatus: response.status } : {}),
+        ...(rejectReason ? { rejectReason } : {}),
+      };
+    } catch (caught) {
+      thrownError = caught;
+    } finally {
+      const outcome =
+        thrownError !== undefined
+          ? "error"
+          : result.rejectReason
+            ? "rejected"
+            : result.delivered
+              ? "success"
+              : "error";
+      const fields = {
+        session_id: sessionId,
+        message_id: messageId,
+        source,
+        outcome,
+        duration_ms: Date.now() - startedAt,
+        attempts: result.attempts,
+        retries: Math.max(0, result.attempts - 1),
+        ...(result.httpStatus !== undefined ? { http_status: result.httpStatus } : {}),
+        ...(result.rejectReason && thrownError === undefined
+          ? { reject_reason: result.rejectReason }
+          : {}),
+        ...(thrownError !== undefined
+          ? { error: thrownError instanceof Error ? thrownError : new Error(String(thrownError)) }
+          : {}),
+      };
+      if (outcome === "error") this.log.error("callback.complete_delivery", fields);
+      else this.log.info("callback.complete_delivery", fields);
+    }
+  }
+
+  /**
+   * Notify the automation scheduler of run completion.
    */
   private async notifyAutomationComplete(
     context: { automationId: string; runId: string; automationName: string },
     success: boolean,
-    error?: string
-  ): Promise<void> {
-    const binding = this.env.SCHEDULER_CALLBACK;
-    if (!binding) {
-      this.log.warn("No SCHEDULER_CALLBACK binding, skipping automation notification");
-      return;
+    error: string | undefined,
+    messageId: string
+  ): Promise<CallbackDeliveryResult> {
+    const completeAutomationRun = this.completeAutomationRun;
+    if (!completeAutomationRun) {
+      return { delivered: false, attempts: 0, rejectReason: "no_binding" };
     }
 
     const payload = {
       automationId: context.automationId,
       runId: context.runId,
       sessionId: this.getSessionId(),
+      // The message whose agent response the bot fetches to post the run result.
+      messageId,
       success,
       error,
       automationName: context.automationName,
     };
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const response = await binding.fetch("https://internal/internal/run-complete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        if (response.ok) {
-          this.log.info("Automation callback succeeded", {
-            automation_id: context.automationId,
-            run_id: context.runId,
-          });
-          return;
-        }
-        const text = await response.text().catch(() => "");
-        this.log.error("Automation callback failed", {
+    const delivery = await retryDelivery<void, never>(
+      async () => ({
+        outcome: "delivered",
+        value: await completeAutomationRun(payload),
+      }),
+      this.sleep,
+      ({ attempt, error: deliveryError }) => {
+        this.log.warn("callback.complete_delivery_attempt_failed", {
+          message_id: messageId,
+          session_id: this.getSessionId(),
+          source: "automation",
           automation_id: context.automationId,
           run_id: context.runId,
-          status: response.status,
-          response_text: text.slice(0, 500),
+          attempt,
+          ...(deliveryError !== undefined
+            ? { error: deliveryError instanceof Error ? deliveryError : String(deliveryError) }
+            : {}),
         });
-      } catch (e) {
-        this.log.error("Automation callback attempt failed", {
-          automation_id: context.automationId,
-          run_id: context.runId,
-          attempt: attempt + 1,
-          error: e instanceof Error ? e : String(e),
-        });
-      }
-      if (attempt < 1) await new Promise((r) => setTimeout(r, 1000));
+      },
+      // D1 operations do not accept AbortSignals. A fake timeout would retry
+      // while the first in-process completion can still be running.
+      { attemptTimeoutMs: null }
+    );
+
+    return {
+      delivered: delivery.outcome === "delivered",
+      attempts: delivery.attempts,
+    };
+  }
+
+  /**
+   * Re-assert Slack's assistant-thread activity indicator while a turn is
+   * still in flight.
+   *
+   * Driven by the sandbox heartbeat rather than by a timer. The heartbeat is
+   * the session's evidence that the agent is still occupied with this turn —
+   * the same evidence the inactivity watchdog renews `last_activity` from — so
+   * the indicator cannot outlive the thing it claims. A turn that emits tool
+   * calls keeps the indicator alive through `notifyToolCall` and never reaches
+   * delivery here.
+   *
+   * Best-effort: the bot waits for its Slack attempt before acknowledging, but
+   * still acknowledges a failed status write. Completion drains this request
+   * before publishing the final reply.
+   */
+  refreshSlackActivity(messageId: string, now: number): Promise<void> {
+    const pending = this.slackActivityRefreshes.get(messageId);
+    if (pending) return pending;
+
+    // Register before signing or authorization can yield to a completion.
+    // D1 reads cannot be canceled, so the deadline also releases the fence.
+    const controller = new AbortController();
+    let timeoutId!: ReturnType<typeof setTimeout>;
+    const deadline = new Promise<void>((resolve) => {
+      timeoutId = setTimeout(() => {
+        controller.abort();
+        resolve();
+      }, ACTIVITY_REFRESH_TIMEOUT_MS);
+    });
+    const refresh = Promise.race([
+      this.sendSlackActivityRefresh(messageId, now, controller.signal),
+      deadline,
+    ]).finally(() => {
+      clearTimeout(timeoutId);
+      this.slackActivityRefreshes.delete(messageId);
+    });
+    this.slackActivityRefreshes.set(messageId, refresh);
+    return refresh;
+  }
+
+  private async sendSlackActivityRefresh(
+    messageId: string,
+    now: number,
+    signal: AbortSignal
+  ): Promise<void> {
+    if (now - this._lastSlackActivityAt < SLACK_ACTIVITY_REFRESH_INTERVAL_MS) return;
+
+    // Web, Linear, automation and agent turns have no Slack indicator to hold
+    // open. Nothing to log — this is the ordinary shape of most sessions.
+    const message = this.messageRepository.getMessageCallbackContext(messageId);
+    if (!message?.callback_context || message.source !== "slack") return;
+
+    const { binding, secret } = this.resolveCallbackRoute("slack");
+    if (!secret || !binding) {
+      this.log.debug("callback.activity_refresh", {
+        message_id: messageId,
+        source: "slack",
+        outcome: "skipped",
+        skip_reason: secret ? "no_binding" : "no_secret",
+      });
+      return;
     }
 
-    this.log.error("Failed to notify scheduler after retries", {
-      automation_id: context.automationId,
-      run_id: context.runId,
-    });
+    let context: unknown;
+    try {
+      context = JSON.parse(message.callback_context);
+    } catch (error) {
+      this.log.warn("callback.activity_refresh", {
+        message_id: messageId,
+        source: "slack",
+        outcome: "skipped",
+        skip_reason: "invalid_callback_context",
+        error: error instanceof Error ? error : new Error(String(error)),
+      });
+      return;
+    }
+
+    const sessionId = this.getSessionId();
+    try {
+      const denial = await this.slackPostDenial(sessionId, context);
+      signal.throwIfAborted();
+      if (denial) {
+        await this.notifySlackThreadClosed(sessionId, context, binding, secret, signal);
+        this.log.info("callback.activity_refresh", {
+          message_id: messageId,
+          session_id: sessionId,
+          outcome: "rejected",
+          reject_reason: denial,
+        });
+        return;
+      }
+    } catch (error) {
+      this.log.warn("callback.activity_refresh", {
+        message_id: messageId,
+        session_id: sessionId,
+        outcome: "error",
+        error: error instanceof Error ? error : new Error(String(error)),
+      });
+      return;
+    }
+    const callbackData = {
+      kind: SLACK_ACTIVITY_REFRESH_KIND,
+      sessionId,
+      messageId,
+      timestamp: now,
+      context,
+    };
+    const signature = await this.signPayload(callbackData, secret);
+    signal.throwIfAborted();
+
+    // Last look before the wire. The turn can terminate between the heartbeat
+    // that asked for this refresh and here — completion posts the final reply
+    // and nothing clears the indicator afterwards, so a refresh that lands
+    // after it would re-assert `Working...` on a finished thread.
+    if (this.messageRepository.getProcessingMessageWithStartedAt()?.id !== messageId) {
+      this.log.debug("callback.activity_refresh", {
+        message_id: messageId,
+        session_id: sessionId,
+        source: "slack",
+        outcome: "skipped",
+        skip_reason: "no_longer_processing",
+      });
+      return;
+    }
+
+    try {
+      const response = await binding.fetch("https://internal/callbacks/activity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...callbackData, signature }),
+        signal,
+      });
+      signal.throwIfAborted();
+
+      const fields = {
+        message_id: messageId,
+        session_id: sessionId,
+        source: "slack",
+        outcome: response.ok ? "success" : "error",
+        http_status: response.status,
+        duration_ms: Date.now() - now,
+      };
+      if (response.ok) {
+        // `max` because a tool-call callback may have asserted the indicator
+        // while this refresh was in flight; that is the newer truth.
+        this._lastSlackActivityAt = Math.max(this._lastSlackActivityAt, now);
+        this.log.info("callback.activity_refresh", fields);
+      } else {
+        // The window stays open, so the next heartbeat retries in 30s.
+        this.log.warn("callback.activity_refresh", fields);
+      }
+    } catch (error) {
+      this.log.warn("callback.activity_refresh", {
+        message_id: messageId,
+        session_id: sessionId,
+        source: "slack",
+        outcome: "error",
+        error: error instanceof Error ? error : new Error(String(error)),
+        duration_ms: Date.now() - now,
+      });
+    }
   }
 
   /**
@@ -248,18 +738,26 @@ export class CallbackNotificationService {
       type: string;
       tool?: string;
       args?: Record<string, unknown>;
+      callId?: string;
       call_id?: string;
       status?: string;
     }
   ): Promise<void> {
-    // Throttle: max 1 per 3 seconds
+    const callId = event.callId ?? event.call_id ?? "";
+
+    // Dedup before throttle so a skipped duplicate doesn't burn the rate-limit
+    // window. Anthropic emits running+completed for the same callId; OpenAI's
+    // Responses API may emit only completed. Fire once per successfully
+    // delivered callId either way — failed deliveries do not mark the set, so
+    // a later event for the same callId can retry.
+    if (callId && this.notifiedCallIds.has(callId)) return;
+
+    // Use one timestamp for validation, throttling, and the callback payload.
     const now = Date.now();
-    if (now - this._lastToolCallCallbackTs < 3000) return;
-    this._lastToolCallCallbackTs = now;
 
     const tool = event.tool ?? "unknown";
 
-    const message = this.repository.getMessageCallbackContext(messageId);
+    const message = this.messageRepository.getMessageCallbackContext(messageId);
     if (!message?.callback_context) {
       this.log.debug("callback.tool_call", {
         message_id: messageId,
@@ -269,7 +767,23 @@ export class CallbackNotificationService {
       });
       return;
     }
-    if (!this.env.INTERNAL_CALLBACK_SECRET) {
+    const source = message.source ?? null;
+
+    // Automation runs and GitHub bot reviews have no tool-call progress
+    // consumer. Skip rather than spam best-effort bot callbacks.
+    if (source === "automation" || source === "github") {
+      this.log.debug("callback.tool_call", {
+        message_id: messageId,
+        source,
+        tool,
+        outcome: "skipped",
+        skip_reason: source === "automation" ? "automation_no_consumer" : "github_no_consumer",
+      });
+      return;
+    }
+
+    const { binding, secret } = this.resolveCallbackRoute(source);
+    if (!secret) {
       this.log.debug("callback.tool_call", {
         message_id: messageId,
         tool,
@@ -278,9 +792,6 @@ export class CallbackNotificationService {
       });
       return;
     }
-
-    const source = message.source ?? null;
-    const binding = this.getBinding(source);
     if (!binding) {
       this.log.debug("callback.tool_call", {
         message_id: messageId,
@@ -293,19 +804,61 @@ export class CallbackNotificationService {
     }
 
     const sessionId = this.getSessionId();
-    const context = JSON.parse(message.callback_context);
+    const rawContext: unknown = JSON.parse(message.callback_context);
 
-    const payloadData = {
+    const callbackData = {
       sessionId,
       tool,
-      args: event.args ?? {},
-      callId: event.call_id ?? "",
+      args: source === "linear" ? event.args : (event.args ?? EMPTY_TOOL_ARGS),
+      callId,
       status: event.status,
       timestamp: now,
-      context,
+      context: rawContext,
     };
+    const parsedPayload =
+      source === "linear" ? linearToolCallCallbackPayloadSchema.safeParse(callbackData) : undefined;
+    if (parsedPayload && !parsedPayload.success) {
+      this.log.warn("callback.tool_call", {
+        message_id: messageId,
+        session_id: sessionId,
+        source,
+        tool,
+        outcome: "skipped",
+        skip_reason: "invalid_payload",
+      });
+      return;
+    }
 
-    const signature = await this.signPayload(payloadData, this.env.INTERNAL_CALLBACK_SECRET);
+    // Invalid callbacks must not consume the delivery throttle window.
+    if (now - this._lastToolCallCallbackTs < 3000) return;
+    this._lastToolCallCallbackTs = now;
+
+    if (source !== "linear") {
+      try {
+        const denial = await this.slackPostDenial(sessionId, rawContext);
+        if (denial) {
+          await this.notifySlackThreadClosed(sessionId, rawContext, binding, secret);
+          this.log.info("callback.tool_call", {
+            message_id: messageId,
+            session_id: sessionId,
+            outcome: "rejected",
+            reject_reason: denial,
+          });
+          return;
+        }
+      } catch (error) {
+        this.log.warn("callback.tool_call", {
+          message_id: messageId,
+          session_id: sessionId,
+          outcome: "error",
+          error: error instanceof Error ? error : new Error(String(error)),
+        });
+        return;
+      }
+    }
+
+    const payloadData = parsedPayload?.data ?? callbackData;
+    const signature = await this.signPayload(payloadData, secret);
     const payload = { ...payloadData, signature };
 
     try {
@@ -316,6 +869,15 @@ export class CallbackNotificationService {
       });
 
       if (response.ok) {
+        // Mark only on success so a transient failure doesn't dedupe the next
+        // event for this callId (Anthropic's running and completed may be
+        // seconds apart for long-running tools — the second event should retry).
+        if (callId) this.markCallIdNotified(callId);
+        // The bot sets the Slack indicator from this callback, so it renews the
+        // same window `refreshSlackActivity` guards. A turn that keeps calling
+        // tools therefore never pays for a separate refresh.
+        if (source === "slack")
+          this._lastSlackActivityAt = Math.max(this._lastSlackActivityAt, now);
         this.log.info("callback.tool_call", {
           message_id: messageId,
           session_id: sessionId,

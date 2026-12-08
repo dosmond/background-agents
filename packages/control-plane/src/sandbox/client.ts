@@ -5,162 +5,323 @@
  * All requests are authenticated using HMAC-signed tokens.
  */
 
-import { generateInternalToken, type SandboxSettings } from "@open-inspect/shared";
+import type { HarnessId } from "@open-inspect/shared/harnesses";
+import { generateInternalToken } from "@open-inspect/shared/auth";
+import type { ImageBuildScopeKind } from "@open-inspect/shared/types/image-builds";
+import type {
+  McpServerConfig,
+  SandboxResources,
+  SandboxSettings,
+} from "@open-inspect/shared/types/integrations";
+import { z } from "zod";
 import { createLogger } from "../logger";
 import type { CorrelationContext } from "../logger";
+import {
+  buildSessionConfig,
+  toRepositoryConfigPayload,
+  type ScmCloneIdentity,
+} from "./sandbox-env";
+import type { SessionRepositoryInfo } from "./provider";
+import { parsePendingVmReference } from "./providers/pending-vm-reference";
+import { withRequestDeadline } from "./request-deadline";
+
+export type ModalBackend = "modal" | "modal-vm";
 
 const log = createLogger("modal-client");
 
 // Modal app name
 const MODAL_APP_NAME = "open-inspect";
 
+// Modal's default environment name; unrelated to the git branch named "main".
+const DEFAULT_MODAL_ENVIRONMENT = "main";
+
+export const MODAL_SANDBOX_START_REQUEST_DEADLINE_MS = 60_000;
+// Allows Modal's provider-side snapshot timeout to settle before the client deadline.
+export const MODAL_SNAPSHOT_REQUEST_DEADLINE_MS = 310_000;
+export const MODAL_CLEANUP_REQUEST_DEADLINE_MS = 60_000;
+
+const modalTunnelUrlsSchema = z.record(z.string(), z.string());
+
+const createSandboxModalResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    sandbox_id: z.string(),
+    modal_object_id: z.string().nullable().optional(),
+    sandbox_backend: z.unknown().optional(),
+    created_at: z.number(),
+    code_server_url: z.string().nullable().optional(),
+    code_server_password: z.string().nullable().optional(),
+    vnc_url: z.string().nullable().optional(),
+    vnc_password: z.string().nullable().optional(),
+    ttyd_url: z.string().nullable().optional(),
+    tunnel_urls: modalTunnelUrlsSchema.nullable().optional(),
+  }),
+});
+
+const restoreSandboxModalResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    sandbox_id: z.string().min(1),
+    modal_object_id: z.string().nullable().optional(),
+    sandbox_backend: z.unknown().optional(),
+    code_server_url: z.string().nullable().optional(),
+    code_server_password: z.string().nullable().optional(),
+    vnc_url: z.string().nullable().optional(),
+    vnc_password: z.string().nullable().optional(),
+    ttyd_url: z.string().nullable().optional(),
+    tunnel_urls: modalTunnelUrlsSchema.nullable().optional(),
+  }),
+});
+
+const resolveVmSandboxModalResponseSchema = restoreSandboxModalResponseSchema.extend({
+  data: restoreSandboxModalResponseSchema.shape.data.extend({
+    modal_object_id: z.string().min(1),
+  }),
+});
+
+const snapshotSandboxModalResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    image_id: z.string().min(1),
+    source_stopped: z.boolean().optional(),
+    source_id: z.string().min(1).optional(),
+  }),
+});
+
+const createImageBuildSandboxModalResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    // Non-empty: the previous hand-rolled check rejected a blank id.
+    provider_session_id: z.string().min(1),
+    sandbox_backend: z.unknown().optional(),
+  }),
+});
+
 /**
- * Construct the Modal base URL from workspace name.
- * Modal endpoint URLs follow the pattern: https://{workspace}--{app-name}
+ * Image-build operation 2xx responses only expose a success marker here. Their
+ * `data` payload is never read, so it is deliberately left unvalidated.
  */
-function getModalBaseUrl(workspace: string): string {
-  return `https://${workspace}--${MODAL_APP_NAME}`;
+const imageBuildOperationModalResponseSchema = z.object({
+  success: z.literal(true),
+});
+
+function parseModalApiResponse<T>(schema: z.ZodType<T>, body: unknown): T {
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    throw new Error("Modal API error: Invalid response");
+  }
+  return result.data;
+}
+
+/**
+ * Build the Modal endpoint workspace slug from the raw workspace and environment web suffix.
+ */
+export function buildModalWorkspaceSlug(workspace: string, environmentWebSuffix = ""): string {
+  return environmentWebSuffix === "" ? workspace : `${workspace}-${environmentWebSuffix}`;
+}
+
+/**
+ * Construct the Modal base URL from workspace and environment web suffix.
+ */
+function getModalBaseUrl(workspace: string, environmentWebSuffix?: string): string {
+  return `https://${buildModalWorkspaceSlug(workspace, environmentWebSuffix)}--${MODAL_APP_NAME}`;
+}
+
+/**
+ * Resolve one deployed function's URL by its Modal function name.
+ *
+ * Modal publishes each function at its own `*.modal.run` host derived from the
+ * workspace slug. `apiUrl` replaces that derivation with a single origin whose
+ * path carries the same function names, which is how the other providers'
+ * `*_API_URL` settings work and what a proxy or a stand-in server needs.
+ */
+function modalEndpointUrl(
+  functionName: string,
+  workspace: string,
+  environmentWebSuffix: string | undefined,
+  apiUrl: string | undefined
+): string {
+  if (apiUrl) return `${apiUrl.replace(/\/+$/, "")}/${functionName}`;
+  return `${getModalBaseUrl(workspace, environmentWebSuffix)}-${functionName}.modal.run`;
+}
+
+/**
+ * Build a Modal dashboard link for a sandbox object.
+ */
+export function buildModalSandboxDashboardUrl(params: {
+  workspace: string | undefined;
+  // Modal workspace environment (unrelated to the Environment entity); named
+  // modalEnvironment to keep the term unambiguous (design §7.1).
+  modalEnvironment?: string | undefined;
+  providerObjectId: string | null | undefined;
+}): string | null {
+  if (
+    !params.workspace ||
+    !params.providerObjectId ||
+    parsePendingVmReference(params.providerObjectId) !== null
+  )
+    return null;
+  const workspace = encodeURIComponent(params.workspace);
+  const modalEnvironment = encodeURIComponent(params.modalEnvironment || DEFAULT_MODAL_ENVIRONMENT);
+  const providerObjectId = encodeURIComponent(params.providerObjectId);
+  return `https://modal.com/apps/${workspace}/${modalEnvironment}/deployed/${MODAL_APP_NAME}?activeTab=sandboxes&sandboxId=${providerObjectId}`;
 }
 
 export interface CreateSandboxRequest {
+  scmIdentity: ScmCloneIdentity;
+  sandboxBackend?: ModalBackend;
+  retireSandboxId?: string | null;
+  launchDeadlineAtMs?: number;
   sessionId: string;
   sandboxId?: string; // Expected sandbox ID (generated by control plane)
-  repoOwner: string;
-  repoName: string;
+  repoOwner: string | null;
+  repoName: string | null;
   controlPlaneUrl: string;
   sandboxAuthToken: string;
-  snapshotId?: string;
-  opencodeSessionId?: string;
+  agentSessionId?: string;
+  harness: HarnessId;
   provider?: string;
   model?: string;
   userEnvVars?: Record<string, string>;
-  mcpConfig?: Record<string, unknown>;
-  repoImageId?: string | null;
-  repoImageSha?: string | null;
+  prebuiltImageId?: string | null;
+  prebuiltImageSha?: string | null;
   timeoutSeconds?: number;
-  branch?: string;
+  branch?: string | null;
   codeServerEnabled?: boolean;
+  vncEnabled?: boolean;
+  agentSlackNotifyEnabled?: boolean;
+  mcpServers?: McpServerConfig[];
   sandboxSettings?: SandboxSettings;
+  repositories?: SessionRepositoryInfo[];
+  signal?: AbortSignal;
 }
 
 export interface CreateSandboxResponse {
+  /** Validated by the provider after retaining the allocation handle. */
+  sandboxBackend?: unknown;
   sandboxId: string;
   modalObjectId?: string; // Modal's internal object ID for snapshot API
-  status: string;
   createdAt: number;
   codeServerUrl?: string;
   codeServerPassword?: string;
+  vncUrl?: string;
+  vncPassword?: string;
   ttydUrl?: string;
   tunnelUrls?: Record<string, string>;
 }
 
 export interface RestoreSandboxRequest {
+  scmIdentity: ScmCloneIdentity;
+  sandboxBackend?: ModalBackend;
+  retireSandboxId?: string | null;
+  launchDeadlineAtMs?: number;
   snapshotImageId: string;
   sessionId: string;
   sandboxId: string;
   sandboxAuthToken: string;
   controlPlaneUrl: string;
-  repoOwner: string;
-  repoName: string;
+  repoOwner: string | null;
+  repoName: string | null;
+  harness: HarnessId;
   provider: string;
   model: string;
   userEnvVars?: Record<string, string>;
-  mcpConfig?: Record<string, unknown>;
   timeoutSeconds?: number;
-  branch?: string;
+  branch?: string | null;
   codeServerEnabled?: boolean;
+  vncEnabled?: boolean;
+  agentSlackNotifyEnabled?: boolean;
+  mcpServers?: McpServerConfig[];
   sandboxSettings?: SandboxSettings;
+  repositories?: SessionRepositoryInfo[];
+  signal?: AbortSignal;
 }
 
 export interface RestoreSandboxResponse {
-  success: boolean;
-  sandboxId?: string;
+  /** Validated by the provider after retaining the allocation handle. */
+  sandboxBackend?: unknown;
+  sandboxId: string;
   modalObjectId?: string;
-  error?: string;
   codeServerUrl?: string;
   codeServerPassword?: string;
+  vncUrl?: string;
+  vncPassword?: string;
   ttydUrl?: string;
   tunnelUrls?: Record<string, string>;
 }
 
+export interface ResolveVmSandboxRequest {
+  sessionId: string;
+  sandboxId: string;
+}
+
+export type ResolveVmSandboxResponse = RestoreSandboxResponse & { modalObjectId: string };
+
 export interface SnapshotSandboxRequest {
   providerObjectId: string;
   sessionId: string;
-  reason: string;
+  sandboxBackend?: ModalBackend;
+  signal?: AbortSignal;
+  deadlineAtMs?: number;
+}
+
+export interface StopSandboxRequest {
+  providerObjectId: string;
+  sessionId: string;
+  signal?: AbortSignal;
 }
 
 export interface SnapshotSandboxResponse {
-  success: boolean;
-  imageId?: string;
-  error?: string;
+  sourceStopped?: boolean;
+  sourceObjectId?: string;
+  imageId: string;
 }
 
-export interface WarmSandboxRequest {
-  repoOwner: string;
-  repoName: string;
-  controlPlaneUrl?: string;
-}
-
-export interface WarmSandboxResponse {
-  sandboxId: string;
-  status: string;
-}
-
-export interface BuildRepoImageRequest {
-  repoOwner: string;
-  repoName: string;
-  defaultBranch?: string;
+export interface SnapshotBuildSandboxRequest {
   buildId: string;
+  providerSessionId: string;
+  signal?: AbortSignal;
+}
+
+export interface CreateImageBuildSandboxRequest {
+  resources?: SandboxResources;
+  sandboxBackend?: ModalBackend;
+  /** Scope kind ("repo" | "environment") — accepted by Modal for logging only. */
+  scopeKind: ImageBuildScopeKind;
+  /** Scope id (lowercase owner/name or environment id) — logging only. */
+  scopeId: string;
+  buildId: string;
+  /** Repositories in position order ([0] = primary), cloned at their base branches. */
+  repositories: Array<{ repoOwner: string; repoName: string; baseBranch: string }>;
+  scmIdentity: ScmCloneIdentity;
+  cloneToken?: string;
   callbackUrl: string;
+  failureCallbackUrl: string;
   userEnvVars?: Record<string, string>;
+  buildExecutionTimeoutSeconds: number;
+  /** Provider-session lifetime, including deferred Queue finalization headroom. */
+  providerSessionTimeoutSeconds: number;
+  signal?: AbortSignal;
 }
 
-export interface BuildRepoImageResponse {
+export interface CreateImageBuildSandboxResponse {
+  /** Validated by the provider after retaining the allocation handle. */
+  sandboxBackend?: unknown;
+  providerSessionId: string;
+}
+
+export interface StartImageBuildSandboxRequest {
   buildId: string;
-  status: string;
+  providerSessionId: string;
+  callbackToken: string;
+  signal?: AbortSignal;
 }
 
-export interface DeleteProviderImageRequest {
-  providerImageId: string;
-}
-
-export interface DeleteProviderImageResponse {
-  providerImageId: string;
-  deleted: boolean;
-}
-
-export interface SnapshotInfo {
-  id: string;
-  repoOwner: string;
-  repoName: string;
-  baseSha: string;
-  status: string;
-  createdAt: string;
-  expiresAt?: string;
-}
-
-export interface GitChangedFile {
-  filename: string;
-  status: "modified" | "added" | "deleted" | "renamed" | "untracked";
-  old_filename?: string | null;
-  additions: number;
-  deletions: number;
-}
-
-export interface GitChangesResponse {
-  files: GitChangedFile[];
-  diffs_by_file: Record<string, string>;
-  summary: {
-    total_files: number;
-    total_additions: number;
-    total_deletions: number;
-  };
-}
-
-interface ModalApiResponse<T> {
-  success: boolean;
-  data?: T;
-  error?: string;
+export interface TerminateImageBuildSandboxRequest {
+  buildId: string;
+  providerSessionId: string;
+  reason: string;
+  signal?: AbortSignal;
 }
 
 /**
@@ -170,10 +331,32 @@ interface ModalApiResponse<T> {
 export class ModalApiError extends Error {
   constructor(
     message: string,
-    public readonly status: number
+    public readonly status: number,
+    public readonly detail?: string
   ) {
     super(message);
     this.name = "ModalApiError";
+  }
+}
+
+/**
+ * Whether a modal-vm launch HTTP error leaves the allocation unknown: any 5xx, except
+ * `docker_not_available`, which Modal returns before retiring or allocating a VM.
+ */
+export function isAmbiguousModalVmLaunchError(error: ModalApiError): boolean {
+  return error.status >= 500 && error.detail !== "docker_not_available";
+}
+
+export type ModalVmStartupOutcome =
+  "unknown" | "not_visible" | "other_generation" | "window_closed" | "race_pending";
+
+export class ModalVmStartupError extends Error {
+  constructor(
+    public readonly outcome: ModalVmStartupOutcome,
+    public readonly cause: Error
+  ) {
+    super(cause.message);
+    this.name = "ModalVmStartupError";
   }
 }
 
@@ -184,17 +367,89 @@ export class ModalApiError extends Error {
  */
 export class ModalClient {
   private createSandboxUrl: string;
-  private warmSandboxUrl: string;
-  private healthUrl: string;
-  private snapshotUrl: string;
   private snapshotSandboxUrl: string;
+  private snapshotVmSandboxUrl: string;
+  private snapshotBuildSandboxUrl: string;
   private restoreSandboxUrl: string;
-  private gitChangesUrl: string;
-  private buildRepoImageUrl: string;
-  private deleteProviderImageUrl: string;
+  private resolveVmSandboxUrl: string;
+  private stopSandboxUrl: string;
+  private createImageBuildSandboxUrl: string;
+  private startImageBuildSandboxUrl: string;
+  private terminateImageBuildSandboxUrl: string;
   private secret: string;
 
-  constructor(secret: string, workspace: string) {
+  private async postJson<T>(
+    url: string,
+    endpoint: string,
+    deadlineMs: number,
+    body: unknown,
+    schema: z.ZodType<T>,
+    correlation: CorrelationContext | undefined,
+    callerSignal: AbortSignal | undefined,
+    onResponse: (status: number) => void,
+    vmStartup = false
+  ): Promise<T> {
+    const headers = await this.getPostHeaders(correlation);
+    const payload = JSON.stringify(body);
+    try {
+      return await withRequestDeadline(
+        "Modal",
+        endpoint,
+        deadlineMs,
+        callerSignal,
+        async (signal) => {
+          const response = await fetch(url, {
+            method: "POST",
+            headers,
+            signal,
+            body: payload,
+          });
+          onResponse(response.status);
+          if (!response.ok) {
+            const text = await response.text();
+            let body: unknown;
+            try {
+              body = JSON.parse(text);
+            } catch {
+              // Non-JSON provider responses still retain their status and raw text.
+            }
+            const detail =
+              body !== null &&
+              typeof body === "object" &&
+              "detail" in body &&
+              typeof body.detail === "string"
+                ? body.detail
+                : undefined;
+            throw new ModalApiError(
+              `Modal API error: ${response.status} ${text}`,
+              response.status,
+              detail
+            );
+          }
+          return parseModalApiResponse(schema, await response.json());
+        }
+      );
+    } catch (error) {
+      if (!vmStartup) throw error;
+      if (error instanceof ModalApiError) {
+        const detail = error.detail;
+        if (
+          detail === "not_visible" ||
+          detail === "other_generation" ||
+          detail === "window_closed" ||
+          detail === "race_pending"
+        )
+          throw new ModalVmStartupError(detail, error);
+        if (!isAmbiguousModalVmLaunchError(error)) throw error;
+      }
+      throw new ModalVmStartupError(
+        "unknown",
+        error instanceof Error ? error : new Error(String(error))
+      );
+    }
+  }
+
+  constructor(secret: string, workspace: string, environmentWebSuffix?: string, apiUrl?: string) {
     if (!secret) {
       throw new Error("ModalClient requires MODAL_API_SECRET for authentication");
     }
@@ -202,30 +457,18 @@ export class ModalClient {
       throw new Error("ModalClient requires MODAL_WORKSPACE for URL construction");
     }
     this.secret = secret;
-    const baseUrl = getModalBaseUrl(workspace);
-    this.createSandboxUrl = `${baseUrl}-api-create-sandbox.modal.run`;
-    this.warmSandboxUrl = `${baseUrl}-api-warm-sandbox.modal.run`;
-    this.healthUrl = `${baseUrl}-api-health.modal.run`;
-    this.snapshotUrl = `${baseUrl}-api-snapshot.modal.run`;
-    this.snapshotSandboxUrl = `${baseUrl}-api-snapshot-sandbox.modal.run`;
-    this.restoreSandboxUrl = `${baseUrl}-api-restore-sandbox.modal.run`;
-    this.gitChangesUrl = `${baseUrl}-api-git-changes.modal.run`;
-    this.buildRepoImageUrl = `${baseUrl}-api-build-repo-image.modal.run`;
-    this.deleteProviderImageUrl = `${baseUrl}-api-delete-provider-image.modal.run`;
-  }
-
-  /**
-   * Get the URL for the snapshot sandbox endpoint.
-   */
-  getSnapshotSandboxUrl(): string {
-    return this.snapshotSandboxUrl;
-  }
-
-  /**
-   * Get the URL for the restore sandbox endpoint.
-   */
-  getRestoreSandboxUrl(): string {
-    return this.restoreSandboxUrl;
+    const url = (functionName: string) =>
+      modalEndpointUrl(functionName, workspace, environmentWebSuffix, apiUrl);
+    this.createSandboxUrl = url("api-create-sandbox");
+    this.snapshotSandboxUrl = url("api-snapshot-sandbox");
+    this.snapshotVmSandboxUrl = url("api-snapshot-vm-sandbox");
+    this.snapshotBuildSandboxUrl = url("api-snapshot-build-sandbox");
+    this.restoreSandboxUrl = url("api-restore-sandbox");
+    this.resolveVmSandboxUrl = url("api-resolve-vm-sandbox");
+    this.stopSandboxUrl = url("api-stop-sandbox");
+    this.createImageBuildSandboxUrl = url("api-create-build-sandbox");
+    this.startImageBuildSandboxUrl = url("api-start-build-sandbox");
+    this.terminateImageBuildSandboxUrl = url("api-terminate-build-sandbox");
   }
 
   /**
@@ -235,21 +478,6 @@ export class ModalClient {
     const token = await generateInternalToken(this.secret);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    };
-    if (correlation?.trace_id) headers["x-trace-id"] = correlation.trace_id;
-    if (correlation?.request_id) headers["x-request-id"] = correlation.request_id;
-    if (correlation?.session_id) headers["x-session-id"] = correlation.session_id;
-    if (correlation?.sandbox_id) headers["x-sandbox-id"] = correlation.sandbox_id;
-    return headers;
-  }
-
-  /**
-   * Generate authentication headers for GET requests (no Content-Type).
-   */
-  private async getGetHeaders(correlation?: CorrelationContext): Promise<Record<string, string>> {
-    const token = await generateInternalToken(this.secret);
-    const headers: Record<string, string> = {
       Authorization: `Bearer ${token}`,
     };
     if (correlation?.trace_id) headers["x-trace-id"] = correlation.trace_id;
@@ -272,64 +500,63 @@ export class ModalClient {
     let outcome: "success" | "error" = "error";
 
     try {
-      const headers = await this.getPostHeaders(correlation);
-      const response = await fetch(this.createSandboxUrl, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
+      const result = await this.postJson(
+        this.createSandboxUrl,
+        endpoint,
+        MODAL_SANDBOX_START_REQUEST_DEADLINE_MS,
+        {
           session_id: request.sessionId,
           sandbox_id: request.sandboxId || null, // Use control-plane-generated ID
           repo_owner: request.repoOwner,
           repo_name: request.repoName,
           control_plane_url: request.controlPlaneUrl,
           sandbox_auth_token: request.sandboxAuthToken,
-          snapshot_id: request.snapshotId || null,
-          opencode_session_id: request.opencodeSessionId || null,
+          clone_host: request.scmIdentity.host,
+          clone_username: request.scmIdentity.cloneUsername,
+          agent_session_id: request.agentSessionId || null,
+          harness: request.harness,
           provider: request.provider || "anthropic",
-          model: request.model || "claude-sonnet-4-6",
+          model: request.model || "claude-sonnet-5-5",
           user_env_vars: request.userEnvVars || null,
-          mcp_config: request.mcpConfig || null,
-          repo_image_id: request.repoImageId || null,
-          repo_image_sha: request.repoImageSha || null,
+          repo_image_id: request.prebuiltImageId || null,
+          repo_image_sha: request.prebuiltImageSha || null,
           timeout_seconds: request.timeoutSeconds || null,
           branch: request.branch || null,
           code_server_enabled: request.codeServerEnabled ?? false,
+          vnc_enabled: request.vncEnabled ?? false,
+          agent_slack_notify_enabled: request.agentSlackNotifyEnabled ?? false,
+          mcp_servers: request.mcpServers || null,
           sandbox_settings: request.sandboxSettings ?? null,
-        }),
-      });
-
-      httpStatus = response.status;
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new ModalApiError(`Modal API error: ${response.status} ${text}`, response.status);
-      }
-
-      const result = (await response.json()) as ModalApiResponse<{
-        sandbox_id: string;
-        modal_object_id?: string;
-        status: string;
-        created_at: number;
-        code_server_url?: string;
-        code_server_password?: string;
-        ttyd_url?: string;
-        tunnel_urls?: Record<string, string>;
-      }>;
-
-      if (!result.success || !result.data) {
-        throw new Error(`Modal API error: ${result.error || "Unknown error"}`);
-      }
+          sandbox_backend: request.sandboxBackend,
+          retire_sandbox_id: request.retireSandboxId,
+          launch_deadline_at_ms: request.launchDeadlineAtMs ?? null,
+          // Flat keys matching SessionConfig field names — Modal's create
+          // handler builds its SessionConfig from the request by field name
+          // (unlike restore, which carries a nested session_config).
+          repositories: request.repositories?.length
+            ? request.repositories.map(toRepositoryConfigPayload)
+            : null,
+          bridge_early_connect: true,
+        },
+        createSandboxModalResponseSchema,
+        correlation,
+        request.signal,
+        (status) => (httpStatus = status),
+        request.sandboxBackend === "modal-vm"
+      );
 
       outcome = "success";
       return {
         sandboxId: result.data.sandbox_id,
-        modalObjectId: result.data.modal_object_id,
-        status: result.data.status,
+        modalObjectId: result.data.modal_object_id ?? undefined,
+        sandboxBackend: result.data.sandbox_backend,
         createdAt: result.data.created_at,
-        codeServerUrl: result.data.code_server_url,
-        codeServerPassword: result.data.code_server_password,
-        ttydUrl: result.data.ttyd_url,
-        tunnelUrls: result.data.tunnel_urls,
+        codeServerUrl: result.data.code_server_url ?? undefined,
+        codeServerPassword: result.data.code_server_password ?? undefined,
+        vncUrl: result.data.vnc_url ?? undefined,
+        vncPassword: result.data.vnc_password ?? undefined,
+        ttydUrl: result.data.ttyd_url ?? undefined,
+        tunnelUrls: result.data.tunnel_urls ?? undefined,
       };
     } finally {
       log.info("modal.request", {
@@ -359,60 +586,46 @@ export class ModalClient {
     let outcome: "success" | "error" = "error";
 
     try {
-      const headers = await this.getPostHeaders(correlation);
-      const response = await fetch(this.restoreSandboxUrl, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
+      const result = await this.postJson(
+        this.restoreSandboxUrl,
+        endpoint,
+        MODAL_SANDBOX_START_REQUEST_DEADLINE_MS,
+        {
           snapshot_image_id: request.snapshotImageId,
-          session_config: {
-            session_id: request.sessionId,
-            repo_owner: request.repoOwner,
-            repo_name: request.repoName,
-            provider: request.provider,
-            model: request.model,
-            branch: request.branch || null,
-          },
+          clone_host: request.scmIdentity.host,
+          clone_username: request.scmIdentity.cloneUsername,
+          session_config: buildSessionConfig(request),
           sandbox_id: request.sandboxId,
           control_plane_url: request.controlPlaneUrl,
           sandbox_auth_token: request.sandboxAuthToken,
           user_env_vars: request.userEnvVars || null,
-          mcp_config: request.mcpConfig || null,
           timeout_seconds: request.timeoutSeconds || null,
           code_server_enabled: request.codeServerEnabled ?? false,
+          vnc_enabled: request.vncEnabled ?? false,
+          agent_slack_notify_enabled: request.agentSlackNotifyEnabled ?? false,
           sandbox_settings: request.sandboxSettings ?? null,
-        }),
-      });
-
-      httpStatus = response.status;
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new ModalApiError(`Modal API error: ${response.status} ${text}`, response.status);
-      }
-
-      const result = (await response.json()) as ModalApiResponse<{
-        sandbox_id: string;
-        modal_object_id?: string;
-        code_server_url?: string;
-        code_server_password?: string;
-        ttyd_url?: string;
-        tunnel_urls?: Record<string, string>;
-      }>;
-
-      if (!result.success) {
-        return { success: false, error: result.error || "Unknown restore error" };
-      }
+          sandbox_backend: request.sandboxBackend,
+          retire_sandbox_id: request.retireSandboxId,
+          launch_deadline_at_ms: request.launchDeadlineAtMs ?? null,
+        },
+        restoreSandboxModalResponseSchema,
+        correlation,
+        request.signal,
+        (status) => (httpStatus = status),
+        request.sandboxBackend === "modal-vm"
+      );
 
       outcome = "success";
       return {
-        success: true,
-        sandboxId: result.data?.sandbox_id,
-        modalObjectId: result.data?.modal_object_id,
-        codeServerUrl: result.data?.code_server_url,
-        codeServerPassword: result.data?.code_server_password,
-        ttydUrl: result.data?.ttyd_url,
-        tunnelUrls: result.data?.tunnel_urls,
+        sandboxId: result.data.sandbox_id,
+        modalObjectId: result.data.modal_object_id ?? undefined,
+        sandboxBackend: result.data.sandbox_backend,
+        codeServerUrl: result.data.code_server_url ?? undefined,
+        codeServerPassword: result.data.code_server_password ?? undefined,
+        vncUrl: result.data.vnc_url ?? undefined,
+        vncPassword: result.data.vnc_password ?? undefined,
+        ttydUrl: result.data.ttyd_url ?? undefined,
+        tunnelUrls: result.data.tunnel_urls ?? undefined,
       };
     } finally {
       log.info("modal.request", {
@@ -429,9 +642,35 @@ export class ModalClient {
     }
   }
 
-  /**
-   * Trigger a filesystem snapshot for a sandbox object.
-   */
+  /** Lookup-only recovery of a generation's named Modal VM allocation. */
+  async resolveVmSandbox(
+    request: ResolveVmSandboxRequest,
+    correlation?: CorrelationContext
+  ): Promise<ResolveVmSandboxResponse> {
+    const result = await this.postJson(
+      this.resolveVmSandboxUrl,
+      "resolveVmSandbox",
+      MODAL_SANDBOX_START_REQUEST_DEADLINE_MS,
+      { session_id: request.sessionId, sandbox_id: request.sandboxId },
+      resolveVmSandboxModalResponseSchema,
+      correlation,
+      undefined,
+      () => {}
+    );
+    return {
+      sandboxId: result.data.sandbox_id,
+      modalObjectId: result.data.modal_object_id,
+      sandboxBackend: result.data.sandbox_backend,
+      codeServerUrl: result.data.code_server_url ?? undefined,
+      codeServerPassword: result.data.code_server_password ?? undefined,
+      vncUrl: result.data.vnc_url ?? undefined,
+      vncPassword: result.data.vnc_password ?? undefined,
+      ttydUrl: result.data.ttyd_url ?? undefined,
+      tunnelUrls: result.data.tunnel_urls ?? undefined,
+    };
+  }
+
+  /** Trigger a filesystem snapshot for a sandbox object. */
   async snapshotSandbox(
     request: SnapshotSandboxRequest,
     correlation?: CorrelationContext
@@ -442,35 +681,31 @@ export class ModalClient {
     let outcome: "success" | "error" = "error";
 
     try {
-      const headers = await this.getPostHeaders(correlation);
-      const response = await fetch(this.snapshotSandboxUrl, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
+      const result = await this.postJson(
+        request.sandboxBackend === "modal-vm" ? this.snapshotVmSandboxUrl : this.snapshotSandboxUrl,
+        endpoint,
+        request.deadlineAtMs === undefined
+          ? MODAL_SNAPSHOT_REQUEST_DEADLINE_MS
+          : Math.max(
+              1,
+              Math.min(MODAL_SNAPSHOT_REQUEST_DEADLINE_MS, request.deadlineAtMs - Date.now())
+            ),
+        {
           sandbox_id: request.providerObjectId,
-          session_id: request.sessionId,
-          reason: request.reason,
-        }),
-      });
-
-      httpStatus = response.status;
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new ModalApiError(`Modal API error: ${response.status} ${text}`, response.status);
-      }
-
-      const result = (await response.json()) as ModalApiResponse<{ image_id: string }>;
-      if (!result.success) {
-        return { success: false, error: result.error || "Unknown snapshot error" };
-      }
-
-      if (!result.data?.image_id) {
-        return { success: false, error: "Snapshot response missing image_id" };
-      }
-
+          deadline_at_ms: request.deadlineAtMs ?? null,
+          ...(request.sandboxBackend ? { sandbox_backend: request.sandboxBackend } : {}),
+        },
+        snapshotSandboxModalResponseSchema,
+        correlation,
+        request.signal,
+        (status) => (httpStatus = status)
+      );
       outcome = "success";
-      return { success: true, imageId: result.data.image_id };
+      return {
+        imageId: result.data.image_id,
+        sourceStopped: result.data.source_stopped,
+        sourceObjectId: result.data.source_id,
+      };
     } finally {
       log.info("modal.request", {
         event: "modal.request",
@@ -486,57 +721,53 @@ export class ModalClient {
     }
   }
 
+  async stopSandbox(request: StopSandboxRequest, correlation?: CorrelationContext): Promise<void> {
+    await this.postJson(
+      this.stopSandboxUrl,
+      "stopSandbox",
+      MODAL_CLEANUP_REQUEST_DEADLINE_MS,
+      { sandbox_id: request.providerObjectId },
+      imageBuildOperationModalResponseSchema,
+      correlation,
+      request.signal,
+      () => {}
+    );
+  }
+
   /**
-   * Pre-warm a sandbox for faster startup.
+   * Snapshot an image-build sandbox after Modal verifies its bound build tags.
    */
-  async warmSandbox(
-    request: WarmSandboxRequest,
+  async snapshotBuildSandbox(
+    request: SnapshotBuildSandboxRequest,
     correlation?: CorrelationContext
-  ): Promise<WarmSandboxResponse> {
+  ): Promise<SnapshotSandboxResponse> {
     const startTime = Date.now();
-    const endpoint = "warmSandbox";
+    const endpoint = "snapshotBuildSandbox";
     let httpStatus: number | undefined;
     let outcome: "success" | "error" = "error";
 
     try {
-      const headers = await this.getPostHeaders(correlation);
-      const response = await fetch(this.warmSandboxUrl, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          repo_owner: request.repoOwner,
-          repo_name: request.repoName,
-          control_plane_url: request.controlPlaneUrl || "",
-        }),
-      });
-
-      httpStatus = response.status;
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new ModalApiError(`Modal API error: ${response.status} ${text}`, response.status);
-      }
-
-      const result = (await response.json()) as ModalApiResponse<{
-        sandbox_id: string;
-        status: string;
-      }>;
-
-      if (!result.success || !result.data) {
-        throw new Error(`Modal API error: ${result.error || "Unknown error"}`);
-      }
-
+      const result = await this.postJson(
+        this.snapshotBuildSandboxUrl,
+        endpoint,
+        MODAL_SNAPSHOT_REQUEST_DEADLINE_MS,
+        {
+          build_id: request.buildId,
+          provider_session_id: request.providerSessionId,
+        },
+        snapshotSandboxModalResponseSchema,
+        correlation,
+        request.signal,
+        (status) => (httpStatus = status)
+      );
       outcome = "success";
-      return {
-        sandboxId: result.data.sandbox_id,
-        status: result.data.status,
-      };
+      return { imageId: result.data.image_id, sourceStopped: result.data.source_stopped };
     } finally {
       log.info("modal.request", {
         event: "modal.request",
         endpoint,
-        repo_owner: request.repoOwner,
-        repo_name: request.repoName,
+        build_id: request.buildId,
+        sandbox_id: request.providerSessionId,
         trace_id: correlation?.trace_id,
         request_id: correlation?.request_id,
         http_status: httpStatus,
@@ -546,131 +777,54 @@ export class ModalClient {
     }
   }
 
-  /**
-   * Check Modal API health.
-   * Note: Health endpoint does not require authentication.
-   */
-  async health(): Promise<{ status: string; service: string }> {
-    const response = await fetch(this.healthUrl);
-
-    if (!response.ok) {
-      throw new ModalApiError(`Modal API error: ${response.status}`, response.status);
-    }
-
-    const result = (await response.json()) as ModalApiResponse<{
-      status: string;
-      service: string;
-    }>;
-
-    if (!result.success || !result.data) {
-      throw new Error(`Modal API error: ${result.error || "Unknown error"}`);
-    }
-
-    return result.data;
-  }
-
-  /**
-   * Get the latest snapshot for a repository.
-   */
-  async getLatestSnapshot(
-    repoOwner: string,
-    repoName: string,
+  async createImageBuildSandbox(
+    request: CreateImageBuildSandboxRequest,
     correlation?: CorrelationContext
-  ): Promise<SnapshotInfo | null> {
-    const url = `${this.snapshotUrl}?repo_owner=${encodeURIComponent(repoOwner)}&repo_name=${encodeURIComponent(repoName)}`;
-
-    const headers = await this.getGetHeaders(correlation);
-    const response = await fetch(url, { headers });
-
-    if (!response.ok) {
-      return null;
-    }
-
-    const result = (await response.json()) as ModalApiResponse<SnapshotInfo>;
-
-    if (!result.success) {
-      return null;
-    }
-
-    return result.data || null;
-  }
-
-  async getGitChanges(
-    sandboxId: string,
-    correlation?: CorrelationContext
-  ): Promise<GitChangesResponse> {
-    const headers = await this.getGetHeaders(correlation);
-    const url = `${this.gitChangesUrl}?sandbox_id=${encodeURIComponent(sandboxId)}`;
-    const response = await fetch(url, { headers });
-
-    if (!response.ok) {
-      const text = await response.text();
-      throw new Error(`Modal API error: ${response.status} ${text}`);
-    }
-
-    const result = (await response.json()) as ModalApiResponse<GitChangesResponse>;
-    if (!result.success || !result.data) {
-      throw new Error(`Modal API error: ${result.error || "Unknown error"}`);
-    }
-
-    return result.data;
-  }
-
-  /**
-   * Trigger an async image build on Modal.
-   */
-  async buildRepoImage(
-    request: BuildRepoImageRequest,
-    correlation?: CorrelationContext
-  ): Promise<BuildRepoImageResponse> {
+  ): Promise<CreateImageBuildSandboxResponse> {
     const startTime = Date.now();
-    const endpoint = "buildRepoImage";
+    const endpoint = "createImageBuildSandbox";
     let httpStatus: number | undefined;
     let outcome: "success" | "error" = "error";
 
     try {
-      const headers = await this.getPostHeaders(correlation);
-      const response = await fetch(this.buildRepoImageUrl, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          repo_owner: request.repoOwner,
-          repo_name: request.repoName,
-          default_branch: request.defaultBranch || "main",
+      const result = await this.postJson(
+        this.createImageBuildSandboxUrl,
+        endpoint,
+        MODAL_SANDBOX_START_REQUEST_DEADLINE_MS,
+        {
+          sandbox_backend: request.sandboxBackend,
+          sandbox_settings: request.resources,
+          scope_kind: request.scopeKind,
+          scope_id: request.scopeId,
           build_id: request.buildId,
+          repositories: request.repositories.map(toRepositoryConfigPayload),
+          clone_token: request.cloneToken,
+          clone_host: request.scmIdentity.host,
+          clone_username: request.scmIdentity.cloneUsername,
           callback_url: request.callbackUrl,
+          failure_callback_url: request.failureCallbackUrl,
           user_env_vars: request.userEnvVars,
-        }),
-      });
-
-      httpStatus = response.status;
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new ModalApiError(`Modal API error: ${response.status} ${text}`, response.status);
-      }
-
-      const result = (await response.json()) as ModalApiResponse<{
-        build_id: string;
-        status: string;
-      }>;
-
-      if (!result.success || !result.data) {
-        throw new Error(`Modal API error: ${result.error || "Unknown error"}`);
-      }
+          build_execution_timeout_seconds: request.buildExecutionTimeoutSeconds,
+          provider_session_timeout_seconds: request.providerSessionTimeoutSeconds,
+        },
+        createImageBuildSandboxModalResponseSchema,
+        correlation,
+        request.signal,
+        (status) => (httpStatus = status)
+      );
 
       outcome = "success";
       return {
-        buildId: result.data.build_id,
-        status: result.data.status,
+        providerSessionId: result.data.provider_session_id,
+        sandboxBackend: result.data.sandbox_backend,
       };
     } finally {
       log.info("modal.request", {
         event: "modal.request",
         endpoint,
         build_id: request.buildId,
-        repo_owner: request.repoOwner,
-        repo_name: request.repoName,
+        scope_kind: request.scopeKind,
+        scope_id: request.scopeId,
         trace_id: correlation?.trace_id,
         request_id: correlation?.request_id,
         http_status: httpStatus,
@@ -680,54 +834,71 @@ export class ModalClient {
     }
   }
 
-  /**
-   * Delete a provider image (best-effort).
-   */
-  async deleteProviderImage(
-    request: DeleteProviderImageRequest,
+  async startImageBuildSandbox(
+    request: StartImageBuildSandboxRequest,
     correlation?: CorrelationContext
-  ): Promise<DeleteProviderImageResponse> {
+  ): Promise<void> {
+    await this.postImageBuildOperation(
+      this.startImageBuildSandboxUrl,
+      "startImageBuildSandbox",
+      MODAL_SANDBOX_START_REQUEST_DEADLINE_MS,
+      request,
+      {
+        build_id: request.buildId,
+        provider_session_id: request.providerSessionId,
+        callback_token: request.callbackToken,
+      },
+      correlation
+    );
+  }
+
+  async terminateImageBuildSandbox(
+    request: TerminateImageBuildSandboxRequest,
+    correlation?: CorrelationContext
+  ): Promise<void> {
+    await this.postImageBuildOperation(
+      this.terminateImageBuildSandboxUrl,
+      "terminateImageBuildSandbox",
+      MODAL_CLEANUP_REQUEST_DEADLINE_MS,
+      request,
+      {
+        build_id: request.buildId,
+        provider_session_id: request.providerSessionId,
+        reason: request.reason,
+      },
+      correlation
+    );
+  }
+
+  private async postImageBuildOperation(
+    url: string,
+    endpoint: string,
+    deadlineMs: number,
+    request: { buildId: string; providerSessionId: string; signal?: AbortSignal },
+    body: Record<string, unknown>,
+    correlation?: CorrelationContext
+  ): Promise<void> {
     const startTime = Date.now();
-    const endpoint = "deleteProviderImage";
     let httpStatus: number | undefined;
     let outcome: "success" | "error" = "error";
-
     try {
-      const headers = await this.getPostHeaders(correlation);
-      const response = await fetch(this.deleteProviderImageUrl, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          provider_image_id: request.providerImageId,
-        }),
-      });
-
-      httpStatus = response.status;
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new ModalApiError(`Modal API error: ${response.status} ${text}`, response.status);
-      }
-
-      const result = (await response.json()) as ModalApiResponse<{
-        provider_image_id: string;
-        deleted: boolean;
-      }>;
-
-      if (!result.success || !result.data) {
-        throw new Error(`Modal API error: ${result.error || "Unknown error"}`);
-      }
-
+      await this.postJson(
+        url,
+        endpoint,
+        deadlineMs,
+        body,
+        imageBuildOperationModalResponseSchema,
+        correlation,
+        request.signal,
+        (status) => (httpStatus = status)
+      );
       outcome = "success";
-      return {
-        providerImageId: result.data.provider_image_id,
-        deleted: result.data.deleted,
-      };
     } finally {
       log.info("modal.request", {
         event: "modal.request",
         endpoint,
-        provider_image_id: request.providerImageId,
+        build_id: request.buildId,
+        sandbox_id: request.providerSessionId,
         trace_id: correlation?.trace_id,
         request_id: correlation?.request_id,
         http_status: httpStatus,
@@ -745,16 +916,23 @@ export class ModalClient {
  * The caller is responsible for managing the client lifecycle.
  *
  * @param secret - The MODAL_API_SECRET for authentication
- * @param workspace - The Modal workspace name (used in endpoint URLs)
+ * @param workspace - The Modal workspace name
+ * @param environmentWebSuffix - The Modal environment web suffix used in endpoint URLs
+ * @param apiUrl - Origin serving the Modal functions by path, in place of their derived hosts
  * @returns A new ModalClient instance
  * @throws Error if secret or workspace is not provided
  */
-export function createModalClient(secret: string, workspace: string): ModalClient {
+export function createModalClient(
+  secret: string,
+  workspace: string,
+  environmentWebSuffix?: string,
+  apiUrl?: string
+): ModalClient {
   if (!secret) {
     throw new Error("MODAL_API_SECRET is required to create ModalClient");
   }
   if (!workspace) {
     throw new Error("MODAL_WORKSPACE is required to create ModalClient");
   }
-  return new ModalClient(secret, workspace);
+  return new ModalClient(secret, workspace, environmentWebSuffix, apiUrl);
 }

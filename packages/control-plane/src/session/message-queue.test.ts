@@ -1,7 +1,37 @@
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, expect, it, vi } from "vitest";
-import { SessionMessageQueue } from "./message-queue";
-import type { ClientInfo, Env, ServerMessage } from "../types";
-import type { MessageRow, ParticipantRow, SessionRow } from "./types";
+import { createTestBackgroundTasks } from "../background-tasks.test-support";
+import {
+  fingerprintWebPrompt,
+  PromptModelRefusedError,
+  SessionMessageQueue,
+} from "./message-queue";
+import type { PromptModelRefusal } from "./prompt-model-check";
+import { AttachmentClaimConflictError } from "./session-attachment-repository";
+import type { SessionAttachmentRepository } from "./session-attachment-repository";
+import {
+  serverMessageSchema,
+  type ServerMessage,
+} from "@open-inspect/shared/types/server-messages";
+import { MAX_UNFINISHED_PROMPTS } from "@open-inspect/shared/types/prompts";
+import type { ManagedMcpExecution } from "@open-inspect/shared/types/integrations";
+import type { ClientInfo } from "../types";
+import type { MessageStatus } from "@open-inspect/shared/types/sessions";
+import type { MessageRow, ParticipantRow, SessionRow, SessionAttachmentRow } from "./types";
+import type { SessionCoreRepository } from "./session-core-repository";
+import type { ParticipantRepository } from "./participant-repository";
+import type { MessageRepository } from "./message-repository";
+import type { SandboxCommandTarget, SessionWebSocketManager } from "./websocket-manager";
+import type { ParticipantService } from "./participant-service";
+import type { CallbackNotificationService } from "./callback-notification-service";
+import { createEarliestAlarmScheduler } from "./alarm/scheduler";
+import { ExecutionStopCoordinator } from "./execution-stop-coordinator";
+import type { SandboxAlarmResult } from "../sandbox/lifecycle/manager";
+import { MessageFailureService } from "./message-failure-service";
+import { SandboxExecutionEventHandler } from "./sandbox-events/execution.handler";
+import type { SessionStatusService } from "./session-status-service";
+import type { GitHubAutofixSessionCommand } from "@open-inspect/shared";
+import { McpError } from "../mcp/errors";
 
 function createParticipant(overrides: Partial<ParticipantRow> = {}): ParticipantRow {
   return {
@@ -11,6 +41,7 @@ function createParticipant(overrides: Partial<ParticipantRow> = {}): Participant
     scm_login: "octocat",
     scm_email: null,
     scm_name: "Octo Cat",
+    auth_name: null,
     role: "member",
     scm_access_token_encrypted: null,
     scm_refresh_token_encrypted: null,
@@ -34,20 +65,22 @@ function createSession(overrides: Partial<SessionRow> = {}): SessionRow {
     branch_name: null,
     base_sha: null,
     current_sha: null,
-    opencode_session_id: null,
-    cursor_session_id: null,
-    model: "anthropic/claude-haiku-4-5",
+    agent_session_id: null,
+    harness: "opencode",
+    model: TEST_MODELS.default,
     reasoning_effort: null,
-    provider_mode: "cursor",
-    provider_fallback_until_ms: null,
-    provider_fallback_reason: null,
     status: "active",
+    status_revision: 1,
     parent_session_id: null,
     spawn_source: "user" as const,
     spawn_depth: 0,
     code_server_enabled: 0,
+    vnc_enabled: 0,
     total_cost: 0,
+    max_cost_usd: null,
+    budget_exhausted: 0,
     sandbox_settings: null,
+    environment_id: null,
     created_at: 1000,
     updated_at: 1000,
     ...overrides,
@@ -64,8 +97,15 @@ function createMessage(overrides: Partial<MessageRow> = {}): MessageRow {
     reasoning_effort: null,
     attachments: null,
     callback_context: null,
+    client_request_id: null,
+    request_fingerprint: null,
+    autofix_feedback_key: null,
+    autofix_pr_key: null,
+    origin_context: null,
     status: "pending",
     error_message: null,
+    stop_confirmation_deadline: null,
+    reported_cost_usd: 0,
     created_at: 1000,
     started_at: null,
     completed_at: null,
@@ -81,27 +121,124 @@ function createClientInfo(overrides: Partial<ClientInfo> = {}): ClientInfo {
     status: "active",
     lastSeen: 1000,
     clientId: "client-1",
-    ws: {} as WebSocket,
+    authorizationExpiresAt: Date.now() + 300_000,
     ...overrides,
   };
 }
 
-function buildQueue(options?: { getClientInfo?: (ws: WebSocket) => ClientInfo | null }) {
+const EXECUTION_TIMEOUT_MS = 60_000;
+
+function incompatible(message: string): PromptModelRefusal {
+  return { code: "HARNESS_MODEL_INCOMPATIBLE", message };
+}
+
+const notConnected: PromptModelRefusal = {
+  code: "provider_not_connected",
+  message: 'Model "anthropic/claude-sonnet-5-5" needs Anthropic, which is not connected.',
+  provider: "anthropic",
+};
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => (resolve = done));
+  return { promise, resolve };
+}
+
+it("creates a canonical SHA-256 web prompt fingerprint", async () => {
+  const fingerprint = await fingerprintWebPrompt("part-1", {
+    content: "hello",
+    model: TEST_MODELS.default,
+    attachments: [{ name: "ignored-name.png", attachmentId: "up-1" }],
+  });
+
+  expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+  await expect(
+    fingerprintWebPrompt("part-1", {
+      content: "hello",
+      model: TEST_MODELS.default,
+      attachments: [{ name: "different-name.png", attachmentId: "up-1" }],
+    })
+  ).resolves.toBe(fingerprint);
+});
+
+function buildQueue(
+  mayDispatch: () => boolean = () => true,
+  getSandboxPromptBlockReason: () => string | null = () => null,
+  prepareManagedMcp?: (messageId: string) => Promise<ManagedMcpExecution>,
+  reportManagedMcpWarnings?: (messageId: string) => void
+) {
+  // Mutable so tests can pin that the deadline honors the value current at
+  // dispatch time — the thunk exists because settings can be persisted after
+  // the queue is constructed.
+  let executionTimeoutMs = EXECUTION_TIMEOUT_MS;
+  let awaitingStop: { id: string; deadline: number } | null = null;
+  const log = {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    child: vi.fn(),
+  };
   const repository = {
-    createMessage: vi.fn(),
+    transaction: vi.fn((closure: () => unknown) => closure()),
+    createMessageWithAttachments: vi.fn(),
     createEvent: vi.fn(),
     getPendingOrProcessingCount: vi.fn(() => 1),
+    getMessageByClientRequestId: vi.fn(() => null as MessageRow | null),
+    admitAutofixMessage: vi.fn<MessageRepository["admitAutofixMessage"]>((data) => {
+      if (typeof data.message.authorId === "function") data.message.authorId();
+      return { kind: "enqueued", messageId: "msg-autofix" };
+    }),
+    getAutofixMessageId: vi.fn(() => null as string | null),
+    getMessageStatus: vi.fn((_messageId: string): MessageStatus | null => "pending"),
+    cancelPendingMessage: vi.fn(() => false),
+    getUnfinishedMessagePosition: vi.fn((): number | null => 1),
+    listUnfinishedMessages: vi.fn((): MessageRow[] => []),
+    listPromptQueue: vi.fn(() => []),
     getProcessingMessage: vi.fn(() => null as { id: string } | null),
+    getMessageContent: vi.fn(() => null as string | null),
+    getMessageAwaitingStopConfirmation: vi.fn(() => awaitingStop),
+    clearMessageAwaitingStopConfirmation: vi.fn((messageId: string) => {
+      if (awaitingStop?.id === messageId) awaitingStop = null;
+    }),
+    getProcessingMessageWithCreatedAt: vi.fn(
+      () => null as { id: string; created_at: number } | null
+    ),
     getNextPendingMessage: vi.fn(() => null as MessageRow | null),
+    getMessageById: vi.fn(() => null as MessageRow | null),
+    startMessageProcessing: vi.fn<MessageRepository["startMessageProcessing"]>(() => true),
     updateMessageToProcessing: vi.fn(),
-    getParticipantById: vi.fn(() => createParticipant()),
-    updateMessageCompletion: vi.fn(),
-    upsertExecutionCompleteEvent: vi.fn(),
+    updateMessageToPending: vi.fn(),
+    getParticipantById: vi.fn((_id: string) => createParticipant()),
+    getSession: vi.fn(() => createSession()),
+    updateParticipantCoalesce: vi.fn(),
+    updateParticipantIdentity: vi.fn(),
+    recordMessageCompletion: vi.fn((event: { messageId: string }, completedAt: number) => ({
+      messageId: event.messageId,
+      messageCreatedAt: 1000,
+      messageStartedAt: 1100,
+      completedAt,
+      status: "failed" as const,
+    })),
+    markMessageAwaitingStopConfirmation: vi.fn((id: string, deadline: number) => {
+      awaitingStop = { id, deadline };
+    }),
+    listPendingMessagesWithCreatedAt: vi.fn((): Array<{ id: string; created_at: number }> => []),
+  };
+
+  const attachmentRepository = {
+    getUnreferenced: vi.fn((): SessionAttachmentRow[] => []),
   };
 
   const wsManager = {
     getSandboxSocket: vi.fn(() => null as WebSocket | null),
-    send: vi.fn(() => true),
+    // Mirrors the attached socket unless a test withholds it, the way the
+    // registry does while a bridge is attached ahead of its boot.
+    getSandboxCommandTarget: vi.fn((): SandboxCommandTarget => {
+      const socket = wsManager.getSandboxSocket();
+      return socket ? { kind: "dispatch", socket } : { kind: "unavailable" };
+    }),
+    send: vi.fn((_ws: WebSocket, _message: ServerMessage) => true),
   };
 
   const participantService = {
@@ -111,71 +248,840 @@ function buildQueue(options?: { getClientInfo?: (ws: WebSocket) => ClientInfo | 
 
   const callbackService = {
     notifyComplete: vi.fn(async () => {}),
+    notifyStarted: vi.fn(async () => {}),
   };
 
   const broadcast = vi.fn((_message: ServerMessage) => {});
-  const spawnSandbox = vi.fn(async () => {});
-  const setSessionStatus = vi.fn(async (_status: string) => {});
-  const reconcileSessionStatusAfterExecution = vi.fn(async (_success: boolean) => {});
-  const updateLastActivity = vi.fn();
-  const waitUntil = vi.fn();
-  const ensureInitialTitle = vi.fn(async (_prompt: string) => {});
+  const messenger = { broadcast, sendToSandbox: vi.fn(async () => {}) };
+  const sessionStatus = {
+    transition: vi.fn(async (_status: string) => true),
+    reconcileAfterExecution: vi.fn(async (_success: boolean) => {}),
+    reconcileAfterQueueRemoval: vi.fn(async () => {}),
+  };
+  const sandboxLifecycle = {
+    spawnSandbox: vi.fn(async () => {}),
+    updateLastActivity: vi.fn((_timestamp: number) => {}),
+    onPromptDispatched: vi.fn(() => {}),
+    terminateUnresponsiveSandbox: vi.fn(async () => {}),
+    terminateFailedSandbox: vi.fn(
+      async (_reason: string) => "sandbox_terminated" as SandboxAlarmResult
+    ),
+    reportSandboxError: vi.fn((_reason: string) => {}),
+  };
+  const backgroundTasks = createTestBackgroundTasks();
+  const sessionIndex = { touchUpdatedAt: vi.fn(async () => true) };
+  const getAlarm = vi.fn(async () => null as number | null);
+  const setAlarm = vi.fn(async (_timestamp: number) => {});
+  const alarmDeadlines = {
+    pending: vi.fn(() => null as number | null),
+    earliest: vi.fn(() => null as number | null),
+    cancelled: vi.fn(() => false),
+    setPending: vi.fn(),
+    setPendingEarliest: vi.fn(),
+    activate: vi.fn(),
+    clear: vi.fn(),
+    beginDelivery: vi.fn(() => null as number | "cancelled" | null),
+    completeDelivery: vi.fn(),
+  };
+  const projectTerminalMessage = vi.fn(async () => {});
+  const checkPromptModel = vi.fn(async (_model: string) => null as PromptModelRefusal | null);
 
-  const queue = new SessionMessageQueue({
-    env: {} as Env,
-    ctx: { waitUntil } as unknown as DurableObjectState,
-    log: {
-      debug: vi.fn(),
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-      child: vi.fn(),
-    },
-    repository: repository as never,
-    wsManager: wsManager as never,
-    participantService: participantService as never,
-    callbackService: callbackService as never,
-    scmProvider: "github",
-    getClientInfo: options?.getClientInfo ?? (() => createClientInfo()),
-    validateReasoningEffort: vi.fn(() => null),
-    getSession: vi.fn(() => createSession()),
-    getCursorRoutingEnabled: vi.fn(() => true),
-    getCursorFallbackEnabled: vi.fn(() => true),
-    getCursorFallbackCooldownMs: vi.fn(() => 15 * 60 * 1000),
-    updateRoutingState: vi.fn(),
-    updateLastActivity,
-    spawnSandbox,
-    broadcast,
-    ensureInitialTitle,
-    setSessionStatus,
-    reconcileSessionStatusAfterExecution,
-  });
+  const alarmScheduler = createEarliestAlarmScheduler(
+    { getAlarm, setAlarm, deleteAlarm: vi.fn(async () => {}) },
+    alarmDeadlines
+  );
+  const messageFailures = new MessageFailureService(
+    backgroundTasks,
+    log,
+    repository as unknown as MessageRepository,
+    messenger,
+    callbackService as unknown as CallbackNotificationService,
+    projectTerminalMessage
+  );
+  const executionStop: ExecutionStopCoordinator = new ExecutionStopCoordinator(
+    log,
+    repository as unknown as SessionCoreRepository,
+    repository as unknown as MessageRepository,
+    wsManager as unknown as SessionWebSocketManager,
+    messenger,
+    sessionStatus as unknown as SessionStatusService,
+    messageFailures,
+    sandboxLifecycle,
+    alarmScheduler,
+    alarmDeadlines,
+    (): void => queue.broadcastPromptQueue(),
+    (): Promise<void> => queue.processMessageQueue()
+  );
+  const queue: SessionMessageQueue = new SessionMessageQueue(
+    backgroundTasks,
+    log,
+    repository as unknown as SessionCoreRepository,
+    repository as unknown as MessageRepository,
+    repository as unknown as ParticipantRepository,
+    attachmentRepository as unknown as SessionAttachmentRepository,
+    wsManager as unknown as SessionWebSocketManager,
+    messenger,
+    participantService as unknown as ParticipantService,
+    callbackService as unknown as CallbackNotificationService,
+    sessionStatus as unknown as SessionStatusService,
+    checkPromptModel,
+    messageFailures,
+    sandboxLifecycle,
+    sessionIndex,
+    "github",
+    alarmScheduler,
+    executionStop,
+    () => executionTimeoutMs,
+    mayDispatch,
+    getSandboxPromptBlockReason,
+    prepareManagedMcp,
+    reportManagedMcpWarnings
+  );
 
   return {
     queue,
+    executionStop,
     repository,
+    attachmentRepository,
     wsManager,
+    participantService,
     broadcast,
-    spawnSandbox,
-    setSessionStatus,
-    reconcileSessionStatusAfterExecution,
-    waitUntil,
-    ensureInitialTitle,
+    sessionStatus,
+    sandboxLifecycle,
+    sessionIndex,
+    backgroundTasks,
+    getAlarm,
+    setAlarm,
+    alarmDeadlines,
+    callbackService,
+    checkPromptModel,
+    projectTerminalMessage,
+    log,
+    setExecutionTimeoutMs(value: number) {
+      executionTimeoutMs = value;
+    },
   };
 }
 
 describe("SessionMessageQueue", () => {
-  it("sends NOT_SUBSCRIBED when prompt arrives before subscribe", async () => {
-    const h = buildQueue({ getClientInfo: () => null });
+  it.each([1, 3])(
+    "reprepares for the replacement bridge without sending to the old socket (state %i)",
+    async (readyState) => {
+      const entered = deferred<void>();
+      const prepared = deferred<ManagedMcpExecution>();
+      const prepare = vi.fn().mockImplementationOnce(() => {
+        entered.resolve();
+        return prepared.promise;
+      });
+      prepare.mockResolvedValue({ messageId: "msg-1", revision: 2, servers: [], unavailable: [] });
+      const h = buildQueue(undefined, undefined, prepare);
+      const oldSocket = { readyState } as WebSocket;
+      const replacementSocket = { readyState: 1 } as WebSocket;
+      h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+      h.repository.getMessageStatus.mockReturnValue("processing");
+      h.wsManager.getSandboxSocket.mockReturnValue(oldSocket);
 
-    await h.queue.handlePromptMessage({} as WebSocket, { content: "hello" });
+      const dispatch = h.queue.processMessageQueue();
+      await entered.promise;
+      h.wsManager.getSandboxSocket.mockReturnValue(replacementSocket);
+      prepared.resolve({ messageId: "msg-1", revision: 1, servers: ["old"], unavailable: [] });
+      await dispatch;
 
+      expect(prepare).toHaveBeenCalledTimes(2);
+      expect(h.repository.updateMessageToPending).toHaveBeenCalledWith("msg-1");
+      expect(h.wsManager.send).toHaveBeenCalledExactlyOnceWith(
+        replacementSocket,
+        expect.objectContaining({ type: "prompt", messageId: "msg-1" })
+      );
+      // The fresh context travels even though it allows no server; the stale one never does.
+      expect(h.wsManager.send.mock.calls[0][1]).toHaveProperty("managedMcp", {
+        messageId: "msg-1",
+        revision: 2,
+        servers: [],
+        unavailable: [],
+      });
+      expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).not.toHaveBeenCalled();
+    }
+  );
+
+  it("retries the unsent claim when MCP context changes during preparation", async () => {
+    const prepare = vi.fn().mockRejectedValueOnce(new McpError("mcp_context_changed", 409));
+    prepare.mockResolvedValue({ messageId: "msg-1", revision: 2, servers: [], unavailable: [] });
+    const h = buildQueue(undefined, undefined, prepare);
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+    h.repository.getMessageStatus.mockReturnValue("processing");
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+    await h.queue.processMessageQueue();
+
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(h.repository.updateMessageToPending).toHaveBeenCalledWith("msg-1");
+    expect(h.repository.recordMessageCompletion).not.toHaveBeenCalled();
+    expect(h.wsManager.send).toHaveBeenCalledOnce();
+  });
+
+  it.each(["booting", "unavailable"] as const)(
+    "releases the unsent processing claim when the target becomes %s during MCP preparation",
+    async (kind) => {
+      const entered = deferred<void>();
+      const prepared = deferred<ManagedMcpExecution>();
+      const h = buildQueue(undefined, undefined, () => {
+        entered.resolve();
+        return prepared.promise;
+      });
+      h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+      h.repository.getMessageStatus.mockReturnValue("processing");
+      h.repository.updateMessageToPending.mockImplementation(() => {
+        h.repository.getMessageStatus.mockReturnValue("pending");
+      });
+      h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+      const dispatch = h.queue.processMessageQueue();
+      await entered.promise;
+      h.wsManager.getSandboxCommandTarget.mockReturnValue(
+        kind === "booting" ? { kind, phase: null } : { kind }
+      );
+      prepared.resolve({ messageId: "msg-1", revision: 1, servers: [], unavailable: [] });
+      await dispatch;
+
+      expect(h.repository.updateMessageToPending).toHaveBeenCalledWith("msg-1");
+      expect(h.wsManager.send).not.toHaveBeenCalled();
+      expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).not.toHaveBeenCalled();
+      expect(h.sandboxLifecycle.spawnSandbox).toHaveBeenCalledTimes(kind === "unavailable" ? 1 : 0);
+    }
+  );
+
+  it.each([false, true])(
+    "releases only a still-owned claim after a temporary hold during MCP preparation (terminalized=%s)",
+    async (terminalized) => {
+      let dispatchAllowed = true;
+      const message = createMessage();
+      const entered = deferred<void>();
+      const prepared = deferred<ManagedMcpExecution>();
+      const prepare = vi.fn().mockImplementationOnce(() => {
+        entered.resolve();
+        return prepared.promise;
+      });
+      prepare.mockResolvedValue({
+        messageId: message.id,
+        revision: 2,
+        servers: [],
+        unavailable: [],
+      });
+      const h = buildQueue(() => dispatchAllowed, undefined, prepare);
+      const socket = { readyState: 1 } as WebSocket;
+      h.wsManager.getSandboxSocket.mockReturnValue(socket);
+      h.repository.getNextPendingMessage.mockImplementation(() =>
+        message.status === "pending" ? message : null
+      );
+      h.repository.getProcessingMessage.mockImplementation(() =>
+        message.status === "processing" ? { id: message.id } : null
+      );
+      h.repository.getMessageStatus.mockImplementation(() => message.status);
+      h.repository.startMessageProcessing.mockImplementation(() => {
+        if (message.status !== "pending") return false;
+        message.status = "processing";
+        return true;
+      });
+      h.repository.updateMessageToPending.mockImplementation(() => {
+        if (message.status === "processing") message.status = "pending";
+      });
+
+      const dispatch = h.queue.processMessageQueue();
+      await entered.promise;
+      expect(message.status).toBe("processing");
+      dispatchAllowed = false;
+      if (terminalized) message.status = "failed";
+      prepared.resolve({ messageId: message.id, revision: 1, servers: ["old"], unavailable: [] });
+      await dispatch;
+
+      expect(message.status).toBe(terminalized ? "failed" : "pending");
+      expect(h.repository.updateMessageToPending).toHaveBeenCalledTimes(terminalized ? 0 : 1);
+      expect(h.broadcast).toHaveBeenCalledTimes(terminalized ? 0 : 1);
+      if (!terminalized)
+        expect(h.broadcast).toHaveBeenCalledWith({ type: "prompt_queue_updated", promptQueue: [] });
+      expect(prepare).toHaveBeenCalledOnce();
+      expect(h.wsManager.send).not.toHaveBeenCalled();
+      expect(h.setAlarm).not.toHaveBeenCalled();
+      expect(h.broadcast).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "sandbox_event" })
+      );
+      expect(h.broadcast).not.toHaveBeenCalledWith({
+        type: "processing_status",
+        isProcessing: true,
+      });
+
+      dispatchAllowed = true;
+      await h.queue.processMessageQueue();
+
+      if (terminalized) {
+        expect(message.status).toBe("failed");
+        expect(prepare).toHaveBeenCalledOnce();
+        expect(h.wsManager.send).not.toHaveBeenCalled();
+      } else {
+        expect(message.status).toBe("processing");
+        expect(prepare).toHaveBeenCalledTimes(2);
+        expect(h.wsManager.send).toHaveBeenCalledExactlyOnceWith(
+          socket,
+          expect.objectContaining({ type: "prompt", messageId: message.id })
+        );
+        // The fresh context is sent even though it allows no server; the stale one never is.
+        expect(h.wsManager.send.mock.calls[0][1]).toHaveProperty("managedMcp", {
+          messageId: message.id,
+          revision: 2,
+          servers: [],
+          unavailable: [],
+        });
+        expect(h.setAlarm).toHaveBeenCalledOnce();
+      }
+      expect(h.repository.recordMessageCompletion).not.toHaveBeenCalled();
+      expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).not.toHaveBeenCalled();
+    }
+  );
+
+  it("rechecks native deployment admission before both insertion and dispatch", async () => {
+    const h = buildQueue();
+    h.repository.getSession.mockReturnValue(
+      createSession({ harness: "codex", model: TEST_MODELS.codex })
+    );
+    h.checkPromptModel.mockResolvedValue(incompatible("This model has been disabled."));
+    await expect(
+      h.queue.enqueuePromptFromApi({ content: "next", authorId: "user-1", source: "agent" })
+    ).rejects.toThrow("disabled");
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    h.repository.getNextPendingMessage.mockReturnValueOnce(createMessage());
+    await h.queue.processMessageQueue();
+    expect(h.checkPromptModel).toHaveBeenCalledTimes(2);
+    expect(h.repository.startMessageProcessing).not.toHaveBeenCalled();
+  });
+
+  it("refuses a legacy prompt's unavailable model override before insertion", async () => {
+    const h = buildQueue();
+    h.checkPromptModel.mockResolvedValue(notConnected);
+    await expect(
+      h.queue.enqueuePromptFromApi({
+        content: "next",
+        authorId: "user-1",
+        source: "agent",
+        model: "claude-sonnet-5-5",
+      })
+    ).rejects.toThrow(
+      expect.objectContaining({
+        constructor: PromptModelRefusedError,
+        refusal: notConnected,
+      })
+    );
+    expect(h.checkPromptModel).toHaveBeenCalledWith("anthropic/claude-sonnet-5-5");
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+  });
+
+  it("returns a concurrently accepted original instead of refusing its retry after the policy await", async () => {
+    const h = buildQueue();
+    const request = { clientRequestId: "request-1", content: "same", model: "claude-sonnet-5-5" };
+    const original = createMessage({
+      id: "msg-original",
+      client_request_id: "request-1",
+      request_fingerprint: await fingerprintWebPrompt("part-1", {
+        content: request.content,
+        model: request.model,
+      }),
+    });
+    h.checkPromptModel.mockImplementationOnce(async () => {
+      // The identical request is inserted while this one awaits, then credentials change.
+      h.repository.getMessageByClientRequestId.mockReturnValue(original);
+      return notConnected;
+    });
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), request);
+
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
     expect(h.wsManager.send).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ code: "NOT_SUBSCRIBED" })
+      expect.objectContaining({
+        type: "prompt_queued",
+        clientRequestId: "request-1",
+        messageId: "msg-original",
+      })
     );
-    expect(h.repository.createMessage).not.toHaveBeenCalled();
-    expect(h.setSessionStatus).not.toHaveBeenCalled();
+    expect(h.wsManager.send).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ type: "error" })
+    );
+  });
+
+  it("sends a disconnected provider's refusal over the socket with its code and provider", async () => {
+    const h = buildQueue();
+    h.checkPromptModel.mockResolvedValue(notConnected);
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      clientRequestId: "request-1",
+      content: "next",
+      model: "claude-sonnet-5-5",
+    });
+
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    expect(h.wsManager.send).toHaveBeenCalledWith(expect.anything(), {
+      type: "error",
+      code: "provider_not_connected",
+      message: notConnected.message,
+      clientRequestId: "request-1",
+      provider: "anthropic",
+    });
+  });
+
+  it("keeps HARNESS_MODEL_INCOMPATIBLE for other socket refusals", async () => {
+    const h = buildQueue();
+    h.checkPromptModel.mockResolvedValue(incompatible("This model has been disabled."));
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      clientRequestId: "request-1",
+      content: "next",
+      model: "claude-sonnet-5-5",
+    });
+
+    expect(h.wsManager.send).toHaveBeenCalledWith(expect.anything(), {
+      type: "error",
+      code: "HARNESS_MODEL_INCOMPATIBLE",
+      message: "This model has been disabled.",
+      clientRequestId: "request-1",
+    });
+  });
+
+  it("does not consult provider auth for a legacy prompt without a model override", async () => {
+    const h = buildQueue();
+    await h.queue.enqueuePromptFromApi({ content: "next", authorId: "user-1", source: "agent" });
+    expect(h.checkPromptModel).not.toHaveBeenCalled();
+    expect(h.repository.createMessageWithAttachments).toHaveBeenCalled();
+  });
+
+  it("rejects new websocket and API prompts during a failed safety hold", async () => {
+    const h = buildQueue(
+      () => false,
+      () => "Start a new session to continue."
+    );
+    const ws = {} as WebSocket;
+    h.participantService.getByUserId.mockReturnValue(null as unknown as ParticipantRow);
+
+    await h.queue.handlePromptMessage(ws, createClientInfo(), {
+      content: "Continue",
+      clientRequestId: "request-1",
+    });
+    await expect(
+      h.queue.enqueuePromptFromApi({ content: "Continue", authorId: "user-1", source: "agent" })
+    ).rejects.toMatchObject({ name: "SandboxPromptBlockedError" });
+
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      ws,
+      expect.objectContaining({
+        type: "error",
+        code: "SANDBOX_RECOVERY_REQUIRED",
+        clientRequestId: "request-1",
+        message: "Start a new session to continue.",
+      })
+    );
+    expect(h.participantService.create).not.toHaveBeenCalled();
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    expect(h.sessionStatus.transition).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the safety hold after asynchronous prompt fingerprinting", async () => {
+    let held = false;
+    const h = buildQueue(
+      () => true,
+      () => (held ? "Sandbox recovery required" : null)
+    );
+    const ws = {} as WebSocket;
+    const handling = h.queue.handlePromptMessage(ws, createClientInfo(), {
+      content: "Continue",
+      clientRequestId: "request-1",
+    });
+    held = true;
+    await handling;
+
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      ws,
+      expect.objectContaining({ code: "SANDBOX_RECOVERY_REQUIRED" })
+    );
+  });
+  it("cannot dispatch while final-cost settlement waits for terminal projection", async () => {
+    const h = buildQueue();
+    const session = createSession({ total_cost: 9, max_cost_usd: 10 });
+    h.repository.getSession.mockReturnValue(session);
+    h.repository.getProcessingMessage.mockReturnValue({ id: "msg-finishing" });
+    h.repository.recordMessageCompletion.mockImplementation((event, completedAt) => {
+      h.repository.getProcessingMessage.mockReturnValue(null);
+      return {
+        messageId: event.messageId,
+        messageCreatedAt: 1000,
+        messageStartedAt: 1100,
+        completedAt,
+        status: "failed",
+      };
+    });
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-next" }));
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+    let release!: () => void;
+    h.projectTerminalMessage.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+    );
+    const budget = {
+      observeExecutionCost: vi.fn(() => {
+        session.budget_exhausted = 1;
+        session.total_cost = 10;
+        return { warningEvent: null, stopPreparation: null, statusChanged: true };
+      }),
+      deliverTransition: vi.fn(async () => {}),
+    };
+    const handler = new SandboxExecutionEventHandler(
+      h.backgroundTasks,
+      h.log,
+      h.repository as unknown as MessageRepository,
+      h.callbackService as unknown as CallbackNotificationService,
+      { broadcast: h.broadcast, sendToSandbox: async () => {} },
+      h.projectTerminalMessage,
+      h.sessionStatus as unknown as SessionStatusService,
+      async () => {},
+      () => {},
+      async () => {},
+      () => h.queue.processMessageQueue(),
+      () => h.queue.broadcastPromptQueue(),
+      budget,
+      (closure) => closure(),
+      () => {}
+    );
+    const finishing = handler.handleExecutionComplete(
+      {
+        type: "execution_complete",
+        messageId: "msg-finishing",
+        success: true,
+        messageCostUsd: 1,
+        sandboxId: "sb",
+        timestamp: 2,
+      },
+      { now: 2000, messageId: "msg-finishing", processingMessage: { id: "msg-finishing" } }
+    );
+    await h.queue.processMessageQueue();
+    try {
+      expect(budget.observeExecutionCost).toHaveBeenCalledOnce();
+      expect(h.projectTerminalMessage).toHaveBeenCalledOnce();
+      expect(h.repository.startMessageProcessing).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await finishing;
+    }
+  });
+
+  it("admits Autofix feedback through the message repository", async () => {
+    const h = buildQueue();
+    const command: Extract<GitHubAutofixSessionCommand, { type: "enqueue_feedback" }> = {
+      type: "enqueue_feedback",
+      feedbackKey: "github:review:1234",
+      pullRequest: { repositoryId: "99", number: 42, artifactId: "artifact-1" },
+      prompt: "Address the submitted review feedback.",
+      author: { id: "7", login: "alice" },
+      origin: {
+        kind: "review",
+        authorType: "human",
+        feedbackUrl: "https://github.com/acme/widgets/pull/42#pullrequestreview-1234",
+        feedback: {
+          version: 1,
+          kind: "review",
+          url: "https://github.com/acme/widgets/pull/42#pullrequestreview-1234",
+          body: "Review body",
+          comments: [],
+        },
+      },
+      attemptLimit: 10,
+    };
+
+    await expect(h.queue.enqueueAutofix(command)).resolves.toEqual({
+      kind: "enqueued",
+      messageId: "msg-autofix",
+    });
+    expect(h.participantService.getByUserId).toHaveBeenCalledWith("github:7");
+    expect(h.repository.updateParticipantCoalesce).toHaveBeenCalledWith("part-1", {
+      scmUserId: "7",
+      scmLogin: "alice",
+      scmName: "alice",
+    });
+    expect(h.repository.admitAutofixMessage).toHaveBeenCalledWith({
+      message: expect.objectContaining({
+        authorId: expect.any(Function),
+        content: command.prompt,
+        source: "github",
+        status: "pending",
+      }),
+      feedbackKey: command.feedbackKey,
+      pullRequestKey: "github:99:42",
+      originContext: JSON.stringify(command.origin),
+      attemptLimit: 10,
+      windowStart: expect.any(Number),
+      sessionClosed: false,
+    });
+    expect(h.repository.createEvent).not.toHaveBeenCalled();
+    expect(h.sessionStatus.transition).toHaveBeenCalledWith("active");
+    expect(h.broadcast).toHaveBeenCalledWith({ type: "prompt_queue_updated", promptQueue: [] });
+    expect(h.log.info).toHaveBeenCalledWith(
+      "autofix.enqueue",
+      expect.objectContaining({ recovery_hold: false })
+    );
+  });
+
+  it.each([false, true])(
+    "reconciles duplicate pending Autofix work while held=%s",
+    async (held) => {
+      const h = buildQueue(
+        () => !held,
+        () => (held ? "Sandbox recovery required" : null)
+      );
+      h.repository.admitAutofixMessage.mockReturnValue({
+        kind: "duplicate",
+        messageId: "msg-existing",
+      });
+
+      const result = await h.queue.enqueueAutofix({
+        type: "enqueue_feedback",
+        feedbackKey: "github:review:1234",
+        pullRequest: { repositoryId: "99", number: 42, artifactId: "artifact-1" },
+        prompt: "Address the submitted review feedback.",
+        author: { id: "7", login: "alice" },
+        origin: {
+          kind: "review",
+          authorType: "human",
+          feedbackUrl: "https://github.com/acme/widgets/pull/42#pullrequestreview-1234",
+        },
+        attemptLimit: 10,
+      });
+
+      expect(result).toEqual({ kind: "duplicate", messageId: "msg-existing" });
+      expect(h.log.info).toHaveBeenCalledWith(
+        "autofix.enqueue",
+        expect.objectContaining({ outcome: "duplicate", message_id: "msg-existing" })
+      );
+      expect(h.sessionStatus.transition).toHaveBeenCalledWith("active");
+      expect(h.broadcast).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "sandbox_event" })
+      );
+      if (held) {
+        expect(h.repository.getNextPendingMessage).not.toHaveBeenCalled();
+        expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+      }
+    }
+  );
+
+  it("passes closed-session state into atomic Autofix admission", async () => {
+    const h = buildQueue();
+    h.repository.getSession.mockReturnValue(createSession({ status: "archived" }));
+    h.repository.admitAutofixMessage.mockReturnValue({
+      kind: "rejected",
+      reason: "session_closed",
+    });
+
+    const result = await h.queue.enqueueAutofix({
+      type: "enqueue_feedback",
+      feedbackKey: "github:review:1234",
+      pullRequest: { repositoryId: "99", number: 42, artifactId: "artifact-1" },
+      prompt: "Address the submitted review feedback.",
+      author: { id: "7", login: "alice" },
+      origin: {
+        kind: "review",
+        authorType: "human",
+        feedbackUrl: "https://github.com/acme/widgets/pull/42#pullrequestreview-1234",
+      },
+      attemptLimit: 10,
+    });
+
+    expect(result).toEqual({ kind: "rejected", reason: "session_closed" });
+    expect(h.repository.admitAutofixMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionClosed: true })
+    );
+    expect(h.sessionStatus.transition).not.toHaveBeenCalled();
+    expect(h.participantService.getByUserId).not.toHaveBeenCalled();
+    expect(h.repository.updateParticipantCoalesce).not.toHaveBeenCalled();
+  });
+
+  it("queues Autofix feedback during a recovery hold and dispatches only after it lifts", async () => {
+    let held = true;
+    const h = buildQueue(
+      () => !held,
+      () => (held ? "Sandbox recovery required" : null)
+    );
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+    const result = await h.queue.enqueueAutofix({
+      type: "enqueue_feedback",
+      feedbackKey: "github:review:held",
+      pullRequest: { repositoryId: "99", number: 42, artifactId: "artifact-1" },
+      prompt: "Address the feedback",
+      author: { id: "7", login: "alice" },
+      origin: {
+        kind: "review",
+        authorType: "human",
+        feedbackUrl: "https://github.com/acme/widgets/pull/42#pullrequestreview-held",
+      },
+      attemptLimit: 10,
+    });
+
+    expect(result).toEqual({ kind: "enqueued", messageId: "msg-autofix" });
+    const admitted = h.repository.admitAutofixMessage.mock.calls[0][0];
+    expect(admitted).not.toHaveProperty("sandboxRecoveryRequired");
+    expect(admitted.message.status).toBe("pending");
+    h.repository.getNextPendingMessage.mockReturnValue(
+      createMessage({ id: "msg-autofix", content: admitted.message.content, source: "github" })
+    );
+    await h.queue.processMessageQueue();
+    expect(h.sessionStatus.transition).toHaveBeenCalledExactlyOnceWith("active");
+    expect(h.repository.startMessageProcessing).not.toHaveBeenCalled();
+    expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+    expect(h.wsManager.send).not.toHaveBeenCalled();
+    expect(h.log.info).toHaveBeenCalledWith(
+      "autofix.enqueue",
+      expect.objectContaining({ recovery_hold: true, message_id: "msg-autofix" })
+    );
+
+    held = false;
+    await h.queue.processMessageQueue();
+    expect(h.repository.startMessageProcessing).toHaveBeenCalledWith(
+      "msg-autofix",
+      expect.any(Number),
+      expect.any(Object)
+    );
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ type: "prompt", messageId: "msg-autofix" })
+    );
+  });
+
+  it("logs the reason for rejected Autofix feedback", async () => {
+    const h = buildQueue();
+    h.repository.admitAutofixMessage.mockReturnValue({
+      kind: "rejected",
+      reason: "budget_exhausted",
+    });
+    const result = await h.queue.enqueueAutofix({
+      type: "enqueue_feedback",
+      feedbackKey: "github:review:1234",
+      pullRequest: { repositoryId: "99", number: 42, artifactId: "artifact-1" },
+      prompt: "Address the feedback",
+      author: { id: "7", login: "alice" },
+      origin: {
+        kind: "review",
+        authorType: "human",
+        feedbackUrl: "https://github.com/acme/widgets/pull/42#pullrequestreview-1234",
+      },
+      attemptLimit: 10,
+    });
+
+    expect(result).toEqual({ kind: "rejected", reason: "budget_exhausted" });
+    expect(h.log.info).toHaveBeenCalledWith("autofix.rejected", {
+      event: "autofix.rejected",
+      feedback_key: "github:review:1234",
+      pull_request_number: 42,
+      artifact_id: "artifact-1",
+      recovery_hold: false,
+      reason: "budget_exhausted",
+    });
+    expect(h.sessionStatus.transition).not.toHaveBeenCalled();
+    expect(h.participantService.getByUserId).not.toHaveBeenCalled();
+  });
+
+  it("returns a duplicate without re-driving it in a closed session", async () => {
+    const h = buildQueue();
+    h.repository.getSession.mockReturnValue(createSession({ status: "archived" }));
+    h.repository.admitAutofixMessage.mockReturnValue({
+      kind: "duplicate",
+      messageId: "msg-existing",
+    });
+
+    const result = await h.queue.enqueueAutofix({
+      type: "enqueue_feedback",
+      feedbackKey: "github:review:1234",
+      pullRequest: { repositoryId: "99", number: 42, artifactId: "artifact-1" },
+      prompt: "Address the submitted review feedback.",
+      author: { id: "7", login: "alice" },
+      origin: {
+        kind: "review",
+        authorType: "human",
+        feedbackUrl: "https://github.com/acme/widgets/pull/42#pullrequestreview-1234",
+      },
+      attemptLimit: 10,
+    });
+
+    expect(result).toEqual({ kind: "duplicate", messageId: "msg-existing" });
+    expect(h.sessionStatus.transition).not.toHaveBeenCalled();
+    expect(h.repository.getNextPendingMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "looks up and reconciles pending Autofix work while held=%s",
+    async (held) => {
+      const h = buildQueue(
+        () => !held,
+        () => (held ? "Sandbox recovery required" : null)
+      );
+      h.repository.getAutofixMessageId.mockReturnValue("msg-existing");
+
+      await expect(h.queue.lookupAutofix("github:review:1234")).resolves.toEqual({
+        kind: "found",
+        messageId: "msg-existing",
+      });
+      expect(h.sessionStatus.transition).toHaveBeenCalledWith("active");
+      if (held) expect(h.repository.getNextPendingMessage).not.toHaveBeenCalled();
+    }
+  );
+
+  it("cancels a pending prompt and confirms it to the requester", async () => {
+    const h = buildQueue();
+    h.repository.cancelPendingMessage.mockReturnValue(true);
+    const ws = {} as WebSocket;
+
+    await h.queue.cancelQueuedPrompt(ws, {
+      messageId: "msg-1",
+      clientRequestId: "request-1",
+    });
+
+    expect(h.repository.cancelPendingMessage).toHaveBeenCalledWith("msg-1");
+    expect(h.wsManager.send).toHaveBeenCalledWith(ws, {
+      type: "prompt_cancelled",
+      clientRequestId: "request-1",
+      messageId: "msg-1",
+    });
+    expect(h.broadcast).toHaveBeenCalledWith({ type: "prompt_queue_updated", promptQueue: [] });
+    expect(h.sessionStatus.reconcileAfterQueueRemoval).toHaveBeenCalledOnce();
+  });
+
+  it("rejects cancellation after a prompt leaves pending state", async () => {
+    const h = buildQueue();
+    const ws = {} as WebSocket;
+
+    await h.queue.cancelQueuedPrompt(ws, {
+      messageId: "msg-1",
+      clientRequestId: "request-1",
+    });
+
+    expect(h.wsManager.send).toHaveBeenCalledWith(ws, {
+      type: "error",
+      code: "PROMPT_NOT_CANCELLABLE",
+      message: "This prompt is no longer pending and cannot be removed",
+      clientRequestId: "request-1",
+    });
+    expect(h.broadcast).not.toHaveBeenCalled();
+  });
+
+  it("reconciles session status after removing a prompt", async () => {
+    const h = buildQueue();
+    h.repository.cancelPendingMessage.mockReturnValue(true);
+
+    await h.queue.cancelQueuedPrompt({} as WebSocket, {
+      messageId: "msg-1",
+      clientRequestId: "request-1",
+    });
+
+    expect(h.sessionStatus.reconcileAfterQueueRemoval).toHaveBeenCalledOnce();
   });
 
   it("spawns sandbox when queue has work but no sandbox socket", async () => {
@@ -184,94 +1090,877 @@ describe("SessionMessageQueue", () => {
 
     await h.queue.processMessageQueue();
 
-    expect(h.broadcast).toHaveBeenCalledWith({ type: "sandbox_spawning" });
-    expect(h.spawnSandbox).toHaveBeenCalledTimes(1);
+    // Lifecycle announces a launch only once it decides to launch one.
+    expect(h.broadcast).not.toHaveBeenCalledWith({ type: "sandbox_spawning" });
+    expect(h.sandboxLifecycle.spawnSandbox).toHaveBeenCalledTimes(1);
     expect(h.repository.updateMessageToProcessing).not.toHaveBeenCalled();
+    expect(h.repository.startMessageProcessing).not.toHaveBeenCalled();
+    expect(h.callbackService.notifyStarted).not.toHaveBeenCalled();
   });
 
-  it("initializes title and marks session active when a prompt is queued", async () => {
+  it("does not spawn or dispatch while the session budget is exhausted", async () => {
+    const h = buildQueue();
+    h.repository.getSession.mockReturnValue(createSession({ budget_exhausted: 1 }));
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+
+    await h.queue.processMessageQueue();
+
+    expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+    expect(h.repository.startMessageProcessing).not.toHaveBeenCalled();
+  });
+
+  it.each([null, incompatible("Provider authentication expired")])(
+    "rechecks budget exhaustion before handling provider auth result %s",
+    async (authenticationError) => {
+      const h = buildQueue();
+      const ready = {} as WebSocket;
+      h.wsManager.getSandboxSocket.mockReturnValue(ready);
+      h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+      h.checkPromptModel.mockImplementationOnce(async () => {
+        h.repository.getSession.mockReturnValue(createSession({ budget_exhausted: 1 }));
+        return authenticationError;
+      });
+
+      await h.queue.processMessageQueue();
+
+      expect(h.repository.startMessageProcessing).not.toHaveBeenCalled();
+      expect(h.repository.recordMessageCompletion).not.toHaveBeenCalled();
+      expect(h.wsManager.send).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["cancelled", "archived"] as const)(
+    "does not dispatch queued work for a %s session",
+    async (status) => {
+      const h = buildQueue();
+      h.repository.getSession.mockReturnValue(createSession({ status }));
+      h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+
+      await h.queue.processMessageQueue();
+
+      expect(h.repository.updateMessageToProcessing).not.toHaveBeenCalled();
+      expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+      expect(h.wsManager.send).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not spawn a sandbox for a prompt cancelled during the provider-auth lookup", async () => {
+    const h = buildQueue();
+    const session = createSession();
+    h.repository.getSession.mockImplementation(() => session);
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+    h.wsManager.getSandboxSocket.mockReturnValue(null);
+    h.checkPromptModel.mockImplementation(async () => {
+      // The cancel lands at this await: it closes the session and fails the
+      // pending prompt in one synchronous turn.
+      session.status = "cancelled";
+      h.repository.getMessageStatus.mockReturnValue("failed");
+      return null;
+    });
+
+    await h.queue.processMessageQueue();
+    await h.backgroundTasks.settle();
+
+    expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+    expect(h.broadcast).not.toHaveBeenCalledWith({ type: "sandbox_spawning" });
+    expect(h.log.info).toHaveBeenCalledWith(
+      "prompt.dispatch",
+      expect.objectContaining({ outcome: "deferred", reason: "superseded_during_auth" })
+    );
+  });
+
+  it("defers, without spawning, while the bridge is attached but the sandbox is still booting", async () => {
+    const h = buildQueue();
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-boot" }));
+    h.wsManager.getSandboxCommandTarget.mockReturnValue({
+      kind: "booting",
+      phase: {
+        phase: "setup",
+        status: "started",
+        bootSeq: 3,
+        repoOwner: "acme",
+        repoName: "repo",
+        detail: "not logged",
+      },
+    });
+
+    await h.queue.processMessageQueue();
+    await h.backgroundTasks.settle();
+
+    expect(h.log.info).toHaveBeenCalledWith("prompt.dispatch", {
+      event: "prompt.dispatch",
+      message_id: "msg-boot",
+      outcome: "deferred",
+      reason: "sandbox_booting",
+      boot_seq: 3,
+      phase: "setup",
+      phase_status: "started",
+      repo_owner: "acme",
+      repo_name: "repo",
+      elapsed_ms: null,
+      warning: false,
+    });
+    expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+    expect(h.broadcast).not.toHaveBeenCalledWith({ type: "sandbox_spawning" });
+    expect(h.repository.startMessageProcessing).not.toHaveBeenCalled();
+    expect(h.wsManager.send).not.toHaveBeenCalled();
+  });
+
+  it("dispatches the next prompt when only the head was cancelled during the provider-auth lookup", async () => {
+    const h = buildQueue();
+    const session = createSession();
+    h.repository.getSession.mockImplementation(() => session);
+    h.repository.getNextPendingMessage
+      .mockReturnValueOnce(createMessage({ id: "msg-a" }))
+      .mockReturnValueOnce(createMessage({ id: "msg-b" }))
+      .mockReturnValue(null);
+    h.wsManager.getSandboxSocket.mockReturnValue(null);
+    h.checkPromptModel.mockImplementationOnce(async () => {
+      // The cancel of the head alone lands at this await: the session stays
+      // open and msg-b stays pending, with nothing else to dispatch it.
+      h.repository.getMessageStatus.mockImplementation((id) => (id === "msg-a" ? null : "pending"));
+      return null;
+    });
+
+    await h.queue.processMessageQueue();
+    await h.backgroundTasks.settle();
+
+    expect(h.log.info).toHaveBeenCalledWith(
+      "prompt.dispatch",
+      expect.objectContaining({ message_id: "msg-a", reason: "superseded_during_auth" })
+    );
+    expect(h.log.info).toHaveBeenCalledWith(
+      "prompt.dispatch",
+      expect.objectContaining({ message_id: "msg-b", reason: "no_sandbox" })
+    );
+    expect(h.sandboxLifecycle.spawnSandbox).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not block queue processing on the sandbox spawn", async () => {
+    const h = buildQueue();
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+    let resolveSpawn!: () => void;
+    h.sandboxLifecycle.spawnSandbox.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveSpawn = resolve;
+      })
+    );
+
+    // Resolves immediately even though the spawn is still in flight; the
+    // spawn is handed to backgroundTasks so the prompt response is not held open.
+    await h.queue.processMessageQueue();
+
+    expect(h.backgroundTasks.submissions).toHaveLength(1);
+    resolveSpawn();
+    await h.backgroundTasks.settle();
+  });
+
+  it("reports sandbox_error when the background spawn throws", async () => {
+    const h = buildQueue();
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+    h.sandboxLifecycle.spawnSandbox.mockRejectedValue(new Error("modal exploded"));
+
+    await h.queue.processMessageQueue();
+    await h.backgroundTasks.settle();
+
+    // Routed through the lifecycle manager rather than broadcast directly, so
+    // the reason is persisted too and survives the reload someone does to read it.
+    expect(h.sandboxLifecycle.reportSandboxError).toHaveBeenCalledWith("modal exploded");
+    expect(h.broadcast).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "sandbox_error" })
+    );
+    // The spawn failure is absorbed by the boundary, not thrown at the caller.
+    expect(h.backgroundTasks.failures).toEqual([expect.any(Error)]);
+  });
+
+  it("rejects a prompt whose session closed while its fingerprint was being hashed", async () => {
+    const h = buildQueue();
+    const session = createSession();
+    h.repository.getSession.mockImplementation(() => session);
+    const ws = {} as WebSocket;
+
+    // The fingerprint hash is the first await; the cancel lands there.
+    const handled = h.queue.handlePromptMessage(ws, createClientInfo(), {
+      content: "hello",
+      clientRequestId: "req-1",
+    });
+    session.status = "cancelled";
+    await handled;
+
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    expect(h.sessionStatus.transition).not.toHaveBeenCalled();
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      ws,
+      expect.objectContaining({ type: "error", code: "SESSION_NOT_PROMPTABLE" })
+    );
+  });
+
+  it("marks session active when a prompt is enqueued", async () => {
     const h = buildQueue();
 
-    await h.queue.handlePromptMessage({} as WebSocket, { content: "Initial prompt" });
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), { content: "hello" });
 
-    expect(h.ensureInitialTitle).toHaveBeenCalledWith("Initial prompt");
-    expect(h.setSessionStatus).toHaveBeenCalledWith("active");
+    expect(h.sessionStatus.transition).toHaveBeenCalledWith("active");
+  });
+
+  it("deduplicates a correlated web prompt before attachment lookup or mutation", async () => {
+    const h = buildQueue();
+    h.repository.getMessageByClientRequestId.mockReturnValue(
+      createMessage({
+        id: "msg-existing",
+        client_request_id: "request-1",
+        request_fingerprint: await fingerprintWebPrompt("part-1", {
+          content: "same",
+          model: TEST_MODELS.default,
+          reasoningEffort: "high",
+          attachments: [{ name: "shot.png", attachmentId: "up-1" }],
+        }),
+      })
+    );
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      clientRequestId: "request-1",
+      content: "same",
+      model: TEST_MODELS.default,
+      reasoningEffort: "high",
+      attachments: [{ name: "shot.png", attachmentId: "up-1" }],
+    });
+
+    expect(h.attachmentRepository.getUnreferenced).not.toHaveBeenCalled();
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    expect(h.repository.createEvent).not.toHaveBeenCalled();
+    expect(h.log.info).toHaveBeenCalledWith(
+      "prompt.enqueue",
+      expect.objectContaining({
+        outcome: "deduplicated",
+        queue_depth_before: 1,
+        queue_depth_after: 1,
+      })
+    );
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        type: "prompt_queued",
+        clientRequestId: "request-1",
+        messageId: "msg-existing",
+      })
+    );
+  });
+
+  it("rejects a new websocket prompt when the session budget is exhausted", async () => {
+    const h = buildQueue();
+    h.repository.getSession.mockReturnValue(createSession({ budget_exhausted: 1 }));
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      clientRequestId: "request-budget",
+      content: "continue",
+    });
+
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        type: "error",
+        code: "BUDGET_EXHAUSTED",
+        clientRequestId: "request-budget",
+      })
+    );
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+  });
+
+  it("touches the session index when a prompt is queued", async () => {
+    const h = buildQueue();
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      clientRequestId: "request-touch",
+      content: "hello",
+    });
+    await h.backgroundTasks.settle();
+
+    expect(h.backgroundTasks.submissions).toContainEqual(
+      expect.objectContaining({ name: "session_index.touch_updated_at" })
+    );
+    expect(h.sessionIndex.touchUpdatedAt).toHaveBeenCalledWith("s1");
+  });
+
+  it("touches the session index when an API prompt is queued", async () => {
+    const h = buildQueue();
+
+    await h.queue.enqueuePromptFromApi({
+      content: "follow-up",
+      authorId: "user-1",
+      source: "automation",
+    });
+    await h.backgroundTasks.settle();
+
+    expect(h.sessionIndex.touchUpdatedAt).toHaveBeenCalledWith("s1");
+  });
+
+  it("returns a null position when retrying a completed correlated prompt", async () => {
+    const h = buildQueue();
+    h.repository.getMessageByClientRequestId.mockReturnValue(
+      createMessage({
+        id: "msg-complete",
+        status: "completed",
+        client_request_id: "request-complete",
+        request_fingerprint: await fingerprintWebPrompt("part-1", { content: "same" }),
+      })
+    );
+    h.repository.getUnfinishedMessagePosition.mockReturnValue(null);
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      clientRequestId: "request-complete",
+      content: "same",
+    });
+
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ type: "prompt_queued", position: null })
+    );
+  });
+
+  it("rejects reuse of a web request ID with a different participant or payload", async () => {
+    const h = buildQueue();
+    h.repository.getMessageByClientRequestId.mockReturnValue(
+      createMessage({
+        id: "msg-existing",
+        author_id: "part-other",
+        client_request_id: "request-1",
+        request_fingerprint: "different",
+      })
+    );
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      clientRequestId: "request-1",
+      content: "changed",
+    });
+
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ code: "PROMPT_REQUEST_CONFLICT" })
+    );
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    expect(h.log.warn).toHaveBeenCalledWith(
+      "prompt.enqueue",
+      expect.objectContaining({ outcome: "conflict", queue_depth_before: 1, queue_depth_after: 1 })
+    );
+  });
+
+  it("rejects the unfinished queue limit before attachments or message mutation", async () => {
+    const h = buildQueue();
+    h.repository.getPendingOrProcessingCount.mockReturnValue(MAX_UNFINISHED_PROMPTS);
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      clientRequestId: "request-full",
+      content: "queued",
+      attachments: [{ name: "shot.png", attachmentId: "up-1" }],
+    });
+
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        code: "PROMPT_QUEUE_FULL",
+        clientRequestId: "request-full",
+      })
+    );
+    expect(h.attachmentRepository.getUnreferenced).not.toHaveBeenCalled();
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    expect(h.log.warn).toHaveBeenCalledWith(
+      "prompt.enqueue",
+      expect.objectContaining({
+        outcome: "rejected",
+        reason: "queue_full",
+        queue_depth_before: MAX_UNFINISHED_PROMPTS,
+        queue_depth_after: MAX_UNFINISHED_PROMPTS,
+      })
+    );
+  });
+
+  it("stores attachments on the pending message without creating a timeline event", async () => {
+    const h = buildQueue();
+    h.attachmentRepository.getUnreferenced.mockReturnValue([
+      {
+        id: "up-1",
+        mime_type: "image/png",
+        size_bytes: 100,
+        object_key: "sessions/sess-1/attachments/up-1",
+        message_id: null,
+        cleanup_claimed_at: null,
+        created_at: 1,
+      },
+    ]);
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      content: "look at this",
+      attachments: [
+        {
+          name: "shot.png",
+          attachmentId: "up-1",
+        },
+      ],
+    });
+
+    expect(h.repository.createMessageWithAttachments).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attachments: JSON.stringify([
+          { name: "shot.png", attachmentId: "up-1", mimeType: "image/png" },
+        ]),
+      }),
+      ["up-1"]
+    );
+  });
+
+  it("does not broadcast a queued follow-up before it starts processing", async () => {
+    const h = buildQueue();
+    h.repository.getProcessingMessage.mockReturnValue({ id: "msg-running" });
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      content: "queued follow-up",
+    });
+
+    expect(
+      h.broadcast.mock.calls.filter(
+        ([message]) => message.type === "sandbox_event" && message.event.type === "user_message"
+      )
+    ).toHaveLength(0);
+    expect(h.repository.startMessageProcessing).not.toHaveBeenCalled();
+  });
+
+  it("rejects a prompt when its upload loses the atomic claim race", async () => {
+    const h = buildQueue();
+    h.attachmentRepository.getUnreferenced.mockReturnValue([
+      {
+        id: "up-1",
+        mime_type: "image/png",
+        size_bytes: 100,
+        object_key: "sessions/sess-1/attachments/up-1",
+        message_id: null,
+        cleanup_claimed_at: null,
+        created_at: 1,
+      },
+    ]);
+    h.repository.createMessageWithAttachments.mockImplementation(() => {
+      throw new AttachmentClaimConflictError("already claimed");
+    });
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      content: "look",
+      attachments: [{ name: "shot.png", attachmentId: "up-1" }],
+    });
+
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ code: "INVALID_ATTACHMENTS" })
+    );
+    expect(h.repository.createEvent).not.toHaveBeenCalled();
+    expect(h.sessionStatus.transition).not.toHaveBeenCalled();
+  });
+
+  it("rejects upload references that cannot be claimed", async () => {
+    const h = buildQueue();
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      content: "look",
+      attachments: [{ name: "missing.png", attachmentId: "missing" }],
+    });
+
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ code: "INVALID_ATTACHMENTS" })
+    );
+  });
+
+  it("does not disguise attachment storage failures as invalid user input", async () => {
+    const h = buildQueue();
+    h.attachmentRepository.getUnreferenced.mockImplementation(() => {
+      throw new Error("database unavailable");
+    });
+
+    await expect(
+      h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+        content: "look",
+        attachments: [{ name: "shot.png", attachmentId: "up-1" }],
+      })
+    ).rejects.toThrow("database unavailable");
+
+    expect(h.wsManager.send).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ code: "INVALID_ATTACHMENTS" })
+    );
+  });
+
+  it("rejects attachment rows with unsupported image metadata", async () => {
+    const h = buildQueue();
+    h.attachmentRepository.getUnreferenced.mockReturnValue([
+      {
+        id: "up-invalid",
+        mime_type: "application/pdf",
+        size_bytes: 100,
+        object_key: "sessions/sess-1/attachments/up-invalid",
+        message_id: null,
+        cleanup_claimed_at: null,
+        created_at: 1,
+      },
+    ]);
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+      content: "watch this",
+      attachments: [{ name: "document.pdf", attachmentId: "up-invalid" }],
+    });
+
+    expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        code: "INVALID_ATTACHMENTS",
+        message: "Attachment is not a supported image",
+      })
+    );
+  });
+
+  it("materializes the user_message at processing start", async () => {
+    const h = buildQueue();
+    const sandboxWs = { readyState: 1 } as WebSocket;
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+    h.wsManager.getSandboxSocket.mockReturnValue(sandboxWs);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.repository.startMessageProcessing).toHaveBeenCalledWith(
+      "msg-1",
+      expect.any(Number),
+      expect.objectContaining({
+        type: "user_message",
+        messageId: "msg-1",
+        content: "hello",
+      })
+    );
+    const event = h.repository.startMessageProcessing.mock.calls[0][2];
+    expect(event).not.toHaveProperty("attachments");
+    expect(event.timestamp * 1000).toBe(h.repository.startMessageProcessing.mock.calls[0][1]);
+    expect(h.broadcast).toHaveBeenCalledWith({ type: "sandbox_event", event });
+  });
+
+  it.each(["openai/gpt-5.3-codex", "openai/gpt-5.3-codex-spark"])(
+    "dispatches a resumed %s session through the OpenAI replacement",
+    async (model) => {
+      const h = buildQueue();
+      h.repository.getSession.mockReturnValue(createSession({ model }));
+      h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+      h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+      await h.queue.processMessageQueue();
+
+      expect(h.checkPromptModel).toHaveBeenCalledWith("openai/gpt-6-sol");
+      expect(h.wsManager.send).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ type: "prompt", model: "openai/gpt-6-sol" })
+      );
+    }
+  );
+
+  it.each([
+    { kind: "review", authorType: "human" },
+    { kind: "review", authorType: "bot" },
+    { kind: "pr_comment", authorType: "human" },
+  ])(
+    "preserves valid Autofix origin on the canonical dispatch-time user event: %j",
+    async (fields) => {
+      const h = buildQueue();
+      h.repository.getParticipantById.mockReturnValue(
+        createParticipant({ scm_user_id: "255062780", scm_login: "open-inspect[bot]" })
+      );
+      const origin = {
+        ...fields,
+        feedbackUrl: "https://github.com/acme/widgets/pull/42#pullrequestreview-1234",
+      } as const;
+      h.repository.getNextPendingMessage.mockReturnValue(
+        createMessage({ source: "github", origin_context: JSON.stringify(origin) })
+      );
+      h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+      await h.queue.processMessageQueue();
+
+      const event = h.repository.startMessageProcessing.mock.calls[0][2];
+      expect(event).toEqual(
+        expect.objectContaining({
+          origin,
+          author: expect.objectContaining({
+            avatar: "https://avatars.githubusercontent.com/u/255062780?v=4",
+          }),
+        })
+      );
+      expect(serverMessageSchema.parse({ type: "sandbox_event", event })).toEqual({
+        type: "sandbox_event",
+        event: expect.objectContaining({ origin }),
+      });
+      expect(h.broadcast).toHaveBeenCalledWith({ type: "sandbox_event", event });
+    }
+  );
+
+  it.each([
+    "{",
+    "null",
+    "[]",
+    JSON.stringify({ kind: "review", authorType: "human" }),
+    JSON.stringify({ kind: "review", authorType: "human", feedbackUrl: "invalid" }),
+    JSON.stringify({ kind: "pr_comment", authorType: "bot", feedbackUrl: "https://example.test" }),
+  ])(
+    "drops malformed Autofix origin context from the dispatch-time user event: %s",
+    async (originContext) => {
+      const h = buildQueue();
+      h.repository.getNextPendingMessage.mockReturnValue(
+        createMessage({
+          source: "github",
+          origin_context: originContext,
+        })
+      );
+      h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+      await h.queue.processMessageQueue();
+
+      const event = h.repository.startMessageProcessing.mock.calls[0][2];
+      expect(event).not.toHaveProperty("origin");
+      expect(h.log.error).toHaveBeenCalledWith("prompt.invalid_origin_context", {
+        message_id: "msg-1",
+      });
+    }
+  );
+
+  it("fails an unavailable prompt model before spawning or dispatching", async () => {
+    const h = buildQueue();
+    h.repository.getNextPendingMessage.mockReturnValueOnce(
+      createMessage({ model: "xai/grok-4.5" })
+    );
+    h.checkPromptModel.mockResolvedValue(
+      incompatible("No xAI authentication is configured for this session")
+    );
+
+    await h.queue.processMessageQueue();
+
+    expect(h.checkPromptModel).toHaveBeenCalledWith("xai/grok-4.5");
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageId: "msg-1",
+        success: false,
+        error: "No xAI authentication is configured for this session",
+        code: "HARNESS_MODEL_INCOMPATIBLE",
+      }),
+      expect.any(Number),
+      "pending"
+    );
+    expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+    expect(h.wsManager.send).not.toHaveBeenCalled();
+  });
+
+  it("fails a prompt whose provider was disconnected with the structured refusal", async () => {
+    const h = buildQueue();
+    h.repository.getNextPendingMessage.mockReturnValueOnce(
+      createMessage({ model: "anthropic/claude-sonnet-5-5" })
+    );
+    h.checkPromptModel.mockResolvedValue(notConnected);
+
+    await h.queue.processMessageQueue();
+    await h.backgroundTasks.settle();
+
+    const event = {
+      type: "execution_complete",
+      messageId: "msg-1",
+      success: false,
+      error: notConnected.message,
+      code: "provider_not_connected",
+      provider: "anthropic",
+      sandboxId: "",
+      timestamp: expect.any(Number),
+    };
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledWith(
+      event,
+      expect.any(Number),
+      "pending"
+    );
+    expect(h.broadcast).toHaveBeenCalledWith({ type: "sandbox_event", event });
+    expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+  });
+
+  it("continues with the next prompt after rejecting unavailable authentication", async () => {
+    const h = buildQueue();
+    const sandboxWs = { readyState: 1 } as WebSocket;
+    h.repository.getNextPendingMessage
+      .mockReturnValueOnce(createMessage({ id: "blocked", model: "xai/grok-4.5" }))
+      .mockReturnValueOnce(createMessage({ id: "eligible", model: TEST_MODELS.default }));
+    h.checkPromptModel.mockImplementation(async (model) =>
+      model === "xai/grok-4.5" ? incompatible("No xAI authentication is configured") : null
+    );
+    h.wsManager.getSandboxSocket.mockReturnValue(sandboxWs);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: "blocked", success: false }),
+      expect.any(Number),
+      "pending"
+    );
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      sandboxWs,
+      expect.objectContaining({ type: "prompt", messageId: "eligible" })
+    );
+  });
+
+  it("uses the canonical profile userId instead of a bot transport identity", async () => {
+    const h = buildQueue();
+    const participant = createParticipant({
+      scm_name: null,
+      scm_login: null,
+      user_id: "slack:U123",
+      canonical_user_id: "user-pat",
+    });
+
+    h.repository.getParticipantById.mockReturnValue(participant);
+    h.repository.getNextPendingMessage.mockReturnValue(
+      createMessage({ author_id: participant.id, source: "slack" })
+    );
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.broadcast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "sandbox_event",
+        event: expect.objectContaining({
+          author: expect.objectContaining({ userId: "user-pat", name: "slack:U123" }),
+        }),
+      })
+    );
   });
 
   it("dispatches prompt command when sandbox socket exists", async () => {
     const h = buildQueue();
-    const sandboxWs = { readyState: WebSocket.OPEN } as WebSocket;
+    const sandboxWs = { readyState: 1 } as WebSocket;
     h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-42" }));
     h.wsManager.getSandboxSocket.mockReturnValue(sandboxWs);
 
     await h.queue.processMessageQueue();
 
-    expect(h.repository.updateMessageToProcessing).toHaveBeenCalledWith(
+    expect(h.repository.startMessageProcessing).toHaveBeenCalledWith(
       "msg-42",
-      expect.any(Number)
+      expect.any(Number),
+      expect.objectContaining({ type: "user_message", messageId: "msg-42" })
     );
     expect(h.wsManager.send).toHaveBeenCalledWith(
       sandboxWs,
-      expect.objectContaining({
-        type: "prompt",
-        messageId: "msg-42",
-        proofRecordingRequested: false,
-        providerMode: "provider",
-        cursorSessionId: null,
-      })
+      expect.objectContaining({ type: "prompt", messageId: "msg-42" })
     );
     expect(h.broadcast).toHaveBeenCalledWith({ type: "processing_status", isProcessing: true });
+    expect(h.broadcast).toHaveBeenCalledWith({
+      type: "prompt_queue_updated",
+      promptQueue: expect.any(Array),
+    });
   });
 
-  it("marks processing message failed and broadcasts synthetic completion on stop", async () => {
+  it("tells the sandbox lifecycle a prompt was dispatched only once the send succeeds", async () => {
     const h = buildQueue();
-    const sandboxWs = { readyState: WebSocket.OPEN } as WebSocket;
-    h.repository.getProcessingMessage.mockReturnValue({ id: "msg-9" });
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-42" }));
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.sandboxLifecycle.onPromptDispatched).toHaveBeenCalledOnce();
+  });
+
+  it("does not report a dispatch when the sandbox send fails", async () => {
+    const h = buildQueue();
+    h.repository.getNextPendingMessage.mockReturnValueOnce(createMessage({ id: "msg-unsent" }));
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+    h.wsManager.send.mockReturnValue(false);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.sandboxLifecycle.onPromptDispatched).not.toHaveBeenCalled();
+  });
+
+  it("leaves the prompt pending and timeline untouched when sandbox send fails", async () => {
+    const h = buildQueue();
+    h.repository.getNextPendingMessage.mockReturnValueOnce(createMessage({ id: "msg-unsent" }));
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+    h.wsManager.send.mockReturnValue(false);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.repository.startMessageProcessing).toHaveBeenCalledWith(
+      "msg-unsent",
+      expect.any(Number),
+      expect.objectContaining({ type: "user_message", messageId: "msg-unsent" })
+    );
+    expect(h.repository.updateMessageToPending).toHaveBeenCalledWith("msg-unsent");
+    expect(
+      h.broadcast.mock.calls.filter(
+        ([message]) => message.type === "sandbox_event" && message.event.type === "user_message"
+      )
+    ).toHaveLength(0);
+    expect(h.callbackService.notifyStarted).not.toHaveBeenCalled();
+    expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).toHaveBeenCalledWith(
+      "prompt_dispatch_send_failed"
+    );
+    expect(h.repository.getNextPendingMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not dispatch when another worker wins the processing claim", async () => {
+    const h = buildQueue();
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-lost" }));
+    h.repository.startMessageProcessing.mockReturnValue(false);
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.wsManager.send).not.toHaveBeenCalled();
+    expect(h.broadcast).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "processing_status" })
+    );
+  });
+
+  it("records enqueue depth before and after without prompt content", async () => {
+    const h = buildQueue();
+    h.repository.getPendingOrProcessingCount.mockReturnValueOnce(2).mockReturnValueOnce(3);
+
+    await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), { content: "secret" });
+
+    const enqueueLog = h.log.info.mock.calls.find(([event]) => event === "prompt.enqueue")?.[1];
+    expect(enqueueLog).toEqual(
+      expect.objectContaining({ outcome: "enqueued", queue_depth_before: 2, queue_depth_after: 3 })
+    );
+    expect(enqueueLog).not.toHaveProperty("content");
+  });
+
+  it("drops a persisted reasoning effort that the session model does not support", async () => {
+    const h = buildQueue();
+    const sandboxWs = { readyState: 1 } as WebSocket;
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+    h.repository.getSession.mockReturnValue(
+      createSession({ model: "xai/grok-build-0.1", reasoning_effort: "high" })
+    );
     h.wsManager.getSandboxSocket.mockReturnValue(sandboxWs);
 
-    await h.queue.stopExecution();
+    await h.queue.processMessageQueue();
 
-    expect(h.repository.updateMessageCompletion).toHaveBeenCalledWith(
-      "msg-9",
-      "failed",
-      expect.any(Number)
+    expect(h.wsManager.send).toHaveBeenCalledWith(
+      sandboxWs,
+      expect.objectContaining({
+        model: "xai/grok-build-0.1",
+        reasoningEffort: undefined,
+      })
     );
-    expect(h.repository.upsertExecutionCompleteEvent).toHaveBeenCalledWith(
-      "msg-9",
-      expect.objectContaining({ type: "execution_complete", success: false }),
-      expect.any(Number)
-    );
-    expect(h.broadcast).toHaveBeenCalledWith({ type: "processing_status", isProcessing: false });
-    expect(h.wsManager.send).toHaveBeenCalledWith(sandboxWs, { type: "stop" });
-    expect(h.waitUntil).toHaveBeenCalledTimes(1);
-    expect(h.reconcileSessionStatusAfterExecution).toHaveBeenCalledWith(false);
   });
 
-  it("suppresses session status reconcile when stopExecution is called with suppress flag", async () => {
+  it("falls back atomically when GitHub author mapping is incomplete", async () => {
     const h = buildQueue();
-    h.repository.getProcessingMessage.mockReturnValue({ id: "msg-10" });
-
-    await h.queue.stopExecution({ suppressStatusReconcile: true });
-
-    expect(h.reconcileSessionStatusAfterExecution).not.toHaveBeenCalled();
-  });
-
-  it("reconciles session status when failing a stuck processing message", async () => {
-    const h = buildQueue();
-    h.repository.getProcessingMessage.mockReturnValue({ id: "msg-timeout" });
-
-    await h.queue.failStuckProcessingMessage();
-
-    expect(h.reconcileSessionStatusAfterExecution).toHaveBeenCalledWith(false);
-  });
-
-  it("sets proofRecordingRequested when prompt asks for recording evidence", async () => {
-    const h = buildQueue();
-    const sandboxWs = { readyState: WebSocket.OPEN } as WebSocket;
-    h.repository.getNextPendingMessage.mockReturnValue(
-      createMessage({
-        id: "msg-proof",
-        content: "Please record a video as proof that you tested this flow.",
+    const sandboxWs = { readyState: 1 } as WebSocket;
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-agent-only" }));
+    h.repository.getParticipantById.mockReturnValue(
+      createParticipant({
+        scm_user_id: null,
+        scm_login: "octocat",
+        scm_name: "Octo Cat",
+        scm_email: "private@example.com",
       })
     );
     h.wsManager.getSandboxSocket.mockReturnValue(sandboxWs);
@@ -281,10 +1970,1241 @@ describe("SessionMessageQueue", () => {
     expect(h.wsManager.send).toHaveBeenCalledWith(
       sandboxWs,
       expect.objectContaining({
-        type: "prompt",
-        messageId: "msg-proof",
-        proofRecordingRequested: true,
+        author: {
+          userId: "user-1",
+          gitIdentity: { mode: "agent-only" },
+        },
       })
     );
+  });
+
+  it("resolves each dispatched prompt's Git author from its current participant", async () => {
+    const h = buildQueue();
+    const sandboxWs = { readyState: 1 } as WebSocket;
+    h.wsManager.getSandboxSocket.mockReturnValue(sandboxWs);
+    h.repository.getNextPendingMessage
+      .mockReturnValueOnce(createMessage({ id: "msg-ada", author_id: "part-ada" }))
+      .mockReturnValueOnce(createMessage({ id: "msg-grace", author_id: "part-grace" }));
+    h.repository.getParticipantById
+      .mockReturnValueOnce(
+        createParticipant({
+          id: "part-ada",
+          user_id: "user-ada",
+          scm_user_id: "1001",
+          scm_login: "ada",
+          scm_name: "Ada Lovelace",
+        })
+      )
+      .mockReturnValueOnce(
+        createParticipant({
+          id: "part-grace",
+          user_id: "user-grace",
+          scm_user_id: "1002",
+          scm_login: "grace",
+          scm_name: "Grace Hopper",
+        })
+      );
+
+    await h.queue.processMessageQueue();
+    await h.queue.processMessageQueue();
+
+    expect(h.wsManager.send.mock.calls.map(([, command]) => command)).toEqual([
+      expect.objectContaining({
+        author: {
+          userId: "user-ada",
+          gitIdentity: {
+            mode: "attributed-user",
+            name: "Ada Lovelace",
+            email: "1001+ada@users.noreply.github.com",
+          },
+        },
+      }),
+      expect.objectContaining({
+        author: {
+          userId: "user-grace",
+          gitIdentity: {
+            mode: "attributed-user",
+            name: "Grace Hopper",
+            email: "1002+grace@users.noreply.github.com",
+          },
+        },
+      }),
+    ]);
+  });
+
+  it("notifies the integration after a prompt is dispatched to the sandbox", async () => {
+    const h = buildQueue();
+    const sandboxWs = { readyState: 1 } as WebSocket;
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-linear" }));
+    h.wsManager.getSandboxSocket.mockReturnValue(sandboxWs);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.callbackService.notifyStarted).toHaveBeenCalledWith("msg-linear");
+    expect(h.backgroundTasks.submissions).toHaveLength(1);
+  });
+
+  it("does not notify the integration when sandbox dispatch fails", async () => {
+    const h = buildQueue();
+    h.repository.getNextPendingMessage.mockReturnValueOnce(createMessage({ id: "msg-failed" }));
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+    h.wsManager.send.mockReturnValue(false);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.callbackService.notifyStarted).not.toHaveBeenCalled();
+    expect(h.backgroundTasks.submissions).toHaveLength(0);
+  });
+
+  describe("execution timeout scheduling", () => {
+    function dispatchPrompt(h: ReturnType<typeof buildQueue>) {
+      h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+      h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+      return h.queue.processMessageQueue();
+    }
+
+    it("preserves the execution deadline and start callback when circuit-breaker reset throws", async () => {
+      const h = buildQueue();
+      h.sandboxLifecycle.onPromptDispatched.mockImplementation(() => {
+        throw new Error("Circuit-breaker storage unavailable");
+      });
+
+      const result = await dispatchPrompt(h).catch((error: unknown) => error);
+
+      expect(h.repository.startMessageProcessing).toHaveBeenCalledOnce();
+      expect(h.wsManager.send).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.objectContaining({ type: "prompt", messageId: "msg-1" })
+      );
+      const startedAt = h.repository.startMessageProcessing.mock.calls[0][1];
+      expect(h.setAlarm).toHaveBeenCalledExactlyOnceWith(startedAt + EXECUTION_TIMEOUT_MS);
+      expect(result).toBeUndefined();
+      expect(h.repository.updateMessageToPending).not.toHaveBeenCalled();
+      expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).not.toHaveBeenCalled();
+      expect(h.callbackService.notifyStarted).toHaveBeenCalledExactlyOnceWith("msg-1");
+      expect(h.log.warn).toHaveBeenCalledWith("prompt.circuit_breaker_reset_failed", {
+        event: "prompt.circuit_breaker_reset_failed",
+        message_id: "msg-1",
+        error: "Circuit-breaker storage unavailable",
+      });
+    });
+
+    it("reports MCP warnings once the prompt runs, and a failed report keeps the deadline", async () => {
+      const report = vi.fn((_messageId: string) => {
+        throw new Error("Event storage unavailable");
+      });
+      const h = buildQueue(undefined, undefined, undefined, report);
+
+      await dispatchPrompt(h);
+
+      expect(report).toHaveBeenCalledExactlyOnceWith("msg-1");
+      expect(report.mock.invocationCallOrder[0]).toBeGreaterThan(
+        h.wsManager.send.mock.invocationCallOrder[0]
+      );
+      const startedAt = h.repository.startMessageProcessing.mock.calls[0][1];
+      expect(h.setAlarm).toHaveBeenCalledExactlyOnceWith(startedAt + EXECUTION_TIMEOUT_MS);
+      expect(h.log.warn).toHaveBeenCalledWith("prompt.mcp_warning_failed", {
+        event: "prompt.mcp_warning_failed",
+        message_id: "msg-1",
+        error: "Event storage unavailable",
+      });
+    });
+
+    it("reports no MCP warnings for a prompt the sandbox never received", async () => {
+      const report = vi.fn();
+      const h = buildQueue(undefined, undefined, undefined, report);
+      h.repository.getNextPendingMessage.mockReturnValueOnce(createMessage());
+      h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+      h.wsManager.send.mockReturnValue(false);
+
+      await h.queue.processMessageQueue();
+
+      expect(h.repository.updateMessageToPending).toHaveBeenCalledWith("msg-1");
+      expect(report).not.toHaveBeenCalled();
+    });
+
+    it("schedules the execution deadline when no alarm is set", async () => {
+      const h = buildQueue();
+      const before = Date.now();
+
+      await dispatchPrompt(h);
+
+      expect(h.setAlarm).toHaveBeenCalledTimes(1);
+      const deadline = h.setAlarm.mock.calls[0][0];
+      expect(deadline).toBeGreaterThanOrEqual(before + EXECUTION_TIMEOUT_MS);
+      expect(deadline).toBeLessThanOrEqual(Date.now() + EXECUTION_TIMEOUT_MS);
+    });
+
+    it("arms each deadline with the timeout current at that dispatch", async () => {
+      const h = buildQueue();
+      // Model /internal/init persisting a sandbox_settings override after the
+      // graph (and this queue) was already built eagerly.
+      h.setExecutionTimeoutMs(EXECUTION_TIMEOUT_MS * 3);
+      const before = Date.now();
+
+      await dispatchPrompt(h);
+
+      expect(h.setAlarm).toHaveBeenCalledTimes(1);
+      const first = h.setAlarm.mock.calls[0][0];
+      expect(first).toBeGreaterThanOrEqual(before + EXECUTION_TIMEOUT_MS * 3);
+      expect(first).toBeLessThanOrEqual(Date.now() + EXECUTION_TIMEOUT_MS * 3);
+
+      // A later dispatch must re-resolve — the value is never captured, not
+      // even at first use.
+      h.setExecutionTimeoutMs(EXECUTION_TIMEOUT_MS * 5);
+      const beforeSecond = Date.now();
+      await dispatchPrompt(h);
+
+      expect(h.setAlarm).toHaveBeenCalledTimes(2);
+      const second = h.setAlarm.mock.calls[1][0];
+      expect(second).toBeGreaterThanOrEqual(beforeSecond + EXECUTION_TIMEOUT_MS * 5);
+      expect(second).toBeLessThanOrEqual(Date.now() + EXECUTION_TIMEOUT_MS * 5);
+    });
+
+    it("keeps an earlier existing alarm", async () => {
+      const h = buildQueue();
+      h.getAlarm.mockResolvedValue(Date.now() + 1000);
+
+      await dispatchPrompt(h);
+
+      expect(h.setAlarm).not.toHaveBeenCalled();
+    });
+
+    it("replaces a later existing alarm with the execution deadline", async () => {
+      const h = buildQueue();
+      h.getAlarm.mockResolvedValue(Date.now() + EXECUTION_TIMEOUT_MS * 10);
+      const before = Date.now();
+
+      await dispatchPrompt(h);
+
+      expect(h.setAlarm).toHaveBeenCalledTimes(1);
+      const deadline = h.setAlarm.mock.calls[0][0];
+      expect(deadline).toBeGreaterThanOrEqual(before + EXECUTION_TIMEOUT_MS);
+      expect(deadline).toBeLessThanOrEqual(Date.now() + EXECUTION_TIMEOUT_MS);
+    });
+
+    it("does not schedule when the prompt is deferred for sandbox spawn", async () => {
+      const h = buildQueue();
+      h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+
+      await h.queue.processMessageQueue();
+
+      expect(h.getAlarm).not.toHaveBeenCalled();
+      expect(h.setAlarm).not.toHaveBeenCalled();
+    });
+  });
+
+  it("returns no stop preparation when there is no processing prompt", () => {
+    const h = buildQueue();
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue(null);
+
+    expect(h.executionStop.prepare("Session cost limit reached", 1000)).toBeNull();
+    expect(h.repository.recordMessageCompletion).not.toHaveBeenCalled();
+    expect(h.repository.markMessageAwaitingStopConfirmation).not.toHaveBeenCalled();
+    expect(h.alarmDeadlines.setPendingEarliest).not.toHaveBeenCalled();
+  });
+
+  it("atomically establishes budget stop intent before delivery", async () => {
+    const h = buildQueue();
+    const sandboxWs = { readyState: 1 } as WebSocket;
+    h.wsManager.getSandboxSocket.mockReturnValue(sandboxWs);
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue({
+      id: "msg-budget",
+      created_at: 900,
+    });
+    const preparation = h.executionStop.prepare("Session cost limit reached", 1000);
+    expect(preparation).not.toBeNull();
+    if (!preparation) throw new Error("Expected a prepared stop");
+    await h.executionStop.deliver(preparation);
+
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({ error: "Session cost limit reached" }),
+      expect.any(Number),
+      "processing"
+    );
+    expect(h.repository.markMessageAwaitingStopConfirmation).toHaveBeenCalledWith(
+      "msg-budget",
+      expect.any(Number)
+    );
+    expect(h.alarmDeadlines.setPendingEarliest).toHaveBeenCalledWith(expect.any(Number));
+    expect(h.wsManager.send).toHaveBeenCalledWith(sandboxWs, { type: "stop" });
+  });
+
+  it("continues budget stop delivery when alarm scheduling fails", async () => {
+    const h = buildQueue();
+    const sandboxWs = { readyState: 1 } as WebSocket;
+    h.wsManager.getSandboxSocket.mockReturnValue(sandboxWs);
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue({
+      id: "msg-budget",
+      created_at: 900,
+    });
+    h.setAlarm.mockRejectedValue(new Error("alarm unavailable"));
+
+    const preparation = h.executionStop.prepare("Session cost limit reached", 1000);
+    expect(preparation).not.toBeNull();
+    if (!preparation) throw new Error("Expected a prepared stop");
+    await expect(h.executionStop.deliver(preparation)).resolves.toBeUndefined();
+
+    expect(h.sessionStatus.reconcileAfterExecution).toHaveBeenCalledWith(false);
+    expect(h.wsManager.send).toHaveBeenCalledWith(sandboxWs, { type: "stop" });
+    expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).toHaveBeenCalledWith(
+      "stop_alarm_failed"
+    );
+    expect(h.log.error).toHaveBeenCalledWith(
+      "Stop confirmation alarm failed",
+      expect.objectContaining({ error: expect.any(Error) })
+    );
+  });
+
+  it.each(["alarm", "send"] as const)(
+    "does not terminate the next prompt after a confirmed stop and delayed %s failure",
+    async (failure) => {
+      const h = buildQueue();
+      const sandboxWs = { readyState: 1 } as WebSocket;
+      h.wsManager.getSandboxSocket.mockReturnValue(sandboxWs);
+      h.repository.getProcessingMessageWithCreatedAt.mockReturnValue({
+        id: "msg-stopped",
+        created_at: 900,
+      });
+      if (failure === "alarm") {
+        h.setAlarm.mockRejectedValueOnce(new Error("alarm unavailable"));
+      } else {
+        h.wsManager.send.mockReturnValueOnce(false);
+      }
+      let releaseStatus!: () => void;
+      h.sessionStatus.reconcileAfterExecution.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          releaseStatus = resolve;
+        })
+      );
+
+      const stopping = h.executionStop.stop();
+      try {
+        await vi.waitFor(() => expect(h.setAlarm).toHaveBeenCalledOnce());
+        // Completion (including a natural completion after a failed send) releases
+        // the stop fence while the original handler still waits on projection.
+        h.repository.clearMessageAwaitingStopConfirmation("msg-stopped");
+        h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-next" }));
+        await h.queue.processMessageQueue();
+        expect(h.wsManager.send).toHaveBeenCalledWith(
+          sandboxWs,
+          expect.objectContaining({ type: "prompt", messageId: "msg-next" })
+        );
+        h.repository.getProcessingMessage.mockReturnValue({ id: "msg-next" });
+        h.repository.clearMessageAwaitingStopConfirmation.mockClear();
+      } finally {
+        releaseStatus();
+        await stopping;
+      }
+
+      expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).not.toHaveBeenCalled();
+      expect(h.repository.clearMessageAwaitingStopConfirmation).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["message", "deadline"] as const)(
+    "does not terminate for an alarm failure after the stop %s changes",
+    async (changed) => {
+      const h = buildQueue();
+      h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+      h.repository.getProcessingMessageWithCreatedAt.mockReturnValue({
+        id: "msg-stopped",
+        created_at: 900,
+      });
+      h.setAlarm.mockRejectedValueOnce(new Error("alarm unavailable"));
+      let releaseStatus!: () => void;
+      h.sessionStatus.reconcileAfterExecution.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          releaseStatus = resolve;
+        })
+      );
+
+      const stopping = h.executionStop.stop();
+      const original = h.repository.getMessageAwaitingStopConfirmation();
+      try {
+        expect(original).not.toBeNull();
+        if (!original) throw new Error("Expected a pending stop");
+        h.repository.markMessageAwaitingStopConfirmation(
+          changed === "message" ? "msg-next" : original.id,
+          changed === "deadline" ? original.deadline + 1 : original.deadline
+        );
+      } finally {
+        releaseStatus();
+        await stopping;
+      }
+
+      expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).not.toHaveBeenCalled();
+      expect(h.repository.clearMessageAwaitingStopConfirmation).not.toHaveBeenCalled();
+    }
+  );
+
+  it("delegates stop finalization before broadcasting idle and stopping the sandbox", async () => {
+    const h = buildQueue();
+    const sandboxWs = { readyState: 1 } as WebSocket;
+    h.wsManager.getSandboxSocket.mockReturnValue(sandboxWs);
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue({
+      id: "msg-9",
+      created_at: 900,
+    });
+
+    await h.executionStop.stop();
+
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "execution_complete",
+        messageId: "msg-9",
+        success: false,
+        error: "Execution was stopped",
+      }),
+      expect.any(Number),
+      "processing"
+    );
+    expect(h.repository.markMessageAwaitingStopConfirmation).toHaveBeenCalledWith(
+      "msg-9",
+      expect.any(Number)
+    );
+    expect(h.broadcast).toHaveBeenCalledWith({ type: "processing_status", isProcessing: false });
+    expect(h.wsManager.send).toHaveBeenCalledWith(sandboxWs, { type: "stop" });
+    expect(h.repository.recordMessageCompletion.mock.invocationCallOrder[0]).toBeLessThan(
+      h.repository.markMessageAwaitingStopConfirmation.mock.invocationCallOrder[0]
+    );
+    expect(h.projectTerminalMessage).toHaveBeenCalledWith("msg-9", 1000, expect.any(Number));
+    expect(
+      h.repository.markMessageAwaitingStopConfirmation.mock.invocationCallOrder[0]
+    ).toBeLessThan(h.wsManager.send.mock.invocationCallOrder[0]);
+  });
+
+  it("projects terminal unread state before broadcasting synthetic completion", async () => {
+    const h = buildQueue();
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue(
+      createMessage({ id: "msg-ordered", status: "processing", created_at: 900 })
+    );
+    let resolveProjection!: () => void;
+    h.projectTerminalMessage.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveProjection = resolve;
+      })
+    );
+
+    await h.executionStop.stop();
+    expect(h.broadcast).not.toHaveBeenCalledWith({
+      type: "sandbox_event",
+      event: expect.objectContaining({ type: "execution_complete" }),
+    });
+
+    resolveProjection();
+    await h.backgroundTasks.settle();
+    expect(h.broadcast).toHaveBeenCalledWith({
+      type: "sandbox_event",
+      event: expect.objectContaining({ type: "execution_complete" }),
+    });
+  });
+
+  it("waits for sandbox stop confirmation before dispatching the next prompt", async () => {
+    const h = buildQueue();
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue({
+      id: "msg-running",
+      created_at: 900,
+    });
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-next" }));
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+    await h.executionStop.stop();
+
+    expect(h.repository.updateMessageToProcessing).not.toHaveBeenCalledWith(
+      "msg-next",
+      expect.any(Number)
+    );
+    expect(h.wsManager.send).toHaveBeenCalledWith(expect.anything(), { type: "stop" });
+    expect(h.wsManager.send).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ type: "prompt", messageId: "msg-next" })
+    );
+    expect(h.setAlarm).toHaveBeenCalledOnce();
+  });
+
+  it("terminates the sandbox and resumes safely when stop cannot be sent", async () => {
+    const h = buildQueue();
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue({
+      id: "msg-running",
+      created_at: 900,
+    });
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-next" }));
+    h.wsManager.getSandboxSocket.mockReturnValue(null);
+
+    await h.executionStop.stop();
+
+    expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).toHaveBeenCalledWith(
+      "stop_send_failed"
+    );
+    expect(h.repository.getNextPendingMessage).toHaveBeenCalled();
+    expect(h.repository.clearMessageAwaitingStopConfirmation).toHaveBeenCalledWith("msg-running");
+  });
+
+  it("terminates the sandbox when the connected socket rejects the stop send", async () => {
+    const h = buildQueue();
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue({
+      id: "msg-running",
+      created_at: 900,
+    });
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+    h.wsManager.send.mockReturnValue(false);
+
+    await h.executionStop.stop();
+
+    expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).toHaveBeenCalledWith(
+      "stop_send_failed"
+    );
+    expect(h.repository.getNextPendingMessage).toHaveBeenCalled();
+  });
+
+  it("terminates the sandbox after the bounded stop confirmation deadline", async () => {
+    const h = buildQueue();
+    h.repository.getMessageAwaitingStopConfirmation
+      .mockReturnValueOnce({
+        id: "msg-stopped",
+        deadline: Date.now() - 1,
+      })
+      .mockReturnValue(null);
+
+    await h.executionStop.recoverStopConfirmationTimeout();
+
+    expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).toHaveBeenCalledWith(
+      "stop_confirmation_timeout"
+    );
+    expect(h.repository.clearMessageAwaitingStopConfirmation).not.toHaveBeenCalled();
+    expect(h.repository.getNextPendingMessage).toHaveBeenCalled();
+  });
+
+  it("retains the stop marker and does not advance the queue when the retirement fence rejects", async () => {
+    const h = buildQueue();
+    const deadline = Date.now() - 1;
+    h.repository.markMessageAwaitingStopConfirmation("msg-stopped", deadline);
+    h.sandboxLifecycle.terminateUnresponsiveSandbox.mockRejectedValue(
+      new Error("retirement fence unavailable")
+    );
+
+    await expect(h.executionStop.recoverStopConfirmationTimeout()).rejects.toThrow(
+      "retirement fence unavailable"
+    );
+
+    expect(h.repository.getMessageAwaitingStopConfirmation()).toEqual({
+      id: "msg-stopped",
+      deadline,
+    });
+    expect(h.repository.clearMessageAwaitingStopConfirmation).not.toHaveBeenCalled();
+    expect(h.repository.getNextPendingMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not recover an expired stop while dispatch is held", async () => {
+    let dispatchAllowed = false;
+    const mayDispatch = vi.fn(() => dispatchAllowed);
+    const h = buildQueue(mayDispatch);
+    h.repository.markMessageAwaitingStopConfirmation("msg-stopped", Date.now() - 1);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).not.toHaveBeenCalled();
+    expect(h.repository.clearMessageAwaitingStopConfirmation).not.toHaveBeenCalled();
+    expect(h.repository.getNextPendingMessage).not.toHaveBeenCalled();
+
+    dispatchAllowed = true;
+    await h.queue.processMessageQueue();
+
+    expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).toHaveBeenCalledWith(
+      "stop_confirmation_timeout"
+    );
+    expect(h.repository.clearMessageAwaitingStopConfirmation).toHaveBeenCalledWith("msg-stopped");
+    expect(mayDispatch.mock.invocationCallOrder[1]).toBeLessThan(
+      h.sandboxLifecycle.terminateUnresponsiveSandbox.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("re-arms a future stop confirmation deadline when an earlier alarm fired", async () => {
+    const h = buildQueue();
+    const deadline = Date.now() + 10_000;
+    h.repository.getMessageAwaitingStopConfirmation.mockReturnValue({
+      id: "msg-stopped",
+      deadline,
+    });
+
+    await h.executionStop.recoverStopConfirmationTimeout();
+
+    expect(h.sandboxLifecycle.terminateUnresponsiveSandbox).not.toHaveBeenCalled();
+    expect(h.setAlarm).toHaveBeenCalledExactlyOnceWith(deadline);
+  });
+
+  it("clears the marker and resumes only after definitive sandbox termination", async () => {
+    const h = buildQueue();
+    h.repository.getMessageAwaitingStopConfirmation
+      .mockReturnValueOnce({ id: "msg-stopped", deadline: Date.now() - 1 })
+      .mockReturnValue(null);
+
+    await h.executionStop.resumeAfterSandboxTermination();
+
+    expect(h.repository.clearMessageAwaitingStopConfirmation).toHaveBeenCalledWith("msg-stopped");
+  });
+
+  it("keeps queue dispatch blocked while a stopped prompt awaits confirmation", async () => {
+    const h = buildQueue();
+    h.repository.getMessageAwaitingStopConfirmation.mockReturnValue({
+      id: "msg-stopped",
+      deadline: Date.now() + 10_000,
+    });
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-next" }));
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.repository.updateMessageToProcessing).not.toHaveBeenCalled();
+    expect(h.wsManager.send).not.toHaveBeenCalled();
+  });
+
+  it("does not finalize or stop when no message is processing", async () => {
+    const h = buildQueue();
+
+    await h.executionStop.stop();
+    await h.queue.failStuckProcessingMessage();
+
+    expect(h.repository.recordMessageCompletion).not.toHaveBeenCalled();
+    expect(h.wsManager.send).not.toHaveBeenCalledWith(expect.anything(), { type: "stop" });
+    expect(h.sessionStatus.reconcileAfterExecution).not.toHaveBeenCalled();
+  });
+
+  it("emits completion events and callbacks for prompts cancelled before dispatch", async () => {
+    const h = buildQueue();
+    h.repository.listPendingMessagesWithCreatedAt.mockReturnValue([
+      { id: "msg-pending", created_at: 700 },
+    ]);
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue({
+      id: "msg-processing",
+      created_at: 800,
+    });
+
+    h.queue.cancelExecution();
+
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageId: "msg-pending",
+        error: "Execution was cancelled before it started",
+      }),
+      expect.any(Number),
+      "pending"
+    );
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageId: "msg-processing",
+        error: "Execution was cancelled",
+      }),
+      expect.any(Number),
+      "processing"
+    );
+  });
+
+  it("fails the named pending prompt with the boot failure and leaves the rest queued", async () => {
+    const h = buildQueue();
+    h.repository.getMessageById.mockReturnValue(
+      createMessage({ id: "msg-head", status: "pending" })
+    );
+    h.repository.listPendingMessagesWithCreatedAt.mockReturnValue([
+      { id: "msg-head", created_at: 700 },
+      { id: "msg-next", created_at: 800 },
+    ]);
+
+    await h.queue.failPendingMessage(
+      "msg-head",
+      "Sandbox boot exceeded 30 minutes while running setup.sh"
+    );
+    await h.backgroundTasks.settle();
+
+    expect(h.repository.getMessageById).toHaveBeenCalledWith("msg-head");
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledOnce();
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageId: "msg-head",
+        error: "Sandbox boot exceeded 30 minutes while running setup.sh",
+      }),
+      expect.any(Number),
+      "pending"
+    );
+    expect(h.broadcast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "prompt_queue_updated" })
+    );
+    expect(h.sessionStatus.reconcileAfterExecution).toHaveBeenCalledWith(false);
+    expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+  });
+
+  it("leaves a prompt alone once it is no longer pending", async () => {
+    // Cancelled, or dispatched onto a replacement, between the alarm
+    // identifying it and the lifecycle giving up: the failure is not its.
+    const h = buildQueue();
+    h.repository.getMessageById.mockReturnValue(
+      createMessage({ id: "msg-head", status: "processing" })
+    );
+
+    await h.queue.failPendingMessage("msg-head", "boot budget");
+
+    expect(h.repository.recordMessageCompletion).not.toHaveBeenCalled();
+    expect(h.sessionStatus.reconcileAfterExecution).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the named prompt no longer exists", async () => {
+    const h = buildQueue();
+    h.repository.getMessageById.mockReturnValue(null);
+
+    await h.queue.failPendingMessage("msg-gone", "boot budget");
+
+    expect(h.repository.recordMessageCompletion).not.toHaveBeenCalled();
+    expect(h.sessionStatus.reconcileAfterExecution).not.toHaveBeenCalled();
+  });
+
+  it("reconciles session status when failing a stuck processing message", async () => {
+    const h = buildQueue();
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue({
+      id: "msg-timeout",
+      created_at: 800,
+    });
+    await h.queue.failStuckProcessingMessage();
+
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageId: "msg-timeout",
+        error: "Execution timed out (stuck processing)",
+      }),
+      expect.any(Number),
+      "processing"
+    );
+    expect(h.sessionStatus.reconcileAfterExecution).toHaveBeenCalledWith(false);
+  });
+
+  it("uses a fatal sandbox reason for completion and callback notification", async () => {
+    const h = buildQueue();
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue({
+      id: "msg-crashed",
+      created_at: 800,
+    });
+
+    await h.queue.failStuckProcessingMessage("OpenCode repeatedly crashed");
+    await h.backgroundTasks.settle();
+
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageId: "msg-crashed",
+        error: "OpenCode repeatedly crashed",
+      }),
+      expect.any(Number),
+      "processing"
+    );
+    expect(h.callbackService.notifyComplete).toHaveBeenCalledWith(
+      "msg-crashed",
+      false,
+      "OpenCode repeatedly crashed"
+    );
+    expect(h.sessionStatus.reconcileAfterExecution).toHaveBeenCalledWith(false);
+  });
+
+  it("redrives a pending prompt after fatal sandbox termination completes", async () => {
+    const h = buildQueue();
+    let resolveTermination!: (outcome: SandboxAlarmResult) => void;
+    h.sandboxLifecycle.terminateFailedSandbox.mockReturnValue(
+      new Promise((resolve) => {
+        resolveTermination = resolve;
+      })
+    );
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-pending" }));
+
+    const handling = h.queue.handleFatalSandboxFailure("Sandbox crashed");
+    await Promise.resolve();
+    expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+
+    resolveTermination("sandbox_terminated");
+    await handling;
+    await h.backgroundTasks.settle();
+
+    expect(h.sandboxLifecycle.terminateFailedSandbox).toHaveBeenCalledWith("Sandbox crashed");
+    expect(h.sandboxLifecycle.spawnSandbox).toHaveBeenCalledOnce();
+  });
+
+  it("fails the boot prompt instead of redriving once retries are exhausted", async () => {
+    const h = buildQueue();
+    const pending = createMessage({ id: "msg-pending", status: "pending" });
+    h.repository.getNextPendingMessage.mockReturnValue(pending);
+    h.repository.getMessageById.mockReturnValue(pending);
+    h.sandboxLifecycle.terminateFailedSandbox.mockResolvedValue({
+      kind: "fatal_report_unrecoverable",
+      reason: "git sync failed",
+    });
+
+    await h.queue.handleFatalSandboxFailure("git sync failed");
+    await h.backgroundTasks.settle();
+
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageId: "msg-pending",
+        success: false,
+        error: "git sync failed",
+      }),
+      expect.any(Number),
+      "pending"
+    );
+    expect(h.callbackService.notifyComplete).toHaveBeenCalledWith(
+      "msg-pending",
+      false,
+      "git sync failed"
+    );
+    expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+  });
+
+  it("leaves a queued follow-up alone when the failed sandbox was serving a prompt", async () => {
+    const h = buildQueue();
+    const running = createMessage({ id: "msg-running", status: "processing" });
+    const followUp = createMessage({ id: "msg-follow-up", status: "pending" });
+    h.repository.getProcessingMessage.mockReturnValue(running);
+    h.repository.getProcessingMessageWithCreatedAt.mockReturnValue(running);
+    h.repository.getNextPendingMessage.mockReturnValue(followUp);
+    h.repository.getMessageById.mockReturnValue(followUp);
+    h.sandboxLifecycle.terminateFailedSandbox.mockResolvedValue({
+      kind: "fatal_report_unrecoverable",
+      reason: "Sandbox crashed",
+    });
+
+    await h.queue.handleFatalSandboxFailure("Sandbox crashed");
+    await h.backgroundTasks.settle();
+
+    expect(h.repository.recordMessageCompletion).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ messageId: "msg-running", success: false }),
+      expect.any(Number),
+      "processing"
+    );
+  });
+
+  it("leaves a queued follow-up alone while a stopped prompt awaits confirmation", async () => {
+    const h = buildQueue();
+    const followUp = createMessage({ id: "msg-follow-up", status: "pending" });
+    h.repository.markMessageAwaitingStopConfirmation("msg-stopped", Date.now() + 10_000);
+    h.repository.getNextPendingMessage.mockReturnValue(followUp);
+    h.repository.getMessageById.mockReturnValue(followUp);
+    h.sandboxLifecycle.terminateFailedSandbox.mockResolvedValue({
+      kind: "fatal_report_unrecoverable",
+      reason: "Sandbox crashed",
+    });
+
+    await h.queue.handleFatalSandboxFailure("Sandbox crashed");
+    await h.backgroundTasks.settle();
+
+    expect(h.repository.recordMessageCompletion).not.toHaveBeenCalled();
+  });
+
+  it("neither fails nor redrives a pending prompt while the failed boot is held", async () => {
+    const h = buildQueue();
+    h.sandboxLifecycle.terminateFailedSandbox.mockResolvedValue("sandbox_failed");
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-pending" }));
+
+    await h.queue.handleFatalSandboxFailure("Sandbox crashed");
+    await h.backgroundTasks.settle();
+
+    expect(h.repository.recordMessageCompletion).not.toHaveBeenCalled();
+    expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+  });
+
+  it("leaves a pending prompt alone when the fatal report terminated nothing", async () => {
+    const h = buildQueue();
+    h.sandboxLifecycle.terminateFailedSandbox.mockResolvedValue("no_action");
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ id: "msg-pending" }));
+
+    await h.queue.handleFatalSandboxFailure("Sandbox crashed");
+    await h.backgroundTasks.settle();
+
+    expect(h.sandboxLifecycle.terminateFailedSandbox).toHaveBeenCalledWith("Sandbox crashed");
+    expect(h.repository.recordMessageCompletion).not.toHaveBeenCalled();
+    expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+  });
+
+  describe("enqueuePromptFromApi", () => {
+    it("returns the prompt it already queued for a client request id it has seen", async () => {
+      const h = buildQueue();
+      h.repository.getMessageByClientRequestId.mockReturnValue(
+        createMessage({
+          id: "msg-existing",
+          client_request_id: "webhook:abc",
+          request_fingerprint: await fingerprintWebPrompt("part-1", { content: "same" }),
+        })
+      );
+
+      const queued = await h.queue.enqueuePromptFromApi({
+        content: "same",
+        authorId: "user-1",
+        source: "automation",
+        clientRequestId: "webhook:abc",
+      });
+
+      expect(queued).toMatchObject({ messageId: "msg-existing", deduplicated: true });
+      expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { limit: "a spent budget", session: { budget_exhausted: 1 }, queueDepth: 1 },
+      { limit: "a full queue", session: {}, queueDepth: MAX_UNFINISHED_PROMPTS },
+    ])(
+      "returns the prompt it already queued for a seen client request id despite $limit",
+      async ({ session, queueDepth }) => {
+        const h = buildQueue();
+        h.repository.getSession.mockReturnValue(createSession(session));
+        h.repository.getPendingOrProcessingCount.mockReturnValue(queueDepth);
+        h.repository.getMessageByClientRequestId.mockReturnValue(
+          createMessage({
+            id: "msg-existing",
+            client_request_id: "webhook:abc",
+            request_fingerprint: await fingerprintWebPrompt("part-1", { content: "same" }),
+          })
+        );
+
+        const queued = await h.queue.enqueuePromptFromApi({
+          content: "same",
+          authorId: "user-1",
+          source: "automation",
+          clientRequestId: "webhook:abc",
+        });
+
+        expect(queued.messageId).toBe("msg-existing");
+        expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+      }
+    );
+
+    it("refuses new work under a client request id before participant changes", async () => {
+      const h = buildQueue();
+      h.repository.getPendingOrProcessingCount.mockReturnValue(MAX_UNFINISHED_PROMPTS);
+      h.repository.getMessageByClientRequestId.mockReturnValue(null);
+      h.participantService.getByUserId.mockReturnValue(null as unknown as ParticipantRow);
+
+      await expect(
+        h.queue.enqueuePromptFromApi({
+          content: "Continue",
+          authorId: "new-user",
+          source: "automation",
+          clientRequestId: "webhook:new",
+        })
+      ).rejects.toMatchObject({ name: "PromptQueueFullError" });
+      expect(h.participantService.create).not.toHaveBeenCalled();
+    });
+
+    it("rejects a client request id reused for a different prompt", async () => {
+      const h = buildQueue();
+      h.repository.getMessageByClientRequestId.mockReturnValue(
+        createMessage({
+          id: "msg-existing",
+          client_request_id: "webhook:abc",
+          request_fingerprint: "different",
+        })
+      );
+
+      await expect(
+        h.queue.enqueuePromptFromApi({
+          content: "changed",
+          authorId: "user-1",
+          source: "automation",
+          clientRequestId: "webhook:abc",
+        })
+      ).rejects.toMatchObject({ name: "PromptRequestConflictError" });
+      expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    });
+
+    it("rejects exhaustion before capacity checks or participant mutations", async () => {
+      const h = buildQueue();
+      h.repository.getSession.mockReturnValue(createSession({ budget_exhausted: 1 }));
+      h.repository.getPendingOrProcessingCount.mockReturnValue(MAX_UNFINISHED_PROMPTS);
+      h.participantService.getByUserId.mockReturnValue(null as unknown as ParticipantRow);
+
+      await expect(
+        h.queue.enqueuePromptFromApi({
+          content: "Continue",
+          authorId: "new-user",
+          source: "agent",
+        })
+      ).rejects.toMatchObject({ name: "BudgetExhaustedError" });
+
+      expect(h.repository.getPendingOrProcessingCount).not.toHaveBeenCalled();
+      expect(h.participantService.create).not.toHaveBeenCalled();
+    });
+
+    it("rejects a full queue before participant mutations", async () => {
+      const h = buildQueue();
+      h.repository.getPendingOrProcessingCount.mockReturnValue(MAX_UNFINISHED_PROMPTS);
+      h.participantService.getByUserId.mockReturnValue(null as unknown as ParticipantRow);
+
+      await expect(
+        h.queue.enqueuePromptFromApi({
+          content: "Continue",
+          authorId: "new-user",
+          source: "agent",
+        })
+      ).rejects.toMatchObject({ name: "PromptQueueFullError" });
+
+      expect(h.participantService.create).not.toHaveBeenCalled();
+      expect(h.repository.updateParticipantCoalesce).not.toHaveBeenCalled();
+    });
+
+    it("rejects a full queue on the WebSocket path before creating a participant", async () => {
+      const h = buildQueue();
+      h.repository.getPendingOrProcessingCount.mockReturnValue(MAX_UNFINISHED_PROMPTS);
+      h.repository.getParticipantById.mockReturnValue(null as unknown as ParticipantRow);
+      h.participantService.getByUserId.mockReturnValue(null as unknown as ParticipantRow);
+      const ws = {} as WebSocket;
+
+      await h.queue.handlePromptMessage(ws, createClientInfo(), { content: "Continue" });
+
+      expect(h.participantService.create).not.toHaveBeenCalled();
+      expect(h.wsManager.send).toHaveBeenCalledWith(
+        ws,
+        expect.objectContaining({ type: "error", code: "PROMPT_QUEUE_FULL" })
+      );
+    });
+
+    it.each(["cancelled", "archived"] as const)(
+      "rejects prompts for a %s session before inserting a message",
+      async (status) => {
+        const h = buildQueue();
+        h.repository.getSession.mockReturnValue(createSession({ status }));
+        h.participantService.getByUserId.mockReturnValue(null as unknown as ParticipantRow);
+
+        await expect(
+          h.queue.enqueuePromptFromApi({
+            content: "Continue",
+            authorId: "user-1",
+            source: "agent",
+          })
+        ).rejects.toMatchObject({ sessionStatus: status });
+
+        expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+        expect(h.participantService.create).not.toHaveBeenCalled();
+        expect(h.repository.updateParticipantCoalesce).not.toHaveBeenCalled();
+      }
+    );
+
+    it("rejects a websocket prompt before creating a participant", async () => {
+      const h = buildQueue();
+      h.repository.getSession.mockReturnValue(createSession({ status: "cancelled" }));
+      h.participantService.getByUserId.mockReturnValue(null as unknown as ParticipantRow);
+
+      await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+        content: "Continue",
+      });
+
+      expect(h.participantService.create).not.toHaveBeenCalled();
+      expect(h.wsManager.send).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ code: "SESSION_NOT_PROMPTABLE" })
+      );
+    });
+
+    it("creates participant with the enriched identity name when new", async () => {
+      const h = buildQueue();
+      h.participantService.getByUserId.mockReturnValue(null as unknown as ParticipantRow);
+
+      await h.queue.enqueuePromptFromApi({
+        content: "Fix bug",
+        authorId: "github:1001",
+        source: "github",
+        scmEnrichment: {
+          userId: "1001",
+          login: "octocat",
+          name: "Octo Cat",
+          email: "1001+octocat@users.noreply.github.com",
+        },
+      });
+
+      expect(h.participantService.create).toHaveBeenCalledWith("github:1001", "Octo Cat");
+    });
+
+    it("uses authorId as display name when identity enrichment is missing", async () => {
+      const h = buildQueue();
+      h.participantService.getByUserId.mockReturnValue(null as unknown as ParticipantRow);
+
+      await h.queue.enqueuePromptFromApi({
+        content: "Fix bug",
+        authorId: "github:1001",
+        source: "github",
+      });
+
+      expect(h.participantService.create).toHaveBeenCalledWith("github:1001", "github:1001");
+    });
+
+    it("updates stored SCM identity after successful enrichment", async () => {
+      const h = buildQueue();
+
+      await h.queue.enqueuePromptFromApi({
+        content: "Fix bug",
+        authorId: "github:1001",
+        source: "github",
+        scmEnrichment: {
+          userId: "1001",
+          login: "octocat",
+          name: "Trusted Octo Cat",
+          email: "1001+octocat@users.noreply.github.com",
+        },
+      });
+
+      expect(h.repository.updateParticipantIdentity).toHaveBeenCalledWith("part-1", {
+        canonicalUserId: null,
+        scmName: "Trusted Octo Cat",
+        scmEmail: "1001+octocat@users.noreply.github.com",
+        scmLogin: "octocat",
+        scmUserId: "1001",
+      });
+    });
+
+    it("leaves stored enrichment unchanged when no snapshot is provided", async () => {
+      const h = buildQueue();
+
+      await h.queue.enqueuePromptFromApi({
+        content: "Fix bug",
+        authorId: "github:1001",
+        source: "github",
+      });
+
+      expect(h.repository.updateParticipantCoalesce).not.toHaveBeenCalled();
+      expect(h.repository.updateParticipantIdentity).not.toHaveBeenCalled();
+    });
+
+    const staleRetry = {
+      content: "Fix bug",
+      authorId: "github:1001",
+      source: "github" as const,
+      clientRequestId: "webhook:abc",
+      canonicalUserId: "old-user",
+      scmEnrichment: { userId: "1001", login: "old-login", name: "Old Name", email: null },
+    };
+
+    it.each(["opencode", "codex"] as const)(
+      "does not store the identity of a duplicate or conflicting retry on %s",
+      async (harness) => {
+        const h = buildQueue();
+        h.repository.getSession.mockReturnValue(
+          createSession({ harness, model: "openai/gpt-6.1-sol" })
+        );
+        h.repository.getMessageByClientRequestId.mockReturnValue(
+          createMessage({
+            id: "msg-existing",
+            client_request_id: staleRetry.clientRequestId,
+            request_fingerprint: await fingerprintWebPrompt("part-1", staleRetry),
+          })
+        );
+
+        await expect(h.queue.enqueuePromptFromApi(staleRetry)).resolves.toMatchObject({
+          messageId: "msg-existing",
+          deduplicated: true,
+        });
+        await expect(
+          h.queue.enqueuePromptFromApi({ ...staleRetry, content: "Fix a different bug" })
+        ).rejects.toMatchObject({ name: "PromptRequestConflictError" });
+
+        expect(h.repository.updateParticipantCoalesce).not.toHaveBeenCalled();
+        expect(h.repository.updateParticipantIdentity).not.toHaveBeenCalled();
+        expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+      }
+    );
+
+    it("refuses a used request id from a new author before creating its participant", async () => {
+      const h = buildQueue();
+      h.participantService.getByUserId.mockReturnValue(null as unknown as ParticipantRow);
+      h.repository.getMessageByClientRequestId.mockReturnValue(
+        createMessage({ id: "msg-existing", client_request_id: staleRetry.clientRequestId })
+      );
+
+      await expect(h.queue.enqueuePromptFromApi(staleRetry)).rejects.toMatchObject({
+        name: "PromptRequestConflictError",
+      });
+
+      expect(h.participantService.create).not.toHaveBeenCalled();
+      expect(h.log.warn).toHaveBeenCalledWith(
+        "prompt.enqueue",
+        expect.objectContaining({ outcome: "conflict", source: "github" })
+      );
+    });
+
+    it("does not store the identity of a request deduplicated during the strict-auth await", async () => {
+      const h = buildQueue();
+      h.repository.getSession.mockReturnValue(
+        createSession({ harness: "codex", model: TEST_MODELS.codex })
+      );
+      const fingerprint = await fingerprintWebPrompt("part-1", staleRetry);
+      h.checkPromptModel.mockImplementationOnce(async () => {
+        // An identical request is admitted while this one awaits the auth check.
+        h.repository.getMessageByClientRequestId.mockReturnValue(
+          createMessage({
+            id: "msg-concurrent",
+            client_request_id: staleRetry.clientRequestId,
+            request_fingerprint: fingerprint,
+          })
+        );
+        return null;
+      });
+
+      await expect(h.queue.enqueuePromptFromApi(staleRetry)).resolves.toMatchObject({
+        messageId: "msg-concurrent",
+        deduplicated: true,
+      });
+
+      expect(h.repository.updateParticipantCoalesce).not.toHaveBeenCalled();
+      expect(h.repository.updateParticipantIdentity).not.toHaveBeenCalled();
+      expect(h.repository.createMessageWithAttachments).not.toHaveBeenCalled();
+    });
+
+    it("keeps an account linked while an admitted request awaited the strict-auth check", async () => {
+      const h = buildQueue();
+      h.repository.getSession.mockReturnValue(
+        createSession({ harness: "codex", model: TEST_MODELS.codex })
+      );
+      h.checkPromptModel.mockImplementationOnce(async () => {
+        // A concurrent request links the participant to an account during this await.
+        h.repository.getParticipantById.mockReturnValue(
+          createParticipant({ canonical_user_id: "current-user" })
+        );
+        return null;
+      });
+
+      await h.queue.enqueuePromptFromApi({
+        content: "Fix bug",
+        authorId: "github:1001",
+        source: "github",
+        scmEnrichment: { userId: "1001", login: "octocat", name: "Octo Cat", email: null },
+      });
+
+      expect(h.repository.updateParticipantIdentity).toHaveBeenCalledExactlyOnceWith("part-1", {
+        canonicalUserId: "current-user",
+        scmName: "Octo Cat",
+        scmEmail: null,
+        scmLogin: "octocat",
+        scmUserId: "1001",
+      });
+      expect(h.repository.createMessageWithAttachments).toHaveBeenCalledWith(
+        expect.objectContaining({ authorCanonicalUserId: "current-user" }),
+        []
+      );
+    });
+
+    it("stores an admitted identity in the same transaction as the insert", async () => {
+      const h = buildQueue();
+      let inTransaction = false;
+      h.repository.transaction.mockImplementation((operation: () => unknown) => {
+        inTransaction = true;
+        try {
+          return operation();
+        } finally {
+          inTransaction = false;
+        }
+      });
+      const writesInTransaction: Record<string, boolean> = {};
+      const record = (write: string) => () => {
+        writesInTransaction[write] = inTransaction;
+      };
+      h.repository.updateParticipantCoalesce.mockImplementation(record("canonical"));
+      h.repository.updateParticipantIdentity.mockImplementation(record("scm"));
+      h.repository.createMessageWithAttachments.mockImplementation(record("message"));
+
+      await h.queue.enqueuePromptFromApi({ ...staleRetry, clientRequestId: undefined });
+
+      expect(writesInTransaction).toEqual({ canonical: true, scm: true, message: true });
+    });
   });
 });

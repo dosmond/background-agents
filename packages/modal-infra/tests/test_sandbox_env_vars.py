@@ -2,8 +2,85 @@ import json
 
 import pytest
 
+from sandbox_runtime.constants import (
+    NOVNC_PORT_ENV_VAR,
+    VNC_PASSWORD_ENV_VAR,
+    VNC_PASSWORD_MAX_BYTES,
+)
 from sandbox_runtime.types import SessionConfig
-from src.sandbox.manager import DEFAULT_SANDBOX_TIMEOUT_SECONDS, SandboxConfig, SandboxManager
+from src.sandbox.launch import SandboxLauncher
+from src.sandbox.manager import (
+    DEFAULT_SANDBOX_TIMEOUT_SECONDS,
+    SandboxConfig,
+    SandboxManager,
+    _has_repository,
+)
+from tests.noop_models import NOOP_MODEL, NOOP_PROVIDER
+
+
+@pytest.mark.parametrize(
+    ("repo_owner", "repo_name", "expected"),
+    [
+        ("acme", "repo", "single"),
+        (None, None, "none"),
+    ],
+)
+def test_has_repository_accepts_complete_or_absent_metadata(repo_owner, repo_name, expected):
+    assert _has_repository(repo_owner, repo_name) is (expected == "single")
+
+
+@pytest.mark.parametrize(
+    ("repo_owner", "repo_name"),
+    [
+        ("acme", None),
+        (None, "repo"),
+    ],
+)
+def test_has_repository_rejects_partial_repo_metadata(repo_owner, repo_name):
+    with pytest.raises(ValueError, match="repo_owner and repo_name must be provided together"):
+        _has_repository(repo_owner, repo_name)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("repo_owner", "repo_name"),
+    [
+        ("acme", None),
+        (None, "repo"),
+    ],
+)
+async def test_create_sandbox_rejects_partial_repo_metadata(repo_owner, repo_name):
+    manager = SandboxManager()
+
+    with pytest.raises(ValueError, match="repo_owner and repo_name must be provided together"):
+        await manager.create_sandbox(
+            SandboxConfig(
+                clone_host="github.com",
+                clone_username="x-access-token",
+                repo_owner=repo_owner,
+                repo_name=repo_name,
+            )
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "session_config",
+    [
+        {"repo_owner": "acme", "repo_name": None, "session_id": "sess-1"},
+        {"repo_owner": None, "repo_name": "repo", "session_id": "sess-1"},
+    ],
+)
+async def test_restore_rejects_partial_repo_metadata(session_config):
+    manager = SandboxManager()
+
+    with pytest.raises(ValueError, match="repo_owner and repo_name must be provided together"):
+        await manager.restore_from_snapshot(
+            clone_host="github.com",
+            clone_username="x-access-token",
+            snapshot_image_id="img-abc",
+            session_config=session_config,
+        )
 
 
 @pytest.mark.asyncio
@@ -20,10 +97,12 @@ async def test_user_env_vars_override_order(monkeypatch):
         return FakeSandbox()
 
     fake_create_aio.aio = fake_create_aio
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", fake_create_aio)
+    monkeypatch.setattr("src.sandbox.launch.modal.Sandbox.create", fake_create_aio)
 
     manager = SandboxManager()
     config = SandboxConfig(
+        clone_host="github.com",
+        clone_username="x-access-token",
         repo_owner="acme",
         repo_name="repo",
         control_plane_url="https://control-plane.example",
@@ -31,6 +110,8 @@ async def test_user_env_vars_override_order(monkeypatch):
         user_env_vars={
             "CONTROL_PLANE_URL": "https://malicious.example",
             "CUSTOM_SECRET": "value",
+            VNC_PASSWORD_ENV_VAR: "user-password",
+            NOVNC_PORT_ENV_VAR: "6099",
         },
     )
 
@@ -38,7 +119,10 @@ async def test_user_env_vars_override_order(monkeypatch):
 
     env_vars = captured["env"]
     assert env_vars["CONTROL_PLANE_URL"] == "https://control-plane.example"
+    assert env_vars["SANDBOX_TIMEOUT_SECONDS"] == str(DEFAULT_SANDBOX_TIMEOUT_SECONDS)
     assert env_vars["CUSTOM_SECRET"] == "value"
+    assert VNC_PASSWORD_ENV_VAR not in env_vars
+    assert NOVNC_PORT_ENV_VAR not in env_vars
 
 
 @pytest.mark.asyncio
@@ -61,17 +145,19 @@ async def test_restore_user_env_vars_override_order(monkeypatch):
         return FakeSandbox()
 
     fake_create_aio.aio = fake_create_aio
-    monkeypatch.setattr("src.sandbox.manager.modal.Image.from_id", fake_from_id)
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", fake_create_aio)
+    monkeypatch.setattr("src.sandbox.launch.modal.Image.from_id", fake_from_id)
+    monkeypatch.setattr("src.sandbox.launch.modal.Sandbox.create", fake_create_aio)
 
     manager = SandboxManager()
     await manager.restore_from_snapshot(
+        clone_host="github.com",
+        clone_username="x-access-token",
         snapshot_image_id="img-abc",
         session_config={
             "repo_owner": "acme",
             "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
+            "provider": NOOP_PROVIDER,
+            "model": NOOP_MODEL,
             "session_id": "sess-1",
         },
         control_plane_url="https://control-plane.example",
@@ -80,6 +166,8 @@ async def test_restore_user_env_vars_override_order(monkeypatch):
             "CONTROL_PLANE_URL": "https://malicious.example",
             "SANDBOX_AUTH_TOKEN": "evil-token",
             "CUSTOM_SECRET": "value",
+            VNC_PASSWORD_ENV_VAR: "user-password",
+            NOVNC_PORT_ENV_VAR: "6099",
         },
     )
 
@@ -87,8 +175,68 @@ async def test_restore_user_env_vars_override_order(monkeypatch):
     # System vars must override user-provided values
     assert env_vars["CONTROL_PLANE_URL"] == "https://control-plane.example"
     assert env_vars["SANDBOX_AUTH_TOKEN"] == "token-456"
+    assert env_vars["SANDBOX_TIMEOUT_SECONDS"] == str(DEFAULT_SANDBOX_TIMEOUT_SECONDS)
     # User vars that don't collide are preserved
     assert env_vars["CUSTOM_SECRET"] == "value"
+    assert VNC_PASSWORD_ENV_VAR not in env_vars
+    assert NOVNC_PORT_ENV_VAR not in env_vars
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("managed_marker", "suppressed_api_key"),
+    [
+        ("OPENAI_OAUTH_MANAGED", "OPENAI_API_KEY"),
+        ("XAI_OAUTH_MANAGED", "XAI_API_KEY"),
+    ],
+)
+async def test_create_preserves_managed_provider_env_isolation(
+    monkeypatch, managed_marker, suppressed_api_key
+):
+    captured = {}
+    monkeypatch.setattr("src.sandbox.launch.modal.Sandbox.create", _fake_sandbox_create(captured))
+
+    await SandboxManager().create_sandbox(
+        SandboxConfig(
+            clone_host="github.com",
+            clone_username="x-access-token",
+            repo_owner="acme",
+            repo_name="repo",
+            user_env_vars={managed_marker: "1", "CUSTOM_SECRET": "value"},
+        )
+    )
+
+    assert captured["env"][managed_marker] == "1"
+    assert suppressed_api_key not in captured["env"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("managed_marker", "suppressed_api_key"),
+    [
+        ("OPENAI_OAUTH_MANAGED", "OPENAI_API_KEY"),
+        ("XAI_OAUTH_MANAGED", "XAI_API_KEY"),
+    ],
+)
+async def test_restore_preserves_managed_provider_env_isolation(
+    monkeypatch, managed_marker, suppressed_api_key
+):
+    captured = _fake_restore_setup(monkeypatch)
+
+    await SandboxManager().restore_from_snapshot(
+        clone_host="github.com",
+        clone_username="x-access-token",
+        snapshot_image_id="img-abc",
+        session_config={"session_id": "sess-1"},
+        user_env_vars={managed_marker: "1", "CUSTOM_SECRET": "value"},
+    )
+
+    assert captured["env"][managed_marker] == "1"
+    assert suppressed_api_key not in captured["env"]
+
+
+def test_generated_vnc_password_respects_protocol_limit():
+    assert len(SandboxLauncher._generate_vnc_password().encode()) == VNC_PASSWORD_MAX_BYTES
 
 
 @pytest.mark.asyncio
@@ -112,201 +260,24 @@ async def test_restore_uses_default_timeout(monkeypatch):
         return FakeSandbox()
 
     fake_create_aio.aio = fake_create_aio
-    monkeypatch.setattr("src.sandbox.manager.modal.Image.from_id", fake_from_id)
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", fake_create_aio)
+    monkeypatch.setattr("src.sandbox.launch.modal.Image.from_id", fake_from_id)
+    monkeypatch.setattr("src.sandbox.launch.modal.Sandbox.create", fake_create_aio)
 
     manager = SandboxManager()
     await manager.restore_from_snapshot(
+        clone_host="github.com",
+        clone_username="x-access-token",
         snapshot_image_id="img-abc",
         session_config={
             "repo_owner": "acme",
             "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
+            "provider": NOOP_PROVIDER,
+            "model": NOOP_MODEL,
             "session_id": "sess-1",
         },
     )
 
     assert captured["timeout"] == DEFAULT_SANDBOX_TIMEOUT_SECONDS
-
-
-@pytest.mark.asyncio
-async def test_restore_uses_custom_timeout(monkeypatch):
-    """restore_from_snapshot respects a custom timeout_seconds value."""
-    captured = {}
-
-    class FakeImage:
-        object_id = "img-123"
-
-    def fake_from_id(*args, **kwargs):
-        return FakeImage()
-
-    async def fake_create_aio(*args, **kwargs):
-        captured["timeout"] = kwargs.get("timeout")
-
-        class FakeSandbox:
-            object_id = "obj-789"
-            stdout = None
-
-        return FakeSandbox()
-
-    fake_create_aio.aio = fake_create_aio
-    monkeypatch.setattr("src.sandbox.manager.modal.Image.from_id", fake_from_id)
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", fake_create_aio)
-
-    manager = SandboxManager()
-    await manager.restore_from_snapshot(
-        snapshot_image_id="img-abc",
-        session_config={
-            "repo_owner": "acme",
-            "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
-            "session_id": "sess-1",
-        },
-        timeout_seconds=14400,
-    )
-
-    assert captured["timeout"] == 14400
-
-
-@pytest.mark.asyncio
-async def test_create_and_restore_timeout_consistency(monkeypatch):
-    """create_sandbox and restore_from_snapshot produce the same timeout for the same config."""
-    captured_create = {}
-    captured_restore = {}
-
-    class FakeImage:
-        object_id = "img-123"
-
-    def fake_from_id(*args, **kwargs):
-        return FakeImage()
-
-    async def fake_create_aio(*args, **kwargs):
-        return_key = "restore" if captured_create.get("timeout") is not None else "create"
-        if return_key == "create":
-            captured_create["timeout"] = kwargs.get("timeout")
-        else:
-            captured_restore["timeout"] = kwargs.get("timeout")
-
-        class FakeSandbox:
-            object_id = "obj-789"
-            stdout = None
-
-        return FakeSandbox()
-
-    fake_create_aio.aio = fake_create_aio
-    monkeypatch.setattr("src.sandbox.manager.modal.Image.from_id", fake_from_id)
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", fake_create_aio)
-
-    manager = SandboxManager()
-
-    # Create with custom timeout
-    config = SandboxConfig(
-        repo_owner="acme",
-        repo_name="repo",
-        timeout_seconds=5400,
-    )
-    await manager.create_sandbox(config)
-
-    # Restore with same timeout
-    await manager.restore_from_snapshot(
-        snapshot_image_id="img-abc",
-        session_config={
-            "repo_owner": "acme",
-            "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
-            "session_id": "sess-1",
-        },
-        timeout_seconds=5400,
-    )
-
-    assert captured_create["timeout"] == captured_restore["timeout"]
-    assert captured_create["timeout"] == 5400
-
-
-@pytest.mark.asyncio
-async def test_create_injects_mcp_config_content(monkeypatch):
-    captured = {}
-
-    def fake_create(*args, **kwargs):
-        captured["env"] = kwargs.get("env")
-
-        class FakeSandbox:
-            object_id = "obj-123"
-            stdout = None
-
-        return FakeSandbox()
-
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", fake_create)
-
-    manager = SandboxManager()
-    config = SandboxConfig(
-        repo_owner="acme",
-        repo_name="repo",
-        mcp_config={
-            "mcpServers": {
-                "local": {
-                    "transport": "stdio",
-                    "command": "node",
-                    "args": ["server.js"],
-                }
-            }
-        },
-    )
-    await manager.create_sandbox(config)
-
-    env_vars = captured["env"]
-    assert "MCP_CONFIG_CONTENT" in env_vars
-    assert '"mcpServers"' in env_vars["MCP_CONFIG_CONTENT"]
-
-
-@pytest.mark.asyncio
-async def test_restore_injects_mcp_config_content(monkeypatch):
-    captured = {}
-
-    class FakeImage:
-        object_id = "img-123"
-
-    def fake_from_id(*args, **kwargs):
-        return FakeImage()
-
-    def fake_create(*args, **kwargs):
-        captured["env"] = kwargs.get("env")
-
-        class FakeSandbox:
-            object_id = "obj-456"
-            stdout = None
-
-        return FakeSandbox()
-
-    monkeypatch.setattr("src.sandbox.manager.modal.Image.from_id", fake_from_id)
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", fake_create)
-
-    manager = SandboxManager()
-    await manager.restore_from_snapshot(
-        snapshot_image_id="img-abc",
-        session_config={
-            "repo_owner": "acme",
-            "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
-            "session_id": "sess-1",
-        },
-        mcp_config={
-            "mcpServers": {
-                "remote": {
-                    "transport": "http",
-                    "url": "https://example.com/mcp",
-                }
-            }
-        },
-    )
-
-    env_vars = captured["env"]
-    assert "MCP_CONFIG_CONTENT" in env_vars
-    assert '"remote"' in env_vars["MCP_CONFIG_CONTENT"]
 
 
 # ---------------------------------------------------------------------------
@@ -321,8 +292,8 @@ def _fake_restore_setup(monkeypatch):
     class FakeImage:
         object_id = "img-123"
 
-    monkeypatch.setattr("src.sandbox.manager.modal.Image.from_id", lambda *a, **kw: FakeImage())
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", _fake_sandbox_create(captured))
+    monkeypatch.setattr("src.sandbox.launch.modal.Image.from_id", lambda *a, **kw: FakeImage())
+    monkeypatch.setattr("src.sandbox.launch.modal.Sandbox.create", _fake_sandbox_create(captured))
     return captured
 
 
@@ -333,12 +304,14 @@ async def test_restore_includes_branch_in_session_config(monkeypatch):
 
     manager = SandboxManager()
     await manager.restore_from_snapshot(
+        clone_host="github.com",
+        clone_username="x-access-token",
         snapshot_image_id="img-abc",
         session_config={
             "repo_owner": "acme",
             "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
+            "provider": NOOP_PROVIDER,
+            "model": NOOP_MODEL,
             "session_id": "sess-1",
             "branch": "feature/xyz",
         },
@@ -355,12 +328,14 @@ async def test_restore_omits_branch_when_none(monkeypatch):
 
     manager = SandboxManager()
     await manager.restore_from_snapshot(
+        clone_host="github.com",
+        clone_username="x-access-token",
         snapshot_image_id="img-abc",
         session_config={
             "repo_owner": "acme",
             "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
+            "provider": NOOP_PROVIDER,
+            "model": NOOP_MODEL,
             "session_id": "sess-1",
         },
     )
@@ -370,23 +345,24 @@ async def test_restore_omits_branch_when_none(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_restore_with_session_config_object(monkeypatch):
-    """restore_from_snapshot extracts branch from a SessionConfig object."""
+async def test_restore_serializes_typed_session_config(monkeypatch):
     captured = _fake_restore_setup(monkeypatch)
 
-    manager = SandboxManager()
-    config = SessionConfig(
-        session_id="sess-1",
-        repo_owner="acme",
-        repo_name="repo",
-        branch="develop",
-    )
-    await manager.restore_from_snapshot(
+    await SandboxManager().restore_from_snapshot(
+        clone_host="github.com",
+        clone_username="x-access-token",
         snapshot_image_id="img-abc",
-        session_config=config,
+        session_config=SessionConfig(
+            session_id="sess-1",
+            repo_owner="acme",
+            repo_name="repo",
+            branch="develop",
+        ),
     )
 
     session_config = json.loads(captured["env"]["SESSION_CONFIG"])
+    assert session_config["repo_owner"] == "acme"
+    assert session_config["repo_name"] == "repo"
     assert session_config["branch"] == "develop"
 
 
@@ -411,149 +387,119 @@ def _fake_sandbox_create(captured):
     return fake_create_aio
 
 
-@pytest.mark.asyncio
-async def test_vcs_env_vars_default_github(monkeypatch):
-    """SCM_PROVIDER unset -> github.com defaults."""
-    captured = {}
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", _fake_sandbox_create(captured))
-    monkeypatch.delenv("SCM_PROVIDER", raising=False)
-
-    manager = SandboxManager()
-    config = SandboxConfig(
-        repo_owner="acme",
-        repo_name="repo",
-        clone_token="ghp_test123",
-    )
-    await manager.create_sandbox(config)
-
-    env = captured["env"]
-    assert env["VCS_HOST"] == "github.com"
-    assert env["VCS_CLONE_USERNAME"] == "x-access-token"
-    assert env["VCS_CLONE_TOKEN"] == "ghp_test123"
-    assert env["GITHUB_APP_TOKEN"] == "ghp_test123"
-    assert env["GITHUB_TOKEN"] == "ghp_test123"
+_SYSTEM_TOKEN_KEYS = ("VCS_CLONE_TOKEN", "GITHUB_TOKEN", "GITHUB_APP_TOKEN", "GH_TOKEN")
 
 
-@pytest.mark.asyncio
-async def test_vcs_env_vars_explicit_github(monkeypatch):
-    """SCM_PROVIDER=github -> same as default."""
-    captured = {}
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", _fake_sandbox_create(captured))
-    monkeypatch.setenv("SCM_PROVIDER", "github")
-
-    manager = SandboxManager()
-    config = SandboxConfig(
-        repo_owner="acme",
-        repo_name="repo",
-        clone_token="ghp_test123",
-    )
-    await manager.create_sandbox(config)
-
-    env = captured["env"]
-    assert env["VCS_HOST"] == "github.com"
-    assert env["VCS_CLONE_USERNAME"] == "x-access-token"
-    assert env["VCS_CLONE_TOKEN"] == "ghp_test123"
-
-
-@pytest.mark.asyncio
-async def test_vcs_env_vars_gitlab(monkeypatch):
-    """SCM_PROVIDER=gitlab → gitlab.com + oauth2."""
-    captured = {}
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", _fake_sandbox_create(captured))
-    monkeypatch.setenv("SCM_PROVIDER", "gitlab")
-
-    manager = SandboxManager()
-    config = SandboxConfig(
-        repo_owner="acme",
-        repo_name="repo",
-        clone_token="glpat_test123",
-    )
-    await manager.create_sandbox(config)
-
-    env = captured["env"]
-    assert env["VCS_HOST"] == "gitlab.com"
+def _assert_identity_without_system_tokens(env: dict[str, str]) -> None:
+    assert env["VCS_HOST"] == "gitlab.example"
     assert env["VCS_CLONE_USERNAME"] == "oauth2"
-    assert env["VCS_CLONE_TOKEN"] == "glpat_test123"
-    # GitHub-specific vars not set for GitLab
-    assert "GITHUB_APP_TOKEN" not in env
-    assert "GITHUB_TOKEN" not in env
+    for key in _SYSTEM_TOKEN_KEYS:
+        assert key not in env
 
 
 @pytest.mark.asyncio
-async def test_vcs_env_vars_bitbucket(monkeypatch):
-    """SCM_PROVIDER=bitbucket -> bitbucket.org + x-token-auth."""
+@pytest.mark.parametrize(
+    "repo_fields",
+    [
+        {"repo_owner": "acme", "repo_name": "repo"},
+        {"repo_owner": "acme", "repo_name": "repo", "repo_image_id": "repo-img-1"},
+        {"repo_owner": None, "repo_name": None},
+    ],
+    ids=["base", "repo-image", "no-repo"],
+)
+async def test_create_injects_control_plane_identity_without_tokens(monkeypatch, repo_fields):
+    """Created sandboxes get the supplied VCS identity and rely on brokered credentials."""
     captured = {}
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", _fake_sandbox_create(captured))
-    monkeypatch.setenv("SCM_PROVIDER", "bitbucket")
+    monkeypatch.setattr("src.sandbox.launch.modal.Image.from_id", lambda *a, **kw: object())
+    monkeypatch.setattr("src.sandbox.launch.modal.Sandbox.create", _fake_sandbox_create(captured))
 
-    manager = SandboxManager()
-    config = SandboxConfig(
-        repo_owner="acme",
-        repo_name="repo",
-        clone_token="bb_token_abc",
+    await SandboxManager().create_sandbox(
+        SandboxConfig(clone_host="gitlab.example", clone_username="oauth2", **repo_fields)
     )
-    await manager.create_sandbox(config)
 
-    env = captured["env"]
-    assert env["VCS_HOST"] == "bitbucket.org"
-    assert env["VCS_CLONE_USERNAME"] == "x-token-auth"
-    assert env["VCS_CLONE_TOKEN"] == "bb_token_abc"
-    # GitHub-specific vars not set for Bitbucket
-    assert "GITHUB_APP_TOKEN" not in env
-    assert "GITHUB_TOKEN" not in env
+    _assert_identity_without_system_tokens(captured["env"])
 
 
 @pytest.mark.asyncio
-async def test_vcs_env_vars_no_token(monkeypatch):
-    """No clone token -> token vars absent, host/username still set."""
+@pytest.mark.parametrize("token_key", ["GH_TOKEN", "GITHUB_TOKEN", "GITHUB_APP_TOKEN"])
+async def test_repo_image_boot_preserves_user_github_cli_token(monkeypatch, token_key):
+    """Repo-image boots do not replace user-provided GitHub CLI tokens."""
     captured = {}
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", _fake_sandbox_create(captured))
-    monkeypatch.delenv("SCM_PROVIDER", raising=False)
+    monkeypatch.setattr("src.sandbox.launch.modal.Image.from_id", lambda *a, **kw: object())
+    monkeypatch.setattr("src.sandbox.launch.modal.Sandbox.create", _fake_sandbox_create(captured))
 
-    manager = SandboxManager()
-    config = SandboxConfig(
-        repo_owner="acme",
-        repo_name="repo",
+    await SandboxManager().create_sandbox(
+        SandboxConfig(
+            clone_host="github.com",
+            clone_username="x-access-token",
+            repo_owner="acme",
+            repo_name="repo",
+            repo_image_id="repo-img-1",
+            user_env_vars={token_key: "user_token"},
+        )
     )
-    await manager.create_sandbox(config)
 
     env = captured["env"]
-    assert env["VCS_HOST"] == "github.com"
-    assert env["VCS_CLONE_USERNAME"] == "x-access-token"
+    assert env[token_key] == "user_token"
     assert "VCS_CLONE_TOKEN" not in env
-    assert "GITHUB_APP_TOKEN" not in env
-    assert "GITHUB_TOKEN" not in env
 
 
 @pytest.mark.asyncio
-async def test_restore_vcs_env_vars(monkeypatch):
-    """restore_from_snapshot injects VCS env vars."""
+@pytest.mark.parametrize(
+    "repo_fields",
+    [{"repo_owner": "acme", "repo_name": "repo"}, {"repo_owner": None, "repo_name": None}],
+    ids=["repo", "no-repo"],
+)
+async def test_restore_injects_control_plane_identity_without_system_tokens(
+    monkeypatch, repo_fields
+):
+    """Restores never forward function-level system credentials into the sandbox."""
     captured = {}
+    monkeypatch.setattr("src.sandbox.launch.modal.Image.from_id", lambda *a, **kw: object())
+    monkeypatch.setattr("src.sandbox.launch.modal.Sandbox.create", _fake_sandbox_create(captured))
+    monkeypatch.setenv("VCS_CLONE_TOKEN", "system-clone-token")
+    monkeypatch.setenv("GITLAB_ACCESS_TOKEN", "system-gitlab-token")
+    monkeypatch.setenv("GITHUB_TOKEN", "system-github-token")
+    monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY", "system-private-key")
 
-    class FakeImage:
-        object_id = "img-123"
-
-    monkeypatch.setattr("src.sandbox.manager.modal.Image.from_id", lambda *a, **kw: FakeImage())
-    monkeypatch.setattr("src.sandbox.manager.modal.Sandbox.create", _fake_sandbox_create(captured))
-    monkeypatch.setenv("SCM_PROVIDER", "bitbucket")
-
-    manager = SandboxManager()
-    await manager.restore_from_snapshot(
+    await SandboxManager().restore_from_snapshot(
         snapshot_image_id="img-abc",
-        session_config={
-            "repo_owner": "acme",
-            "repo_name": "repo",
-            "provider": "anthropic",
-            "model": "claude-sonnet-4-6",
-            "session_id": "sess-1",
-        },
-        clone_token="bb_token_xyz",
+        session_config={"session_id": "sess-1", **repo_fields},
+        clone_host="gitlab.example",
+        clone_username="oauth2",
     )
 
     env = captured["env"]
-    assert env["VCS_HOST"] == "bitbucket.org"
-    assert env["VCS_CLONE_USERNAME"] == "x-token-auth"
-    assert env["VCS_CLONE_TOKEN"] == "bb_token_xyz"
-    # GitHub-specific vars not set for Bitbucket
-    assert "GITHUB_APP_TOKEN" not in env
-    assert "GITHUB_TOKEN" not in env
+    assert env["RESTORED_FROM_SNAPSHOT"] == "true"
+    assert env["REPO_OWNER"] == (repo_fields["repo_owner"] or "")
+    _assert_identity_without_system_tokens(env)
+    assert "GITLAB_ACCESS_TOKEN" not in env
+    assert "GITHUB_APP_PRIVATE_KEY" not in env
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "user_token_key", [None, "GH_TOKEN", "GITHUB_TOKEN", "GITHUB_APP_TOKEN", "VCS_CLONE_TOKEN"]
+)
+async def test_restore_preserves_user_tokens_without_generating_gh_cli_aliases(
+    monkeypatch, user_token_key
+):
+    """Restore neither strips user tokens nor adds system GitHub CLI aliases."""
+    captured = {}
+    monkeypatch.setattr("src.sandbox.launch.modal.Image.from_id", lambda *a, **kw: object())
+    monkeypatch.setattr("src.sandbox.launch.modal.Sandbox.create", _fake_sandbox_create(captured))
+
+    await SandboxManager().restore_from_snapshot(
+        snapshot_image_id="img-abc",
+        session_config={"session_id": "sess-1", "repo_owner": "acme", "repo_name": "repo"},
+        clone_host="github.com",
+        clone_username="x-access-token",
+        user_env_vars={user_token_key: "user-token"} if user_token_key else None,
+    )
+
+    env = captured["env"]
+    for key in _SYSTEM_TOKEN_KEYS:
+        if key == user_token_key:
+            assert env[key] == "user-token"
+        else:
+            assert key not in env

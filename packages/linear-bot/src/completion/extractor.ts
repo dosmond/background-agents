@@ -7,8 +7,9 @@
  */
 
 import type { Env } from "../types";
-import type { AgentResponse } from "@open-inspect/shared";
-import { extractAgentResponse as sharedExtract } from "@open-inspect/shared";
+import type { AgentResponse } from "@open-inspect/shared/types/artifacts";
+import { extractAgentResponse as sharedExtract } from "@open-inspect/shared/completion/extractor";
+import { resolveOutboundCredential } from "@open-inspect/shared/service-auth";
 import { createLogger } from "../logger";
 
 const log = createLogger("extractor");
@@ -16,23 +17,28 @@ const log = createLogger("extractor");
 /**
  * Fetch events for a message and aggregate them into a response.
  *
- * Thin wrapper that maps the Linear-bot Env into the shared ExtractorDeps.
+ * Thin wrapper that maps the Linear-bot Env into the shared ExtractorDeps. Reads fail
+ * closed: a denied or unavailable team-scoped read throws instead of yielding an empty
+ * response that could be published as a successful completion.
  */
 export async function extractAgentResponse(
   env: Env,
   sessionId: string,
   messageId: string,
+  linearTeamId: string,
   traceId?: string
 ): Promise<AgentResponse> {
   return sharedExtract(
     {
       fetcher: env.CONTROL_PLANE,
-      internalSecret: env.INTERNAL_CALLBACK_SECRET,
+      auth: resolveOutboundCredential("linear-bot", env),
+      failClosed: true,
       log,
     },
     sessionId,
     messageId,
-    traceId
+    traceId,
+    `linear:${linearTeamId}`
   );
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ChevronDownIcon } from "@/components/ui/icons";
 
 interface CollapsibleSectionProps {
@@ -15,19 +15,27 @@ export function CollapsibleSection({
   children,
 }: CollapsibleSectionProps) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
+  const contentId = useId();
 
   return (
-    <div className="border-b border-border-muted last:border-b-0">
+    <div>
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center justify-between w-full px-4 py-3 text-sm font-medium text-foreground hover:bg-muted transition-colors"
+        aria-expanded={isOpen}
+        aria-controls={contentId}
+        className="flex min-h-6 w-full items-center justify-between text-xs font-semibold text-foreground transition-colors hover:text-accent"
       >
         <span>{title}</span>
         <ChevronDownIcon
           className={`w-4 h-4 text-secondary-foreground transition-transform ${isOpen ? "rotate-180" : ""}`}
         />
       </button>
-      {isOpen && <div className="px-4 pb-4">{children}</div>}
+      {isOpen && (
+        <div id={contentId} className="pt-3">
+          {children}
+        </div>
+      )}
     </div>
   );
 }

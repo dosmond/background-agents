@@ -1,0 +1,103 @@
+import { describe, expect, it, vi } from "vitest";
+import { createTestBackgroundTasks } from "../background-tasks.test-support";
+import { SessionAutoTitleService } from "./auto-title-service";
+
+function makeHarness(
+  options: {
+    titleUnset?: boolean;
+    generateTitle?: (prompt: string) => Promise<string | null>;
+  } = {}
+) {
+  let unset = options.titleUnset ?? true;
+  const backgroundTasks = createTestBackgroundTasks();
+  const applyTitleIfUnset = vi.fn((_title: string) => {
+    unset = false;
+  });
+  const generateTitle = vi.fn(options.generateTitle ?? (async () => "Generated title"));
+  const service = new SessionAutoTitleService({
+    isTitleUnset: () => unset,
+    applyTitleIfUnset,
+    generateTitle,
+    backgroundTasks,
+  });
+  return { service, backgroundTasks, applyTitleIfUnset, generateTitle };
+}
+
+describe("SessionAutoTitleService", () => {
+  it("applies the generated title in the background", async () => {
+    const h = makeHarness();
+
+    h.service.offerPromptTitle("Fix the flaky login test");
+
+    expect(h.backgroundTasks.submissions.map((s) => s.name)).toEqual(["session_title.auto"]);
+    await h.backgroundTasks.settle();
+    expect(h.generateTitle).toHaveBeenCalledWith("Fix the flaky login test");
+    expect(h.applyTitleIfUnset).toHaveBeenCalledExactlyOnceWith("Generated title");
+  });
+
+  it("falls back to the prompt text when generation is unavailable", async () => {
+    const h = makeHarness({ generateTitle: async () => null });
+
+    h.service.offerPromptTitle("  Fix the flaky\n\nlogin test");
+    await h.backgroundTasks.settle();
+
+    expect(h.applyTitleIfUnset).toHaveBeenCalledExactlyOnceWith("Fix the flaky");
+  });
+
+  it("falls back to the prompt text when generation throws", async () => {
+    const h = makeHarness({
+      generateTitle: async () => {
+        throw new Error("boom");
+      },
+    });
+
+    h.service.offerPromptTitle("Fix the flaky login test");
+    await h.backgroundTasks.settle();
+
+    expect(h.applyTitleIfUnset).toHaveBeenCalledExactlyOnceWith("Fix the flaky login test");
+    expect(h.backgroundTasks.failures).toEqual([]);
+  });
+
+  it("does nothing when the session already has a title", async () => {
+    const h = makeHarness({ titleUnset: false });
+
+    h.service.offerPromptTitle("Fix the flaky login test");
+    await h.backgroundTasks.settle();
+
+    expect(h.backgroundTasks.submissions).toEqual([]);
+    expect(h.generateTitle).not.toHaveBeenCalled();
+    expect(h.applyTitleIfUnset).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for a prompt with no usable text", () => {
+    const h = makeHarness();
+
+    h.service.offerPromptTitle("  \n\t ");
+
+    expect(h.backgroundTasks.submissions).toEqual([]);
+    expect(h.generateTitle).not.toHaveBeenCalled();
+  });
+
+  it("starts one request while another is in flight, and allows a retry after it settles", async () => {
+    let resolveFirst!: (title: string | null) => void;
+    const h = makeHarness({
+      generateTitle: () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    });
+    // Keep the title unset after the first apply, as when a write loses its race.
+    h.applyTitleIfUnset.mockImplementation(() => {});
+
+    h.service.offerPromptTitle("First prompt");
+    h.service.offerPromptTitle("Second prompt");
+    expect(h.generateTitle).toHaveBeenCalledTimes(1);
+
+    resolveFirst(null);
+    await h.backgroundTasks.settle();
+    h.service.offerPromptTitle("Third prompt");
+
+    expect(h.generateTitle).toHaveBeenCalledTimes(2);
+    expect(h.generateTitle).toHaveBeenLastCalledWith("Third prompt");
+  });
+});

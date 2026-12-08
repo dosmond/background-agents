@@ -2,17 +2,24 @@
  * Build Slack Block Kit messages for completion notifications.
  */
 
-import type { AgentResponse, SlackCallbackContext } from "../types";
-import type { ManualPullRequestArtifactMetadata } from "@open-inspect/shared";
+import type { AgentResponse } from "@open-inspect/shared/types/artifacts";
+import type { SlackCallbackContext } from "@open-inspect/shared/types/session-api";
+import type {
+  SlackActionsBlock,
+  SlackButtonElement,
+  SlackContextBlock,
+  SlackMarkdownBlock,
+  SlackSectionBlock,
+} from "../slack-blocks";
+import {
+  escapeMrkdwnText,
+  MARKDOWN_BLOCK_MAX_CHARS,
+  splitIntoSlackSections,
+  stripBroadcastMentions,
+} from "@open-inspect/shared/slack";
 
-/**
- * Slack Block Kit block type (subset).
- */
-interface SlackBlock {
-  type: string;
-  text?: { type: string; text: string };
-  elements?: Array<{ type: string; text?: unknown; url?: string; action_id?: string }>;
-}
+type CompletionSlackBlock =
+  SlackMarkdownBlock | SlackSectionBlock | SlackContextBlock | SlackActionsBlock;
 
 /**
  * Status emoji constants.
@@ -25,8 +32,30 @@ const STATUS_EMOJI = {
 /**
  * Truncation limits.
  */
-const TRUNCATE_LIMIT = 2000;
-const FALLBACK_TEXT_LIMIT = 150;
+const ERROR_FOOTER_LIMIT = 200;
+
+/**
+ * The agent's reply as the message's only `markdown` block. Agents write standard
+ * Markdown, which a mrkdwn section shows as literal `##` and `**`; a `markdown`
+ * block renders it as written.
+ *
+ * Every reply, whatever its length, gets the same treatment:
+ * - It is cut to one fence-balanced block of at most MARKDOWN_BLOCK_MAX_CHARS that
+ *   ends with a pointer to the session. More `markdown` blocks would not help, since
+ *   they share that cap.
+ * - Broadcast mentions are stripped, the same always-on strip `sanitizeAgentText`
+ *   applies to agent notifications. Slack resolves `<!here>` and `<!channel>` inside
+ *   a `markdown` block to real broadcasts (checked by posting one and reading back the
+ *   stored rich_text), while a Markdown link such as `[x](!here)` stays a plain link.
+ * - User mentions (`<@U…>`) pass through unchanged. The notify route's configurable
+ *   user-mention policy lives in integration settings this path does not read, so it
+ *   is out of scope here.
+ */
+function buildResponseBlock(text: string): SlackMarkdownBlock | null {
+  const [body] = splitIntoSlackSections(stripBroadcastMentions(text), MARKDOWN_BLOCK_MAX_CHARS, 1);
+  if (!body) return null;
+  return { type: "markdown", text: body };
+}
 
 /**
  * Build Slack blocks for completion message.
@@ -36,15 +65,22 @@ export function buildCompletionBlocks(
   response: AgentResponse,
   context: SlackCallbackContext,
   webAppUrl: string
-): SlackBlock[] {
-  const blocks: SlackBlock[] = [];
+): CompletionSlackBlock[] {
+  const blocks: CompletionSlackBlock[] = [];
 
-  // 1. Response text (truncated)
-  const text = truncateForSlack(response.textContent, TRUNCATE_LIMIT);
-  blocks.push({
-    type: "section",
-    text: { type: "mrkdwn", text: text || "_Agent completed._" },
-  });
+  // 1. Response text
+  const responseBlock = buildResponseBlock(response.textContent);
+  if (responseBlock) {
+    blocks.push(responseBlock);
+  } else if (!response.mcpWarnings?.length) {
+    blocks.push({ type: "section", text: { type: "mrkdwn", text: "_Agent completed._" } });
+  }
+
+  for (const warning of response.mcpWarnings ?? []) {
+    for (const text of splitIntoSlackSections(`:warning: ${escapeMrkdwnText(warning)}`)) {
+      blocks.push({ type: "section", text: { type: "mrkdwn", text } });
+    }
+  }
 
   // 2. Artifacts (PRs, branches)
   if (response.artifacts.length > 0) {
@@ -71,26 +107,26 @@ export function buildCompletionBlocks(
 
   // 4. Status footer
   const emoji = response.success ? STATUS_EMOJI.success : STATUS_EMOJI.warning;
-  const status = response.success ? "Done" : "Completed with issues";
+  const status = response.success
+    ? "Done"
+    : response.error
+      ? `Failed: ${truncateError(response.error, ERROR_FOOTER_LIMIT)}`
+      : "Completed with issues";
   const effortSuffix = context.reasoningEffort ? ` (${context.reasoningEffort})` : "";
   blocks.push({
     type: "context",
     elements: [
       {
         type: "mrkdwn",
-        text: `${emoji} ${status}  |  ${context.model}${effortSuffix}  |  ${context.repoFullName}`,
+        // The target label is raw user text for environment-launched sessions.
+        text: `${emoji} ${status}  |  ${context.model}${effortSuffix}  |  ${escapeMrkdwnText(context.repoFullName)}`,
       },
     ],
   });
 
   const hasPrArtifact = response.artifacts.some((artifact) => artifact.type === "pr");
   const manualCreatePrUrl = getManualCreatePrUrl(response.artifacts);
-  const actionElements: Array<{
-    type: string;
-    text: { type: string; text: string };
-    url: string;
-    action_id: string;
-  }> = [
+  const actionElements: SlackButtonElement[] = [
     {
       type: "button",
       text: { type: "plain_text", text: "View Session" },
@@ -108,6 +144,14 @@ export function buildCompletionBlocks(
     });
   }
 
+  if (response.mcpWarnings?.length) {
+    actionElements.push({
+      type: "button",
+      text: { type: "plain_text", text: "Your MCP Connections" },
+      url: `${webAppUrl}/settings?tab=mcp-connections`,
+      action_id: "mcp_connections",
+    });
+  }
   // 5. Action buttons
   blocks.push({
     type: "actions",
@@ -118,23 +162,12 @@ export function buildCompletionBlocks(
 }
 
 /**
- * Get truncated text for Slack's fallback text field.
+ * Truncate an error string for Slack display, collapsing whitespace.
  */
-export function getFallbackText(response: AgentResponse): string {
-  return response.textContent.slice(0, FALLBACK_TEXT_LIMIT) || "Agent completed.";
-}
-
-/**
- * Truncate text for Slack display with smart sentence breaks.
- */
-function truncateForSlack(text: string, maxLen: number): string {
-  if (text.length <= maxLen) return text;
-  const truncated = text.slice(0, maxLen);
-  const lastPeriod = truncated.lastIndexOf(". ");
-  if (lastPeriod > maxLen * 0.7) {
-    return truncated.slice(0, lastPeriod + 1) + "\n\n_...truncated_";
-  }
-  return truncated + "...\n\n_...truncated_";
+export function truncateError(text: string, maxLen: number): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxLen) return normalized;
+  return normalized.slice(0, maxLen - 1) + "…";
 }
 
 function getManualCreatePrUrl(artifacts: AgentResponse["artifacts"]): string | null {
@@ -145,13 +178,11 @@ function getManualCreatePrUrl(artifacts: AgentResponse["artifacts"]): string | n
     if (!artifact.metadata || typeof artifact.metadata !== "object") {
       return false;
     }
-    const metadata = artifact.metadata as Partial<ManualPullRequestArtifactMetadata> &
-      Record<string, unknown>;
-    if (metadata.mode === "manual_pr") {
+    if (artifact.metadata.mode === "manual_pr") {
       return true;
     }
     // Backward-compatible fallback for older artifacts that may not include mode.
-    return metadata.mode == null && typeof metadata.createPrUrl === "string";
+    return artifact.metadata.mode == null && typeof artifact.metadata.createPrUrl === "string";
   });
 
   if (!manualBranchArtifact) {

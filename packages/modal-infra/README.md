@@ -9,7 +9,8 @@ This package provides the data plane for Open-Inspect:
 - **Sandboxes**: Isolated development environments running OpenCode
 - **Images**: Pre-built container images with all development tools
 - **Snapshots**: Filesystem snapshots for fast startup and session persistence
-- **Scheduler**: Image rebuilding infrastructure (currently disabled)
+- **Image builds**: Short-lived provider sessions that the control plane creates, starts, snapshots,
+  and terminates
 
 ## Architecture
 
@@ -34,37 +35,46 @@ This package provides the data plane for Open-Inspect:
 
 Base image definition with:
 - Debian slim + git, curl, build-essential
-- Node.js 22, pnpm, Bun
+- Node.js 24, pnpm, Bun
 - Python 3.12 with uv
 - OpenCode CLI
-- Doppler CLI
 - agent-browser CLI + headless Chrome
+
+Every image build uses the builder version pinned as `IMAGE_BUILDER_VERSION` in
+`src/images/base.py`, not the Modal environment's default, which Modal can change on its own. The
+`modal` client in `pyproject.toml` must know that version: a test checks it, and Dependabot proposes
+`modal` upgrades as their own pull request. To move to a newer builder, upgrade `modal` first, raise
+the constant, and run the image build on staging before production. Setting
+`MODAL_IMAGE_BUILDER_VERSION` in the environment overrides the pin for a single run.
 
 ### Sandbox (`src/sandbox/`)
 
-- **manager.py**: Sandbox lifecycle (create, warm, snapshot)
-- **entrypoint.py**: Supervisor process (runs as PID 1)
-- **bridge.py**: WebSocket bridge to control plane
-- **types.py**: Event and configuration types
+- **manager.py**: Sandbox lifecycle (create, restore, snapshot)
+- **build_session.py**: Tagged build-sandbox lifecycle for prebuilt-image builds
+- **vcs_env.py**: Clone-credential env-var injection
 
-### Registry (`src/registry/`)
+The in-sandbox runtime (entrypoint supervisor, control-plane bridge, shared types) lives in
+`packages/sandbox-runtime`.
 
-- **models.py**: Repository and snapshot data models
-- **store.py**: Persistent metadata storage
+### Auth (`sandbox_runtime.auth`)
 
-### Auth (`src/auth/`)
+Provided by `packages/sandbox-runtime/src/sandbox_runtime/auth/`:
 
-- **github_app.py**: GitHub App token generation for repo access
 - **internal.py**: HMAC authentication for control plane requests
+
+Modal does not need the GitHub App private key. Fresh and snapshot-restored session sandboxes fetch
+scoped Git credentials on demand from the control plane; image builds receive a one-shot clone token
+in the build request. The legacy Modal `github-app` secret is optional and not required by these
+paths. Keep the App private key in the control plane; the optional GitHub bot Worker still needs its
+own App credential bindings. Do not inject the private key through session secrets.
 
 ### API (`src/`)
 
 - **web_api.py**: HTTP endpoints called by the control plane
-- **functions.py**: Modal function definitions (used internally)
 
-### Scheduler (`src/scheduler/`)
-
-- **image_builder.py**: Image rebuild infrastructure (scheduling currently disabled)
+Image rebuild evaluation and residual cleanup run in the provider-neutral
+control-plane scheduler. Modal only owns its short-lived create, start,
+snapshot, terminate, and delete provider operations.
 
 ## Usage
 
@@ -75,25 +85,29 @@ Base image definition with:
 
 1. Install Modal CLI: `pip install modal`
 2. Authenticate: `modal setup`
-3. Create secrets via Modal CLI:
+3. Create the required `internal-api` secret via Modal CLI (Terraform provisions it when using the
+   full deployment guide). Do not create a `github-app` secret for sandbox Git
+   authentication:
 
 ```bash
-# LLM API keys
-modal secret create llm-api-keys ANTHROPIC_API_KEY="sk-ant-..."
-
-# GitHub App credentials (for repo access)
-modal secret create github-app \
-  GITHUB_APP_ID="123456" \
-  GITHUB_APP_PRIVATE_KEY="$(cat private-key-pkcs8.pem)" \
-  GITHUB_APP_INSTALLATION_ID="12345678"
-
 # Internal API secret (for control plane authentication)
+MODAL_API_SECRET="$(openssl rand -hex 32)"
 modal secret create internal-api \
-  MODAL_API_SECRET="$(openssl rand -hex 32)" \
+  MODAL_API_SECRET="$MODAL_API_SECRET" \
   ALLOWED_CONTROL_PLANE_HOSTS="your-control-plane.workers.dev"
+
+# Reuse the same value when configuring the control plane with Terraform.
+export TF_VAR_modal_api_secret="$MODAL_API_SECRET"
 ```
 
 See `.env.example` for a full list of environment variables.
+
+Use the retained `MODAL_API_SECRET` value for the control plane's `modal_api_secret` Terraform input
+(or its `MODAL_API_SECRET` secret binding); do not generate a second value. Set
+`ALLOWED_CONTROL_PLANE_HOSTS` to the deployed control-plane hostname. Removing the old `github-app`
+dependency does not make either of the required secret objects above optional. For upgrades, verify
+the deployed Modal app and runtime images use the current credential path before removing legacy
+credentials needed by older deployments.
 
 ### Install local packages
 
@@ -108,18 +122,22 @@ pip install -e ".[dev]"
 ### Deploy
 
 ```bash
-# Deploy the app (recommended)
-modal deploy deploy.py
+# Build the dynamic Sandbox image, then deploy the app (recommended)
+uv run python deploy.py --build-sandbox-image
+# Also build and verify the Docker-capable image variant (docs/MODAL_DOCKER.md):
+# BUILD_MODAL_VM_IMAGE=true uv run python deploy.py --build-sandbox-image
+uv run modal deploy deploy.py
 
-# Alternative: deploy the src package directly
-modal deploy -m src
+# Alternative app deployment after the same eager image-build step
+uv run modal deploy -m src
 
 # Run locally for development
 modal run src/
 ```
 
 > **Note**: Never deploy `src/app.py` directly - it only defines the app and shared resources.
-> Use `deploy.py` or `-m src` to ensure all function modules are registered.
+> Build the Sandbox image first, then use `deploy.py` or `-m src` to ensure all function modules
+> are registered.
 
 ## HTTP API
 
@@ -134,10 +152,16 @@ Endpoint URLs follow the pattern: `https://{workspace}--open-inspect-{endpoint}.
 |----------|--------|------|-------------|
 | `api-health` | GET | No | Health check |
 | `api-create-sandbox` | POST | Yes | Create a new sandbox |
-| `api-warm-sandbox` | POST | Yes | Pre-warm a sandbox |
-| `api-snapshot` | GET | Yes | Get latest snapshot for a repo |
 | `api-snapshot-sandbox` | POST | Yes | Take filesystem snapshot |
 | `api-restore-sandbox` | POST | Yes | Restore sandbox from snapshot |
+| `api-create-build-sandbox` | POST | Yes | Create a dormant, tagged sandbox for a prebuilt-image build |
+| `api-start-build-sandbox` | POST | Yes | Start the bound build runtime; results POST back to the control plane's `/image-builds/*` callbacks |
+| `api-snapshot-build-sandbox` | POST | Yes | Snapshot the exact tagged build sandbox |
+| `api-terminate-build-sandbox` | POST | Yes | Terminate the exact tagged build sandbox (idempotent when already absent) |
+
+`api-create-sandbox`, `api-restore-sandbox`, and `api-create-build-sandbox` require `clone_host` and
+`clone_username`. The control plane resolves them from its `SCM_PROVIDER`, and Modal sets them as
+`VCS_HOST` and `VCS_CLONE_USERNAME` in the sandbox.
 
 ### Example: Create Sandbox
 
@@ -150,7 +174,9 @@ curl -X POST "https://${WORKSPACE}--open-inspect-api-create-sandbox.modal.run" \
     "repo_owner": "your-org",
     "repo_name": "your-repo",
     "control_plane_url": "https://your-control-plane.workers.dev",
-    "sandbox_auth_token": "your-token"
+    "sandbox_auth_token": "your-token",
+    "clone_host": "github.com",
+    "clone_username": "x-access-token"
   }'
 ```
 
@@ -167,17 +193,8 @@ Set via Modal secrets:
 
 | Variable | Secret | Description |
 |----------|--------|-------------|
-| `ANTHROPIC_API_KEY` | `llm-api-keys` | Anthropic API key for Claude |
-| `GITHUB_APP_ID` | `github-app` | GitHub App ID for repo access |
-| `GITHUB_APP_PRIVATE_KEY` | `github-app` | GitHub App private key (PKCS#8) |
-| `GITHUB_APP_INSTALLATION_ID` | `github-app` | GitHub App installation ID |
 | `MODAL_API_SECRET` | `internal-api` | Shared secret for control plane auth |
 | `ALLOWED_CONTROL_PLANE_HOSTS` | `internal-api` | Comma-separated allowed hostnames for URL validation |
-
-`DOPPLER_TOKEN` is expected at sandbox runtime via the existing control-plane global/repo secret
-injection flow. On shell startup, the sandbox configures Doppler with:
-`printf '%s' \"$DOPPLER_TOKEN\" | doppler configure set token --scope /`.
-Wrapper commands (for example `with-dev-env`) can then call Doppler directly in sessions.
 
 ## Verification Criteria
 
@@ -206,17 +223,6 @@ pytest tests/
 mypy src/
 ```
 
-### CLI Tools
+### Health Check
 
-Development utilities available via Modal CLI:
-
-```bash
-# Check service health
-modal run src/cli.py::check_health
-
-# List registered repositories
-modal run src/cli.py::list_repos
-
-# Register a repository (for testing)
-modal run src/cli.py::register_repo --owner your-org --name your-repo
-```
+The health endpoint is available at `GET /api_health` (no authentication required).

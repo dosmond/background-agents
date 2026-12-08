@@ -6,150 +6,145 @@ import type {
   ReviewCommentPayload,
 } from "./types";
 import type { Logger } from "./logger";
-import { generateInstallationToken, postReaction, checkSenderPermission } from "./github-auth";
 import { buildCodeReviewPrompt, buildCommentActionPrompt, buildIssueActionPrompt } from "./prompts";
-import { buildInternalAuthHeaders } from "./utils/internal";
-import { getGitHubConfig, type ResolvedGitHubConfig } from "./utils/integration-config";
+import { requestedReviewerPayloadSchema } from "./payload-schemas";
+import { containsBotMention, isReviewCommand, stripBotMention } from "./github-mention";
+import { parseInlinePromptFlags } from "@open-inspect/shared/inline-prompt-flags";
+import { startSession, type HandlerResult } from "./session-startup";
+import { fetchPullRequest, generateInstallationToken } from "./github-auth";
+import { resolveAppName } from "@open-inspect/shared/app-name";
 
-const ISSUE_MENTION_DEFAULT_MODEL = "openai/gpt-5.3-codex";
-export type HandlerResult =
-  | { outcome: "processed"; session_id: string; message_id: string; handler_action: string }
-  | { outcome: "skipped"; skip_reason: string };
+export type { HandlerResult } from "./session-startup";
 
-async function getAuthHeaders(env: Env, traceId: string): Promise<Record<string, string>> {
+/** GitHub logins are case-insensitive. */
+function isBotLogin(login: string | undefined, botUsername: string): boolean {
+  return login?.toLowerCase() === botUsername.toLowerCase();
+}
+
+/**
+ * The logins a review request may name to reach this bot: the webhook App itself and, when a
+ * second App submits the reviews, that App too — it is the one GitHub lists as the reviewer, so
+ * the re-request button on a PR it reviewed names it, never the webhook App.
+ */
+export function reviewRequestLogins(
+  env: Pick<Env, "GITHUB_BOT_USERNAME" | "GITHUB_REVIEWER_USERNAME">
+): string[] {
+  const reviewerLogin = env.GITHUB_REVIEWER_USERNAME?.trim();
+  return reviewerLogin ? [env.GITHUB_BOT_USERNAME, reviewerLogin] : [env.GITHUB_BOT_USERNAME];
+}
+
+function isReviewRequestLogin(
+  login: string | undefined,
+  acceptedLogins: readonly string[]
+): boolean {
+  return acceptedLogins.some((accepted) => isBotLogin(login, accepted));
+}
+
+export function isReviewRequestedForBot(
+  payload: unknown,
+  acceptedLogins: readonly string[]
+): boolean {
+  const parsed = requestedReviewerPayloadSchema.safeParse(payload);
+  if (!parsed.success) return false;
+  return isReviewRequestLogin(parsed.data.requested_reviewer?.login, acceptedLogins);
+}
+
+/**
+ * The code-review prompt fields that follow from the account whose token submits the review: the
+ * reviewer App when one is configured, otherwise the webhook App. `isSelfReview` holds when GitHub
+ * would refuse that account's approval as the PR's author; `hasReviewerApp` makes the prompt fetch
+ * the reviewer App's token before the review POST.
+ */
+function reviewIdentityFields(
+  env: Pick<Env, "GITHUB_BOT_USERNAME" | "GITHUB_REVIEWER_USERNAME">,
+  author: string
+): { isSelfReview: boolean; hasReviewerApp: boolean } {
+  const reviewerLogin = env.GITHUB_REVIEWER_USERNAME?.trim();
   return {
-    "Content-Type": "application/json",
-    ...(await buildInternalAuthHeaders(env.INTERNAL_CALLBACK_SECRET, traceId)),
+    isSelfReview: isBotLogin(author, reviewerLogin || env.GITHUB_BOT_USERNAME),
+    hasReviewerApp: Boolean(reviewerLogin),
   };
 }
 
-async function createSession(
-  controlPlane: Env["CONTROL_PLANE"],
-  headers: Record<string, string>,
-  params: {
-    repoOwner: string;
-    repoName: string;
-    title: string;
-    model: string;
-    reasoningEffort?: string | null;
-  }
-): Promise<string> {
-  const body: Record<string, unknown> = {
-    repoOwner: params.repoOwner,
-    repoName: params.repoName,
-    title: params.title,
-    model: params.model,
-  };
-  if (params.reasoningEffort) {
-    body.reasoningEffort = params.reasoningEffort;
-  }
-  const response = await controlPlane.fetch("https://internal/sessions", {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(`Session creation failed: ${response.status} ${body}`);
-  }
-  const result = (await response.json()) as { sessionId: string };
-  return result.sessionId;
-}
-
-async function sendPrompt(
-  controlPlane: Env["CONTROL_PLANE"],
-  headers: Record<string, string>,
-  sessionId: string,
-  params: { content: string; authorId: string }
-): Promise<string> {
-  const response = await controlPlane.fetch(`https://internal/sessions/${sessionId}/prompt`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ ...params, source: "github" }),
-  });
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(`Prompt delivery failed: ${response.status} ${body}`);
-  }
-  const result = (await response.json()) as { messageId: string };
-  return result.messageId;
-}
-
-function stripMention(body: string, botUsername: string): string {
-  const escaped = botUsername.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return body.replace(new RegExp(`@${escaped}`, "gi"), "").trim();
-}
-
-function fireAndForgetReaction(
-  log: Logger,
-  token: string,
-  url: string,
-  meta: Record<string, unknown>
-): void {
-  postReaction(token, url, "eyes").then(
-    (ok) => {
-      if (ok) log.debug("acknowledgment.posted", meta);
-      else log.warn("acknowledgment.failed", meta);
-    },
-    () => log.warn("acknowledgment.failed", meta)
-  );
-}
-
-type CallerGatingResult =
-  | { allowed: true; ghToken: string; headers: Record<string, string> }
-  | {
-      allowed: false;
-      reason: "sender_not_allowed" | "sender_insufficient_permission" | "permission_check_failed";
-    };
-
-async function resolveCallerGating(
+/**
+ * Starts a code review session of a pull request. Every path that reviews runs this one prompt,
+ * under the account `reviewIdentityFields` names, so a review started by a review request, by a PR
+ * opening, or by the `review` command behaves the same.
+ */
+function startCodeReview(
   env: Env,
-  config: ResolvedGitHubConfig,
-  senderLogin: string,
-  owner: string,
-  repoName: string,
   log: Logger,
   traceId: string,
-  repoFullName: string
-): Promise<CallerGatingResult> {
-  if (config.allowedTriggerUsers !== null) {
-    if (!config.allowedTriggerUsers.some((u) => u.toLowerCase() === senderLogin.toLowerCase())) {
-      log.info("handler.sender_not_allowed", { trace_id: traceId, sender: senderLogin });
-      return { allowed: false, reason: "sender_not_allowed" };
-    }
+  params: {
+    repository: ReviewRequestedPayload["repository"];
+    sender: ReviewRequestedPayload["sender"];
+    pullRequest: ReviewRequestedPayload["pull_request"];
+    action: "review" | "auto_review";
+    reactionPath: string;
   }
+): Promise<HandlerResult> {
+  const { repository: repo, pullRequest: pr } = params;
+  return startSession(env, log, traceId, {
+    repository: repo,
+    sender: params.sender,
+    number: pr.number,
+    title: `GitHub: Review PR #${pr.number}`,
+    action: params.action,
+    reactionPath: params.reactionPath,
+    headSha: pr.head.sha,
+    buildPrompt: (config) =>
+      buildCodeReviewPrompt({
+        owner: repo.owner.login,
+        repo: repo.name,
+        number: pr.number,
+        title: pr.title,
+        body: pr.body,
+        author: pr.user.login,
+        base: pr.base.ref,
+        head: pr.head.ref,
+        isPublic: !repo.private,
+        codeReviewInstructions: config.codeReviewInstructions,
+        ...reviewIdentityFields(env, pr.user.login),
+      }),
+  });
+}
 
-  const [ghToken, headers] = await Promise.all([
-    generateInstallationToken({
-      appId: env.GITHUB_APP_ID,
-      privateKey: env.GITHUB_APP_PRIVATE_KEY,
-      installationId: env.GITHUB_APP_INSTALLATION_ID,
-    }),
-    getAuthHeaders(env, traceId),
-  ]);
-
-  if (config.allowedTriggerUsers === null) {
-    const { hasPermission, error } = await checkSenderPermission(
-      ghToken,
-      owner,
-      repoName,
-      senderLogin
-    );
-    if (!hasPermission) {
-      const reason = error ? "permission_check_failed" : "sender_insufficient_permission";
-      log.info(
-        error ? "handler.permission_check_failed" : "handler.sender_insufficient_permission",
-        {
-          trace_id: traceId,
-          sender: senderLogin,
-          repo: repoFullName,
-        }
-      );
-      return { allowed: false, reason };
-    }
+/**
+ * Starts the review a review request starts, for a comment `isReviewCommand` accepts. The comment
+ * is only the trigger: its text never reaches the prompt.
+ */
+async function handleReviewCommand(
+  env: Env,
+  log: Logger,
+  payload: IssueCommentPayload,
+  traceId: string
+): Promise<HandlerResult> {
+  const { issue, comment, repository: repo, sender } = payload;
+  const userAgent = resolveAppName(env);
+  const token = await generateInstallationToken({
+    appId: env.GITHUB_APP_ID,
+    privateKey: env.GITHUB_APP_PRIVATE_KEY,
+    installationId: env.GITHUB_APP_INSTALLATION_ID,
+    userAgent,
+  });
+  const pr = await fetchPullRequest(token, repo.owner.login, repo.name, issue.number, userAgent);
+  if (!pr) {
+    throw new Error(`Review command: pull request #${issue.number} could not be read`);
   }
-
-  return { allowed: true, ghToken, headers };
+  if (pr.state !== "open") {
+    log.debug("handler.review_command_pr_not_open", {
+      trace_id: traceId,
+      issue_number: issue.number,
+    });
+    return { outcome: "skipped", skip_reason: "pull_request_not_open" };
+  }
+  return startCodeReview(env, log, traceId, {
+    repository: repo,
+    sender,
+    pullRequest: pr,
+    action: "review",
+    reactionPath: `issues/comments/${comment.id}`,
+  });
 }
 
 export async function handleReviewRequested(
@@ -159,11 +154,8 @@ export async function handleReviewRequested(
   traceId: string
 ): Promise<HandlerResult> {
   const { pull_request: pr, repository: repo, requested_reviewer, sender } = payload;
-  const owner = repo.owner.login;
-  const repoName = repo.name;
-  const repoFullName = `${owner}/${repoName}`.toLowerCase();
 
-  if (requested_reviewer?.login !== env.GITHUB_BOT_USERNAME) {
+  if (!isReviewRequestLogin(requested_reviewer?.login, reviewRequestLogins(env))) {
     log.debug("handler.review_not_for_bot", {
       trace_id: traceId,
       requested_reviewer: requested_reviewer?.login,
@@ -171,74 +163,13 @@ export async function handleReviewRequested(
     return { outcome: "skipped", skip_reason: "review_not_for_bot" };
   }
 
-  const config = await getGitHubConfig(env, repoFullName, log);
-
-  if (config.enabledRepos !== null && !config.enabledRepos.includes(repoFullName)) {
-    log.debug("handler.repo_not_enabled", { trace_id: traceId, repo: repoFullName });
-    return { outcome: "skipped", skip_reason: "repo_not_enabled" };
-  }
-
-  const gating = await resolveCallerGating(
-    env,
-    config,
-    sender.login,
-    owner,
-    repoName,
-    log,
-    traceId,
-    repoFullName
-  );
-  if (!gating.allowed) return { outcome: "skipped", skip_reason: gating.reason };
-  const { ghToken, headers } = gating;
-
-  const meta = { trace_id: traceId, repo: repoFullName, pull_number: pr.number };
-  fireAndForgetReaction(
-    log,
-    ghToken,
-    `https://api.github.com/repos/${owner}/${repoName}/issues/${pr.number}/reactions`,
-    meta
-  );
-
-  const sessionId = await createSession(env.CONTROL_PLANE, headers, {
-    repoOwner: owner,
-    repoName,
-    title: `GitHub: Review PR #${pr.number}`,
-    model: config.model,
-    reasoningEffort: config.reasoningEffort,
+  return startCodeReview(env, log, traceId, {
+    repository: repo,
+    sender,
+    pullRequest: pr,
+    action: "review",
+    reactionPath: `issues/${pr.number}`,
   });
-  log.info("session.created", { ...meta, session_id: sessionId, action: "review" });
-
-  const prompt = buildCodeReviewPrompt({
-    owner,
-    repo: repoName,
-    number: pr.number,
-    title: pr.title,
-    body: pr.body,
-    author: pr.user.login,
-    base: pr.base.ref,
-    head: pr.head.ref,
-    isPublic: !repo.private,
-    codeReviewInstructions: config.codeReviewInstructions,
-  });
-
-  const messageId = await sendPrompt(env.CONTROL_PLANE, headers, sessionId, {
-    content: prompt,
-    authorId: `github:${payload.sender.login}`,
-  });
-  log.info("prompt.sent", {
-    ...meta,
-    session_id: sessionId,
-    message_id: messageId,
-    source: "github",
-    content_length: prompt.length,
-  });
-
-  return {
-    outcome: "processed",
-    session_id: sessionId,
-    message_id: messageId,
-    handler_action: "review",
-  };
 }
 
 export async function handlePullRequestOpened(
@@ -248,93 +179,19 @@ export async function handlePullRequestOpened(
   traceId: string
 ): Promise<HandlerResult> {
   const { pull_request: pr, repository: repo, sender } = payload;
-  const owner = repo.owner.login;
-  const repoName = repo.name;
-  const repoFullName = `${owner}/${repoName}`.toLowerCase();
 
   if (pr.draft) {
     log.debug("handler.draft_pr_skipped", { trace_id: traceId, pull_number: pr.number });
     return { outcome: "skipped", skip_reason: "draft_pr" };
   }
 
-  if (pr.user.login === env.GITHUB_BOT_USERNAME) {
-    log.debug("handler.self_pr_ignored", { trace_id: traceId, pull_number: pr.number });
-    return { outcome: "skipped", skip_reason: "self_pr" };
-  }
-
-  const config = await getGitHubConfig(env, repoFullName, log);
-
-  if (config.enabledRepos !== null && !config.enabledRepos.includes(repoFullName)) {
-    log.debug("handler.repo_not_enabled", { trace_id: traceId, repo: repoFullName });
-    return { outcome: "skipped", skip_reason: "repo_not_enabled" };
-  }
-
-  if (!config.autoReviewOnOpen) {
-    log.debug("handler.auto_review_disabled", { trace_id: traceId, repo: repoFullName });
-    return { outcome: "skipped", skip_reason: "auto_review_disabled" };
-  }
-
-  const gating = await resolveCallerGating(
-    env,
-    config,
-    sender.login,
-    owner,
-    repoName,
-    log,
-    traceId,
-    repoFullName
-  );
-  if (!gating.allowed) return { outcome: "skipped", skip_reason: gating.reason };
-  const { ghToken, headers } = gating;
-
-  const meta = { trace_id: traceId, repo: repoFullName, pull_number: pr.number };
-  fireAndForgetReaction(
-    log,
-    ghToken,
-    `https://api.github.com/repos/${owner}/${repoName}/issues/${pr.number}/reactions`,
-    meta
-  );
-
-  const sessionId = await createSession(env.CONTROL_PLANE, headers, {
-    repoOwner: owner,
-    repoName,
-    title: `GitHub: Review PR #${pr.number}`,
-    model: config.model,
-    reasoningEffort: config.reasoningEffort,
+  return startCodeReview(env, log, traceId, {
+    repository: repo,
+    sender,
+    pullRequest: pr,
+    action: "auto_review",
+    reactionPath: `issues/${pr.number}`,
   });
-  log.info("session.created", { ...meta, session_id: sessionId, action: "auto_review" });
-
-  const prompt = buildCodeReviewPrompt({
-    owner,
-    repo: repoName,
-    number: pr.number,
-    title: pr.title,
-    body: pr.body,
-    author: pr.user.login,
-    base: pr.base.ref,
-    head: pr.head.ref,
-    isPublic: !repo.private,
-    codeReviewInstructions: config.codeReviewInstructions,
-  });
-
-  const messageId = await sendPrompt(env.CONTROL_PLANE, headers, sessionId, {
-    content: prompt,
-    authorId: `github:${sender.login}`,
-  });
-  log.info("prompt.sent", {
-    ...meta,
-    session_id: sessionId,
-    message_id: messageId,
-    source: "github",
-    content_length: prompt.length,
-  });
-
-  return {
-    outcome: "processed",
-    session_id: sessionId,
-    message_id: messageId,
-    handler_action: "auto_review",
-  };
 }
 
 export async function handleIssueComment(
@@ -344,11 +201,11 @@ export async function handleIssueComment(
   traceId: string
 ): Promise<HandlerResult> {
   const { issue, comment, repository: repo, sender } = payload;
-  const owner = repo.owner.login;
-  const repoName = repo.name;
-  const repoFullName = `${owner}/${repoName}`.toLowerCase();
+  const isPullRequest = Boolean(issue.pull_request);
 
-  if (!comment.body.toLowerCase().includes(`@${env.GITHUB_BOT_USERNAME.toLowerCase()}`)) {
+  // Only a pull request can be reviewed; on a plain issue a bare `review` is an ordinary mention.
+  const reviewCommand = isPullRequest && isReviewCommand(comment.body, env.GITHUB_BOT_USERNAME);
+  if (!reviewCommand && !containsBotMention(comment.body, env.GITHUB_BOT_USERNAME)) {
     log.debug("handler.no_mention", {
       trace_id: traceId,
       issue_number: issue.number,
@@ -357,103 +214,63 @@ export async function handleIssueComment(
     return { outcome: "skipped", skip_reason: "no_mention" };
   }
 
-  if (sender.login === env.GITHUB_BOT_USERNAME) {
+  if (isBotLogin(sender.login, env.GITHUB_BOT_USERNAME)) {
     log.debug("handler.self_comment_ignored", { trace_id: traceId });
     return { outcome: "skipped", skip_reason: "self_comment" };
   }
 
-  const config = await getGitHubConfig(env, repoFullName, log);
-
-  if (config.enabledRepos !== null && !config.enabledRepos.includes(repoFullName)) {
-    log.debug("handler.repo_not_enabled", { trace_id: traceId, repo: repoFullName });
-    return { outcome: "skipped", skip_reason: "repo_not_enabled" };
+  if (reviewCommand) {
+    return handleReviewCommand(env, log, payload, traceId);
   }
 
-  const gating = await resolveCallerGating(
-    env,
-    config,
-    sender.login,
-    owner,
-    repoName,
-    log,
-    traceId,
-    repoFullName
-  );
-  if (!gating.allowed) return { outcome: "skipped", skip_reason: gating.reason };
-  const { ghToken, headers } = gating;
-
-  const commentBody = stripMention(comment.body, env.GITHUB_BOT_USERNAME);
-  const isPullRequestComment = Boolean(issue.pull_request);
-
-  const meta = {
-    trace_id: traceId,
-    repo: repoFullName,
-    issue_number: issue.number,
-    is_pull_request_comment: isPullRequestComment,
-  };
-  fireAndForgetReaction(
-    log,
-    ghToken,
-    `https://api.github.com/repos/${owner}/${repoName}/issues/comments/${comment.id}/reactions`,
-    meta
+  const inlineFlags = parseInlinePromptFlags(
+    stripBotMention(comment.body, env.GITHUB_BOT_USERNAME)
   );
 
-  const model = config.model === env.DEFAULT_MODEL ? ISSUE_MENTION_DEFAULT_MODEL : config.model;
+  if (!isPullRequest) {
+    return startSession(env, log, traceId, {
+      repository: repo,
+      sender,
+      number: issue.number,
+      title: `GitHub: Issue #${issue.number} comment`,
+      action: "issue_comment",
+      reactionPath: `issues/comments/${comment.id}`,
+      inlineFlags,
+      buildPrompt: (config) =>
+        buildIssueActionPrompt({
+          owner: repo.owner.login,
+          repo: repo.name,
+          number: issue.number,
+          title: issue.title,
+          body: issue.body ?? null,
+          commentBody: inlineFlags.ok ? inlineFlags.text : "",
+          commenter: sender.login,
+          isPublic: !repo.private,
+          commentActionInstructions: config.commentActionInstructions,
+        }),
+    });
+  }
 
-  const sessionId = await createSession(env.CONTROL_PLANE, headers, {
-    repoOwner: owner,
-    repoName,
-    title: isPullRequestComment
-      ? `GitHub: PR #${issue.number} comment`
-      : `GitHub: Issue #${issue.number} mention`,
-    model,
-    reasoningEffort: config.reasoningEffort,
-  });
-  log.info("session.created", {
-    ...meta,
-    session_id: sessionId,
-    action: isPullRequestComment ? "comment" : "issue_comment",
-  });
-
-  const prompt = isPullRequestComment
-    ? buildCommentActionPrompt({
-        owner,
-        repo: repoName,
+  return startSession(env, log, traceId, {
+    repository: repo,
+    sender,
+    number: issue.number,
+    title: `GitHub: PR #${issue.number} comment`,
+    action: "comment",
+    reactionPath: `issues/comments/${comment.id}`,
+    inlineFlags,
+    buildPrompt: (config) =>
+      buildCommentActionPrompt({
+        owner: repo.owner.login,
+        repo: repo.name,
         number: issue.number,
         title: issue.title,
-        commentBody,
+        commentBody: inlineFlags.ok ? inlineFlags.text : "",
         commenter: sender.login,
         isPublic: !repo.private,
         commentActionInstructions: config.commentActionInstructions,
-      })
-    : buildIssueActionPrompt({
-        owner,
-        repo: repoName,
-        number: issue.number,
-        title: issue.title,
-        body: issue.body,
-        commentBody,
-        commenter: sender.login,
-      });
-
-  const messageId = await sendPrompt(env.CONTROL_PLANE, headers, sessionId, {
-    content: prompt,
-    authorId: `github:${sender.login}`,
+      }),
   });
-  log.info("prompt.sent", {
-    ...meta,
-    session_id: sessionId,
-    message_id: messageId,
-    source: "github",
-    content_length: prompt.length,
-  });
-
-  return {
-    outcome: "processed",
-    session_id: sessionId,
-    message_id: messageId,
-    handler_action: "comment",
-  };
 }
 
 export async function handleReviewComment(
@@ -463,11 +280,8 @@ export async function handleReviewComment(
   traceId: string
 ): Promise<HandlerResult> {
   const { pull_request: pr, comment, repository: repo, sender } = payload;
-  const owner = repo.owner.login;
-  const repoName = repo.name;
-  const repoFullName = `${owner}/${repoName}`.toLowerCase();
 
-  if (!comment.body.toLowerCase().includes(`@${env.GITHUB_BOT_USERNAME.toLowerCase()}`)) {
+  if (!containsBotMention(comment.body, env.GITHUB_BOT_USERNAME)) {
     log.debug("handler.no_mention", {
       trace_id: traceId,
       pull_number: pr.number,
@@ -476,82 +290,37 @@ export async function handleReviewComment(
     return { outcome: "skipped", skip_reason: "no_mention" };
   }
 
-  if (sender.login === env.GITHUB_BOT_USERNAME) {
+  if (isBotLogin(sender.login, env.GITHUB_BOT_USERNAME)) {
     log.debug("handler.self_comment_ignored", { trace_id: traceId });
     return { outcome: "skipped", skip_reason: "self_comment" };
   }
 
-  const config = await getGitHubConfig(env, repoFullName, log);
-
-  if (config.enabledRepos !== null && !config.enabledRepos.includes(repoFullName)) {
-    log.debug("handler.repo_not_enabled", { trace_id: traceId, repo: repoFullName });
-    return { outcome: "skipped", skip_reason: "repo_not_enabled" };
-  }
-
-  const gating = await resolveCallerGating(
-    env,
-    config,
-    sender.login,
-    owner,
-    repoName,
-    log,
-    traceId,
-    repoFullName
+  const inlineFlags = parseInlinePromptFlags(
+    stripBotMention(comment.body, env.GITHUB_BOT_USERNAME)
   );
-  if (!gating.allowed) return { outcome: "skipped", skip_reason: gating.reason };
-  const { ghToken, headers } = gating;
-
-  const commentBody = stripMention(comment.body, env.GITHUB_BOT_USERNAME);
-
-  const meta = { trace_id: traceId, repo: repoFullName, pull_number: pr.number };
-  fireAndForgetReaction(
-    log,
-    ghToken,
-    `https://api.github.com/repos/${owner}/${repoName}/pulls/comments/${comment.id}/reactions`,
-    meta
-  );
-
-  const sessionId = await createSession(env.CONTROL_PLANE, headers, {
-    repoOwner: owner,
-    repoName,
-    title: `GitHub: PR #${pr.number} review comment`,
-    model: config.model,
-    reasoningEffort: config.reasoningEffort,
-  });
-  log.info("session.created", { ...meta, session_id: sessionId, action: "review_comment" });
-
-  const prompt = buildCommentActionPrompt({
-    owner,
-    repo: repoName,
+  return startSession(env, log, traceId, {
+    repository: repo,
+    sender,
     number: pr.number,
-    title: pr.title,
-    base: pr.base.ref,
-    head: pr.head.ref,
-    commentBody,
-    commenter: sender.login,
-    isPublic: !repo.private,
-    filePath: comment.path,
-    diffHunk: comment.diff_hunk,
-    commentId: comment.id,
-    commentActionInstructions: config.commentActionInstructions,
+    title: `GitHub: PR #${pr.number} review comment`,
+    action: "review_comment",
+    reactionPath: `pulls/comments/${comment.id}`,
+    inlineFlags,
+    buildPrompt: (config) =>
+      buildCommentActionPrompt({
+        owner: repo.owner.login,
+        repo: repo.name,
+        number: pr.number,
+        title: pr.title,
+        base: pr.base.ref,
+        head: pr.head.ref,
+        commentBody: inlineFlags.ok ? inlineFlags.text : "",
+        commenter: sender.login,
+        isPublic: !repo.private,
+        filePath: comment.path,
+        diffHunk: comment.diff_hunk,
+        commentId: comment.in_reply_to_id ?? comment.id,
+        commentActionInstructions: config.commentActionInstructions,
+      }),
   });
-
-  const messageId = await sendPrompt(env.CONTROL_PLANE, headers, sessionId, {
-    content: prompt,
-    authorId: `github:${sender.login}`,
-  });
-  log.info("prompt.sent", {
-    ...meta,
-    session_id: sessionId,
-    message_id: messageId,
-    source: "github",
-    content_length: prompt.length,
-  });
-
-  return {
-    outcome: "processed",
-    session_id: sessionId,
-    message_id: messageId,
-    handler_action: "review_comment",
-  };
 }

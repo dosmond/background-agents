@@ -9,10 +9,20 @@
  * 3. Token valid for 1 hour
  */
 
-import type { InstallationRepository } from "@open-inspect/shared";
+import type { InstallationRepository } from "@open-inspect/shared/types/repository-catalog";
+import { DEFAULT_APP_NAME } from "@open-inspect/shared/app-name";
+import { CACHE_STORE_MIN_TTL_MS, type CacheStore } from "@open-inspect/shared/cache-store";
+import { sha256Hex } from "@open-inspect/shared/service-auth";
+import { z } from "zod";
+import {
+  repositoryCredentialScope,
+  type CredentialScope,
+} from "../source-control/credential-scope";
+
+import { base64UrlEncode } from "./encoding";
 
 /** Timeout for individual GitHub API requests (ms). */
-export const GITHUB_FETCH_TIMEOUT_MS = 60_000;
+const GITHUB_FETCH_TIMEOUT_MS = 60_000;
 
 /** Cache installation tokens for this duration at most (ms). */
 export const INSTALLATION_TOKEN_CACHE_MAX_AGE_MS = 50 * 60 * 1000;
@@ -20,20 +30,44 @@ export const INSTALLATION_TOKEN_CACHE_MAX_AGE_MS = 50 * 60 * 1000;
 /** Require at least this much remaining lifetime before using a cached token (ms). */
 export const INSTALLATION_TOKEN_MIN_REMAINING_MS = 5 * 60 * 1000;
 
-/** Upper bound for KV cache TTL (seconds). */
-export const INSTALLATION_TOKEN_CACHE_MAX_TTL_SECONDS = 3600;
+/** Maximum distinct token scopes retained in the process cache. */
+export const INSTALLATION_TOKEN_MEMORY_CACHE_MAX_ENTRIES = 128;
 
-const INSTALLATION_TOKEN_CACHE_KEY_PREFIX = "github:installation-token:v1";
+const INSTALLATION_TOKEN_CACHE_KEY_PREFIX = "github:installation-token:v2";
+
+export type TokenScope = CredentialScope;
+
+/**
+ * GitHub App permissions to request for an installation token, narrowing it
+ * below the installation's grant. Omitted, the token carries every permission
+ * the installation has.
+ */
+export type InstallationTokenPermissions = Readonly<Record<string, "read" | "write">>;
+
+interface InstallationTokenOptions {
+  scope: TokenScope;
+  permissions?: InstallationTokenPermissions;
+  forceRefresh?: boolean;
+}
 
 interface InstallationTokenCacheBindings {
-  REPOS_CACHE?: KVNamespace;
+  cacheStore?: CacheStore;
+  /** User-Agent header sent on outbound GitHub API requests. */
+  userAgent?: string;
 }
 
-interface CachedInstallationToken {
-  token: string;
-  expiresAtEpochMs: number;
-  cachedAtEpochMs: number;
+function resolveUserAgent(env: InstallationTokenCacheBindings | undefined): string {
+  const value = env?.userAgent?.trim();
+  return value && value.length > 0 ? value : DEFAULT_APP_NAME;
 }
+
+const cachedInstallationTokenSchema = z.object({
+  token: z.string(),
+  expiresAtEpochMs: z.number(),
+  cachedAtEpochMs: z.number(),
+});
+
+type CachedInstallationToken = z.infer<typeof cachedInstallationTokenSchema>;
 
 interface GitHubHttpError extends Error {
   status?: number;
@@ -46,7 +80,10 @@ function createHttpError(message: string, status: number): GitHubHttpError {
 }
 
 const installationTokenMemoryCache = new Map<string, CachedInstallationToken>();
-const installationTokenRefreshInFlight = new Map<string, Promise<CachedInstallationToken>>();
+const installationTokenRefreshInFlight = new Map<
+  string,
+  { promise: Promise<CachedInstallationToken>; options: { forceRefresh: boolean } }
+>();
 const importedPrivateKeyCache = new Map<string, Promise<CryptoKey>>();
 
 /** Fetch with an AbortController timeout. */
@@ -61,7 +98,7 @@ export function fetchWithTimeout(
 }
 
 /** Per-page timing record returned from listInstallationRepositories. */
-export interface GitHubPageTiming {
+interface GitHubPageTiming {
   page: number;
   fetchMs: number;
   repoCount: number;
@@ -84,34 +121,53 @@ export interface GitHubAppConfig {
   installationId: string;
 }
 
-/**
- * GitHub installation token response.
- */
-interface InstallationTokenResponse {
-  token: string;
-  expires_at: string;
-}
+const installationTokenResponseSchema = z
+  .object({
+    token: z.string(),
+    expires_at: z.string().refine((value) => Number.isFinite(Date.parse(value))),
+  })
+  .transform(({ token, expires_at }) => ({
+    token,
+    expiresAtEpochMs: Date.parse(expires_at),
+  }));
 
-/**
- * Base64URL encode a Uint8Array or string.
- */
-function base64UrlEncode(input: Uint8Array | string): string {
-  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+/** GitHub installation token response. */
+type InstallationTokenResponse = z.infer<typeof installationTokenResponseSchema>;
 
-  const base64 = btoa(String.fromCharCode(...bytes));
-  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
-}
+const installationRepositorySchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  full_name: z.string(),
+  description: z.string().nullable(),
+  private: z.boolean(),
+  archived: z.boolean(),
+  default_branch: z.string(),
+  language: z.string().nullable().optional(),
+  topics: z.array(z.string()).optional(),
+  owner: z.object({ login: z.string() }),
+});
+
+const listInstallationReposResponseSchema = z.object({
+  total_count: z.number(),
+  repositories: z.array(installationRepositorySchema),
+});
+
+type ListInstallationReposResponse = z.infer<typeof listInstallationReposResponseSchema>;
+
+const repositoryBranchesResponseSchema = z.array(z.object({ name: z.string() }));
 
 /**
  * Parse PEM-encoded private key to raw bytes.
  */
 function parsePemPrivateKey(pem: string): Uint8Array {
-  // Remove PEM header/footer and newlines
+  // Remove PEM header/footer and newlines, including the two-character
+  // `\n` an environment file leaves in place of a newline.
   const pemContents = pem
     .replace(/-----BEGIN RSA PRIVATE KEY-----/g, "")
     .replace(/-----END RSA PRIVATE KEY-----/g, "")
     .replace(/-----BEGIN PRIVATE KEY-----/g, "")
     .replace(/-----END PRIVATE KEY-----/g, "")
+    .replace(/\\n/g, "")
     .replace(/\s/g, "");
 
   // Decode base64
@@ -176,7 +232,7 @@ async function importPrivateKeyCached(pem: string): Promise<CryptoKey> {
  * @param privateKey - PEM-encoded private key
  * @returns Signed JWT valid for 10 minutes
  */
-export async function generateAppJwt(appId: string, privateKey: string): Promise<string> {
+async function generateAppJwt(appId: string, privateKey: string): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
 
   // JWT header
@@ -215,9 +271,17 @@ export async function generateAppJwt(appId: string, privateKey: string): Promise
  */
 async function getInstallationTokenWithMetadata(
   jwt: string,
-  installationId: string
+  installationId: string,
+  userAgent: string,
+  scope: TokenScope,
+  permissions: InstallationTokenPermissions | undefined
 ): Promise<InstallationTokenResponse> {
   const url = `https://api.github.com/app/installations/${installationId}/access_tokens`;
+  const body = {
+    ...(scope.kind === "repositories" ? { repository_ids: scope.repositoryIds } : {}),
+    ...(permissions ? { permissions } : {}),
+  };
+  const hasBody = Object.keys(body).length > 0;
 
   const response = await fetchWithTimeout(url, {
     method: "POST",
@@ -225,20 +289,57 @@ async function getInstallationTokenWithMetadata(
       Authorization: `Bearer ${jwt}`,
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "Open-Inspect",
+      "User-Agent": userAgent,
+      ...(hasBody ? { "Content-Type": "application/json" } : {}),
     },
+    ...(hasBody ? { body: JSON.stringify(body) } : {}),
   });
 
   if (!response.ok) {
     const error = await response.text();
-    throw new Error(`Failed to get installation token: ${response.status} ${error}`);
+    // Attach the HTTP status so callers can classify transient (5xx/429)
+    // vs permanent failures rather than substring-matching the message.
+    throw Object.assign(
+      new Error(`Failed to get installation token: ${response.status} ${error}`),
+      { status: response.status }
+    );
   }
 
-  return (await response.json()) as InstallationTokenResponse;
+  let raw: unknown;
+  try {
+    raw = await response.json();
+  } catch {
+    throw new Error("Failed to get installation token: invalid response");
+  }
+
+  const parsed = installationTokenResponseSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error("Failed to get installation token: invalid response");
+  }
+  return parsed.data;
 }
 
-function getInstallationTokenCacheKey(config: GitHubAppConfig): string {
-  return `${INSTALLATION_TOKEN_CACHE_KEY_PREFIX}:${config.appId}:${config.installationId}`;
+/**
+ * The cache key for one installation token. A token minted with narrowed
+ * permissions gets a key of its own, so it never collides with (or is served
+ * in place of) a token for the same repositories carrying broader permissions.
+ */
+export async function getInstallationTokenCacheKey(
+  config: GitHubAppConfig,
+  scope: TokenScope,
+  permissions?: InstallationTokenPermissions
+): Promise<string> {
+  let scopeHash = "all";
+  if (scope.kind === "repositories") {
+    const ids = repositoryCredentialScope(scope.repositoryIds).repositoryIds;
+    scopeHash = await sha256Hex(JSON.stringify(ids));
+  }
+  const key = `${INSTALLATION_TOKEN_CACHE_KEY_PREFIX}:${config.appId}:${config.installationId}:${scopeHash}`;
+  if (!permissions) return key;
+  const canonical = Object.keys(permissions)
+    .sort()
+    .map((name) => [name, permissions[name]]);
+  return `${key}:permissions:${await sha256Hex(JSON.stringify(canonical))}`;
 }
 
 function isTokenUsable(cached: CachedInstallationToken, nowEpochMs = Date.now()): boolean {
@@ -249,63 +350,76 @@ function isTokenUsable(cached: CachedInstallationToken, nowEpochMs = Date.now())
   return nowEpochMs < cached.expiresAtEpochMs - INSTALLATION_TOKEN_MIN_REMAINING_MS;
 }
 
-async function readInstallationTokenFromKv(
+function cacheInstallationTokenInMemory(cacheKey: string, cached: CachedInstallationToken): void {
+  const nowEpochMs = Date.now();
+  for (const [key, token] of installationTokenMemoryCache) {
+    if (!isTokenUsable(token, nowEpochMs)) installationTokenMemoryCache.delete(key);
+  }
+  installationTokenMemoryCache.delete(cacheKey);
+  if (!isTokenUsable(cached, nowEpochMs)) return;
+  installationTokenMemoryCache.set(cacheKey, cached);
+  if (installationTokenMemoryCache.size > INSTALLATION_TOKEN_MEMORY_CACHE_MAX_ENTRIES) {
+    const oldestKey = installationTokenMemoryCache.keys().next().value;
+    if (oldestKey !== undefined) installationTokenMemoryCache.delete(oldestKey);
+  }
+}
+
+async function readInstallationTokenFromCache(
   env: InstallationTokenCacheBindings | undefined,
   cacheKey: string
 ): Promise<CachedInstallationToken | null> {
-  if (!env?.REPOS_CACHE) {
+  if (!env?.cacheStore) {
     return null;
   }
 
   try {
-    const cached = await env.REPOS_CACHE.get<CachedInstallationToken>(cacheKey, "json");
-    return cached ?? null;
+    const result = cachedInstallationTokenSchema.safeParse(
+      await env.cacheStore.get(cacheKey, "json")
+    );
+    return result.success ? result.data : null;
   } catch {
     return null;
   }
 }
 
-async function writeInstallationTokenToKv(
+async function writeInstallationTokenToCache(
   env: InstallationTokenCacheBindings | undefined,
   cacheKey: string,
   cached: CachedInstallationToken
 ): Promise<void> {
-  if (!env?.REPOS_CACHE) {
+  if (!env?.cacheStore) {
     return;
   }
 
-  const nowEpochMs = Date.now();
-  const remainingLifetimeMs = cached.expiresAtEpochMs - nowEpochMs;
-  if (remainingLifetimeMs <= 0) {
+  const remainingLifetimeMs = cached.expiresAtEpochMs - Date.now();
+  const ttlMs = Math.min(remainingLifetimeMs, INSTALLATION_TOKEN_CACHE_MAX_AGE_MS);
+  // Under the store's shortest TTL. Such a token is already inside
+  // INSTALLATION_TOKEN_MIN_REMAINING_MS, so no cache read would serve it.
+  if (ttlMs < CACHE_STORE_MIN_TTL_MS) {
     return;
   }
-
-  const cacheBoundLifetimeMs = Math.min(remainingLifetimeMs, INSTALLATION_TOKEN_CACHE_MAX_AGE_MS);
-  const ttlSeconds = Math.max(
-    1,
-    Math.min(INSTALLATION_TOKEN_CACHE_MAX_TTL_SECONDS, Math.floor(cacheBoundLifetimeMs / 1000))
-  );
 
   try {
-    await env.REPOS_CACHE.put(cacheKey, JSON.stringify(cached), { expirationTtl: ttlSeconds });
+    await env.cacheStore.put(cacheKey, JSON.stringify(cached), { ttlMs });
   } catch {
     // Cache failures are non-fatal.
   }
 }
 
-async function invalidateInstallationTokenCache(
+export async function invalidateInstallationTokenCache(
   env: InstallationTokenCacheBindings | undefined,
   cacheKey: string
 ): Promise<void> {
   installationTokenMemoryCache.delete(cacheKey);
-  installationTokenRefreshInFlight.delete(cacheKey);
+  const pending = installationTokenRefreshInFlight.get(cacheKey);
+  if (pending) pending.options.forceRefresh = true;
 
-  if (!env?.REPOS_CACHE) {
+  if (!env?.cacheStore) {
     return;
   }
 
   try {
-    await env.REPOS_CACHE.delete(cacheKey);
+    await env.cacheStore.delete(cacheKey);
   } catch {
     // Cache invalidation failures are non-fatal.
   }
@@ -314,23 +428,85 @@ async function invalidateInstallationTokenCache(
 async function refreshInstallationToken(
   config: GitHubAppConfig,
   env: InstallationTokenCacheBindings | undefined,
-  cacheKey: string
+  cacheKey: string,
+  scope: TokenScope,
+  permissions: InstallationTokenPermissions | undefined
 ): Promise<CachedInstallationToken> {
   const nowEpochMs = Date.now();
   const jwt = await generateAppJwt(config.appId, config.privateKey);
-  const tokenData = await getInstallationTokenWithMetadata(jwt, config.installationId);
-  const parsedExpiresAtEpochMs = Date.parse(tokenData.expires_at);
+  const tokenData = await getInstallationTokenWithMetadata(
+    jwt,
+    config.installationId,
+    resolveUserAgent(env),
+    scope,
+    permissions
+  );
   const cached: CachedInstallationToken = {
     token: tokenData.token,
-    expiresAtEpochMs: Number.isFinite(parsedExpiresAtEpochMs)
-      ? parsedExpiresAtEpochMs
-      : nowEpochMs + INSTALLATION_TOKEN_CACHE_MAX_AGE_MS,
+    expiresAtEpochMs: tokenData.expiresAtEpochMs,
     cachedAtEpochMs: nowEpochMs,
   };
 
-  installationTokenMemoryCache.set(cacheKey, cached);
-  await writeInstallationTokenToKv(env, cacheKey, cached);
+  cacheInstallationTokenInMemory(cacheKey, cached);
+  await writeInstallationTokenToCache(env, cacheKey, cached);
   return cached;
+}
+
+async function getOrRefreshCachedInstallationToken(
+  config: GitHubAppConfig,
+  env: InstallationTokenCacheBindings | undefined,
+  options: InstallationTokenOptions
+): Promise<CachedInstallationToken> {
+  const scope: TokenScope =
+    options.scope.kind === "all"
+      ? options.scope
+      : repositoryCredentialScope(options.scope.repositoryIds);
+  const cacheKey = await getInstallationTokenCacheKey(config, scope, options.permissions);
+  const forceRefresh = options.forceRefresh ?? false;
+
+  const pending = installationTokenRefreshInFlight.get(cacheKey);
+  if (pending) {
+    if (forceRefresh) pending.options.forceRefresh = true;
+    return pending.promise;
+  }
+
+  if (!forceRefresh) {
+    const memoryCached = installationTokenMemoryCache.get(cacheKey);
+    if (memoryCached && isTokenUsable(memoryCached)) {
+      // Re-insert to mark most recently used; expired entries are pruned on insert.
+      installationTokenMemoryCache.delete(cacheKey);
+      installationTokenMemoryCache.set(cacheKey, memoryCached);
+      return memoryCached;
+    }
+    installationTokenMemoryCache.delete(cacheKey);
+  }
+
+  const refreshOptions = { forceRefresh };
+  const refreshPromise = (async () => {
+    if (!refreshOptions.forceRefresh) {
+      const persistentCached = await readInstallationTokenFromCache(env, cacheKey);
+      // Invalidation or a forced caller can supersede a pending cache read.
+      if (!refreshOptions.forceRefresh && persistentCached && isTokenUsable(persistentCached)) {
+        cacheInstallationTokenInMemory(cacheKey, persistentCached);
+        // Forced callers must not join work that has already selected a cache hit.
+        if (installationTokenRefreshInFlight.get(cacheKey)?.options === refreshOptions) {
+          installationTokenRefreshInFlight.delete(cacheKey);
+        }
+        return persistentCached;
+      }
+    }
+    return refreshInstallationToken(config, env, cacheKey, scope, options.permissions);
+  })().finally(() => {
+    if (installationTokenRefreshInFlight.get(cacheKey)?.promise === refreshPromise) {
+      installationTokenRefreshInFlight.delete(cacheKey);
+    }
+  });
+  installationTokenRefreshInFlight.set(cacheKey, {
+    promise: refreshPromise,
+    options: refreshOptions,
+  });
+
+  return refreshPromise;
 }
 
 /**
@@ -338,63 +514,30 @@ async function refreshInstallationToken(
  */
 export async function getCachedInstallationToken(
   config: GitHubAppConfig,
-  env?: InstallationTokenCacheBindings,
-  options?: { forceRefresh?: boolean }
+  env: InstallationTokenCacheBindings | undefined,
+  options: InstallationTokenOptions
 ): Promise<string> {
-  const cacheKey = getInstallationTokenCacheKey(config);
-  const forceRefresh = options?.forceRefresh ?? false;
+  const cached = await getOrRefreshCachedInstallationToken(config, env, options);
+  return cached.token;
+}
 
-  if (!forceRefresh) {
-    const memoryCached = installationTokenMemoryCache.get(cacheKey);
-    if (memoryCached && isTokenUsable(memoryCached)) {
-      return memoryCached.token;
-    }
-
-    const kvCached = await readInstallationTokenFromKv(env, cacheKey);
-    if (kvCached && isTokenUsable(kvCached)) {
-      installationTokenMemoryCache.set(cacheKey, kvCached);
-      return kvCached.token;
-    }
-
-    const inFlight = installationTokenRefreshInFlight.get(cacheKey);
-    if (inFlight) {
-      const shared = await inFlight;
-      return shared.token;
-    }
-  }
-
-  const refreshPromise = refreshInstallationToken(config, env, cacheKey).finally(() => {
-    installationTokenRefreshInFlight.delete(cacheKey);
-  });
-  installationTokenRefreshInFlight.set(cacheKey, refreshPromise);
-
-  const refreshed = await refreshPromise;
-  return refreshed.token;
+/**
+ * Like {@link getCachedInstallationToken}, but also returns the absolute epoch
+ * milliseconds at which the token expires. Used by callers that need to
+ * forward the token's lifetime to a client (e.g. the sandbox credential
+ * helper, which caches its own copy until shortly before expiry).
+ */
+export async function getCachedInstallationTokenWithExpiry(
+  config: GitHubAppConfig,
+  env: InstallationTokenCacheBindings | undefined,
+  options: InstallationTokenOptions
+): Promise<{ token: string; expiresAtEpochMs: number }> {
+  const cached = await getOrRefreshCachedInstallationToken(config, env, options);
+  return { token: cached.token, expiresAtEpochMs: cached.expiresAtEpochMs };
 }
 
 // Re-export from shared for backward compatibility
-export type { InstallationRepository } from "@open-inspect/shared";
-
-/**
- * GitHub API response for installation repositories.
- */
-interface ListInstallationReposResponse {
-  total_count: number;
-  repository_selection: "all" | "selected";
-  repositories: Array<{
-    id: number;
-    name: string;
-    full_name: string;
-    description: string | null;
-    private: boolean;
-    default_branch: string;
-    language: string | null;
-    topics?: string[];
-    owner: {
-      login: string;
-    };
-  }>;
-}
+export type { InstallationRepository } from "@open-inspect/shared/types/repository-catalog";
 
 /**
  * List all repositories accessible to the GitHub App installation.
@@ -410,7 +553,8 @@ export async function listInstallationRepositories(
   env?: InstallationTokenCacheBindings
 ): Promise<{ repos: InstallationRepository[]; timing: ListReposTiming }> {
   const tokenStart = performance.now();
-  let token = await getCachedInstallationToken(config, env);
+  const scope: TokenScope = { kind: "all" };
+  let token = await getCachedInstallationToken(config, env, { scope });
   const tokenGenerationMs = performance.now() - tokenStart;
 
   const perPage = 100;
@@ -418,7 +562,7 @@ export async function listInstallationRepositories(
     Authorization: `Bearer ${token}`,
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "Open-Inspect",
+    "User-Agent": resolveUserAgent(env),
   };
 
   const fetchPage = async (
@@ -437,7 +581,12 @@ export async function listInstallationRepositories(
       );
     }
 
-    const data = (await response.json()) as ListInstallationReposResponse;
+    const raw = await response.json();
+    const parsed = listInstallationReposResponseSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new Error(`Failed to list installation repositories (page ${page}): invalid response`);
+    }
+    const data = parsed.data;
     const fetchMs = Math.round((performance.now() - pageStart) * 100) / 100;
 
     return { data, timing: { page, fetchMs, repoCount: data.repositories.length } };
@@ -451,6 +600,7 @@ export async function listInstallationRepositories(
       fullName: repo.full_name,
       description: repo.description,
       private: repo.private,
+      archived: repo.archived,
       defaultBranch: repo.default_branch,
       language: repo.language,
       topics: repo.topics,
@@ -466,8 +616,8 @@ export async function listInstallationRepositories(
       throw error;
     }
 
-    await invalidateInstallationTokenCache(env, getInstallationTokenCacheKey(config));
-    token = await getCachedInstallationToken(config, env, { forceRefresh: true });
+    await invalidateInstallationTokenCache(env, await getInstallationTokenCacheKey(config, scope));
+    token = await getCachedInstallationToken(config, env, { scope, forceRefresh: true });
     headers.Authorization = `Bearer ${token}`;
     first = await fetchPage(1);
   }
@@ -511,18 +661,19 @@ export async function getInstallationRepository(
   repo: string,
   env?: InstallationTokenCacheBindings
 ): Promise<InstallationRepository | null> {
-  const cacheKey = getInstallationTokenCacheKey(config);
+  const scope: TokenScope = { kind: "all" };
+  const cacheKey = await getInstallationTokenCacheKey(config, scope);
   let forceRefresh = false;
   let response!: Response;
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const token = await getCachedInstallationToken(config, env, { forceRefresh });
+    const token = await getCachedInstallationToken(config, env, { scope, forceRefresh });
     response = await fetchWithTimeout(`https://api.github.com/repos/${owner}/${repo}`, {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "Open-Inspect",
+        "User-Agent": resolveUserAgent(env),
       },
     });
 
@@ -543,15 +694,12 @@ export async function getInstallationRepository(
     throw new Error(`Failed to fetch repository: ${response.status} ${error}`);
   }
 
-  const data = (await response.json()) as {
-    id: number;
-    name: string;
-    full_name: string;
-    description: string | null;
-    private: boolean;
-    default_branch: string;
-    owner: { login: string };
-  };
+  const raw = await response.json();
+  const parsed = installationRepositorySchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error("Failed to fetch repository: invalid response");
+  }
+  const data = parsed.data;
 
   return {
     id: data.id,
@@ -560,6 +708,7 @@ export async function getInstallationRepository(
     fullName: data.full_name,
     description: data.description,
     private: data.private,
+    archived: data.archived,
     defaultBranch: data.default_branch,
   };
 }
@@ -573,20 +722,20 @@ export async function listRepositoryBranches(
   repo: string,
   env?: InstallationTokenCacheBindings
 ): Promise<{ name: string }[]> {
-  const token = await getCachedInstallationToken(config, env);
-  const branches: { name: string }[] = [];
-  let page = 1;
+  const token = await getCachedInstallationToken(config, env, { scope: { kind: "all" } });
+  const perPage = 100;
+  const maxBranches = 500;
+  const maxPages = maxBranches / perPage;
 
-  // Paginate through branches (100 per page, cap at 500)
-  while (branches.length < 500) {
+  const fetchPage = async (page: number) => {
     const response = await fetchWithTimeout(
-      `https://api.github.com/repos/${owner}/${repo}/branches?per_page=100&page=${page}`,
+      `https://api.github.com/repos/${owner}/${repo}/branches?per_page=${perPage}&page=${page}`,
       {
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "Open-Inspect",
+          "User-Agent": resolveUserAgent(env),
         },
       }
     );
@@ -596,14 +745,53 @@ export async function listRepositoryBranches(
       throw new Error(`Failed to list branches: ${response.status} ${error}`);
     }
 
-    const data = (await response.json()) as { name: string }[];
-    branches.push(...data.map((b) => ({ name: b.name })));
+    const raw = await response.json();
+    const parsed = repositoryBranchesResponseSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new Error("Failed to list branches: invalid response");
+    }
+    return { data: parsed.data, link: response.headers.get("Link") };
+  };
 
-    if (data.length < 100) break;
-    page++;
+  const first = await fetchPage(1);
+  const branches = [...first.data];
+  let lastPage: number | undefined;
+
+  for (const link of first.link?.split(",") ?? []) {
+    const match = link.match(/^\s*<([^>]+)>(.*)$/);
+    if (!match || !/;\s*rel\s*=\s*"last"\s*(?:;|$)/i.test(match[2])) continue;
+
+    try {
+      const value = new URL(match[1]).searchParams.get("page");
+      if (!value || !/^\d+$/.test(value)) continue;
+      const page = Number(value);
+      if (Number.isSafeInteger(page) && page >= 1) {
+        lastPage = Math.min(page, maxPages);
+        break;
+      }
+    } catch {
+      // Ignore malformed pagination links and retain sequential pagination.
+    }
   }
 
-  return branches;
+  if (lastPage !== undefined) {
+    // Use only the page number from Link, never its URL or other query parameters.
+    const pages = Array.from({ length: lastPage - 1 }, (_, index) => index + 2);
+    const results = await Promise.all(pages.map(fetchPage));
+    for (const result of results) branches.push(...result.data);
+  } else {
+    let data = first.data;
+    for (
+      let page = 2;
+      data.length >= perPage && page <= maxPages && branches.length < maxBranches;
+      page++
+    ) {
+      data = (await fetchPage(page)).data;
+      branches.push(...data);
+    }
+  }
+
+  return branches.slice(0, maxBranches);
 }
 
 /**
@@ -634,4 +822,28 @@ export function getGitHubAppConfig(env: {
     privateKey: env.GITHUB_APP_PRIVATE_KEY!,
     installationId: env.GITHUB_APP_INSTALLATION_ID!,
   };
+}
+
+/**
+ * The optional second GitHub App whose installation token submits code
+ * reviews, so a review of a pull request the main App itself opened can
+ * approve rather than only comment.
+ *
+ * Null when the deployment runs no separate reviewer App. The review-token
+ * route then 404s, and github-bot treats the main App as the reviewing
+ * identity, so a review of that App's own pull request stays a comment.
+ */
+export function getGitHubReviewerAppConfig(env: {
+  GITHUB_REVIEWER_APP_ID?: string;
+  GITHUB_REVIEWER_APP_PRIVATE_KEY?: string;
+  GITHUB_REVIEWER_APP_INSTALLATION_ID?: string;
+}): GitHubAppConfig | null {
+  const appId = env.GITHUB_REVIEWER_APP_ID;
+  const privateKey = env.GITHUB_REVIEWER_APP_PRIVATE_KEY;
+  const installationId = env.GITHUB_REVIEWER_APP_INSTALLATION_ID;
+  if (!appId || !privateKey || !installationId) {
+    return null;
+  }
+
+  return { appId, privateKey, installationId };
 }

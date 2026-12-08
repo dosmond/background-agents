@@ -1,87 +1,158 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Logger } from "../../logger";
-import { createAlarmHandler } from "./handler";
+import type { SandboxAlarmResult } from "../../sandbox/lifecycle/ports";
+import type { MessageRow } from "../types";
+import { createAlarmHandler, type AlarmHandlerDeps } from "./handler";
 
-function createHandler() {
-  const repository = {
-    getProcessingMessageWithStartedAt: vi.fn(),
+function makeMessage(id: string): MessageRow {
+  return {
+    id,
+    author_id: "user-test",
+    content: "Run tests",
+    source: "web",
+    model: null,
+    reasoning_effort: null,
+    attachments: null,
+    callback_context: null,
+    client_request_id: null,
+    request_fingerprint: null,
+    autofix_feedback_key: null,
+    autofix_pr_key: null,
+    origin_context: null,
+    status: "pending",
+    error_message: null,
+    stop_confirmation_deadline: null,
+    reported_cost_usd: 0,
+    created_at: 1,
+    started_at: null,
+    completed_at: null,
   };
-  const messageQueue = {
-    failStuckProcessingMessage: vi.fn<() => Promise<void>>().mockResolvedValue(),
-  };
-  const lifecycleManager = {
-    handleAlarm: vi.fn<() => Promise<void>>().mockResolvedValue(),
-  };
-  const now = vi.fn(() => 2000);
-  const log = {
+}
+
+function makeLogger(): AlarmHandlerDeps["log"] {
+  const logger: AlarmHandlerDeps["log"] = {
     debug: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
     error: vi.fn(),
-    child: vi.fn(),
-  } as unknown as Logger;
-
-  const handler = createAlarmHandler({
-    repository,
-    messageQueue,
-    lifecycleManager,
-    executionTimeoutMs: 1000,
-    now,
-    getLog: () => log,
-  });
-
-  return {
-    handler,
-    repository,
-    messageQueue,
-    lifecycleManager,
-    now,
-    log,
+    child: vi.fn(() => logger),
   };
+  return logger;
+}
+
+function makeDeps(overrides: Partial<AlarmHandlerDeps> = {}): AlarmHandlerDeps {
+  const defaults: AlarmHandlerDeps = {
+    repository: {
+      getProcessingMessageWithStartedAt: vi.fn(() => null),
+      getNextPendingMessage: vi.fn(() => null),
+    },
+    messageQueue: {
+      failStuckProcessingMessage: vi.fn(async () => {}),
+      failPendingMessage: vi.fn(async () => {}),
+    },
+    executionStop: {
+      recoverStopConfirmationTimeout: vi.fn(async () => {}),
+      resumeAfterSandboxTermination: vi.fn(async () => {}),
+    },
+    lifecycleManager: { handleAlarm: vi.fn(async () => "no_action" as const) },
+    terminalMessageProjection: { flushPending: vi.fn(async () => {}) },
+    alarmScheduler: {
+      schedule: vi.fn(async () => {}),
+      cancel: vi.fn(async () => {}),
+      current: vi.fn(async () => null),
+    },
+    getExecutionTimeoutMs: () => 30_000,
+    now: () => Date.now(),
+    log: makeLogger(),
+  };
+  return { ...defaults, ...overrides };
 }
 
 describe("createAlarmHandler", () => {
-  it("delegates to lifecycle manager when no processing message exists", async () => {
-    const { handler, repository, messageQueue, lifecycleManager, now } = createHandler();
-    repository.getProcessingMessageWithStartedAt.mockReturnValue(null);
+  it.each([
+    { kind: "boot_budget_exceeded", reason: "Boot budget exceeded" },
+    { kind: "connect_timeout_unrecoverable", reason: "Connect timeout" },
+  ] satisfies Extract<SandboxAlarmResult, { kind: string }>[])(
+    "fails the original pending boot prompt without re-driving work after $kind",
+    async (lifecycleResult) => {
+      let pendingPrompt = makeMessage("msg-original");
+      const messageQueue = {
+        failStuckProcessingMessage: vi.fn(async () => {}),
+        failPendingMessage: vi.fn(async () => {}),
+      };
+      const executionStop = {
+        recoverStopConfirmationTimeout: vi.fn(async () => {}),
+        resumeAfterSandboxTermination: vi.fn(async () => {}),
+      };
+      const deps = makeDeps({
+        repository: {
+          getProcessingMessageWithStartedAt: vi.fn(() => null),
+          getNextPendingMessage: vi.fn(() => pendingPrompt),
+        },
+        messageQueue,
+        executionStop,
+        lifecycleManager: {
+          handleAlarm: vi.fn(async () => {
+            pendingPrompt = makeMessage("msg-new-head");
+            return lifecycleResult;
+          }),
+        },
+      });
 
-    await handler.handle();
+      await createAlarmHandler(deps).handle();
 
-    expect(now).not.toHaveBeenCalled();
-    expect(messageQueue.failStuckProcessingMessage).not.toHaveBeenCalled();
-    expect(lifecycleManager.handleAlarm).toHaveBeenCalledTimes(1);
+      expect(messageQueue.failStuckProcessingMessage).toHaveBeenCalledOnce();
+      expect(executionStop.resumeAfterSandboxTermination).not.toHaveBeenCalled();
+      expect(messageQueue.failPendingMessage).toHaveBeenCalledExactlyOnceWith(
+        "msg-original",
+        lifecycleResult.reason
+      );
+    }
+  );
+
+  it("re-drives work after a terminated sandbox without failing the pending prompt", async () => {
+    const messageQueue = {
+      failStuckProcessingMessage: vi.fn(async () => {}),
+      failPendingMessage: vi.fn(async () => {}),
+    };
+    const executionStop = {
+      recoverStopConfirmationTimeout: vi.fn(async () => {}),
+      resumeAfterSandboxTermination: vi.fn(async () => {}),
+    };
+    const deps = makeDeps({
+      repository: {
+        getProcessingMessageWithStartedAt: vi.fn(() => null),
+        getNextPendingMessage: vi.fn(() => makeMessage("msg-retry")),
+      },
+      messageQueue,
+      executionStop,
+      lifecycleManager: { handleAlarm: vi.fn(async () => "sandbox_terminated" as const) },
+    });
+
+    await createAlarmHandler(deps).handle();
+
+    expect(messageQueue.failStuckProcessingMessage).toHaveBeenCalledOnce();
+    expect(executionStop.resumeAfterSandboxTermination).toHaveBeenCalledOnce();
+    expect(messageQueue.failPendingMessage).not.toHaveBeenCalled();
   });
 
-  it("does not fail processing message when execution timeout is not reached", async () => {
-    const { handler, repository, messageQueue, lifecycleManager, log } = createHandler();
-    repository.getProcessingMessageWithStartedAt.mockReturnValue({
-      id: "message-1",
-      started_at: 1500,
+  it("still runs lifecycle recovery when terminal projection flush fails, then rethrows", async () => {
+    const projectionError = new Error("projection write failed");
+    const executionStop = {
+      recoverStopConfirmationTimeout: vi.fn(async () => {}),
+      resumeAfterSandboxTermination: vi.fn(async () => {}),
+    };
+    const deps = makeDeps({
+      terminalMessageProjection: {
+        flushPending: vi.fn(async () => {
+          throw projectionError;
+        }),
+      },
+      executionStop,
+      lifecycleManager: { handleAlarm: vi.fn(async () => "sandbox_terminated" as const) },
     });
 
-    await handler.handle();
-
-    expect(log.warn).not.toHaveBeenCalled();
-    expect(messageQueue.failStuckProcessingMessage).not.toHaveBeenCalled();
-    expect(lifecycleManager.handleAlarm).toHaveBeenCalledTimes(1);
-  });
-
-  it("fails stuck processing message when execution timeout is reached", async () => {
-    const { handler, repository, messageQueue, lifecycleManager, log } = createHandler();
-    repository.getProcessingMessageWithStartedAt.mockReturnValue({
-      id: "message-1",
-      started_at: 500,
-    });
-
-    await handler.handle();
-
-    expect(log.warn).toHaveBeenCalledWith("Execution timeout: message stuck in processing", {
-      event: "execution.timeout",
-      message_id: "message-1",
-      elapsed_ms: 1500,
-      timeout_ms: 1000,
-    });
-    expect(messageQueue.failStuckProcessingMessage).toHaveBeenCalledTimes(1);
-    expect(lifecycleManager.handleAlarm).toHaveBeenCalledTimes(1);
+    await expect(createAlarmHandler(deps).handle()).rejects.toThrow(projectionError);
+    expect(executionStop.recoverStopConfirmationTimeout).toHaveBeenCalledOnce();
+    expect(executionStop.resumeAfterSandboxTermination).toHaveBeenCalledOnce();
   });
 });

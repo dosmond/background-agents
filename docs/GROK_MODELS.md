@@ -1,0 +1,133 @@
+# Using Grok with a SuperGrok Subscription
+
+Open-Inspect supports xAI's Grok models through a SuperGrok subscription. The control plane manages
+the durable OAuth refresh token and gives each sandbox only a short-lived access token.
+
+> **Note**: SuperGrok availability and model entitlement are controlled by xAI. Confirm that the
+> account you authenticate can use the selected model before rolling it out broadly.
+
+---
+
+## Supported Models
+
+See [Available Models — xAI / SuperGrok](AVAILABLE_MODELS.md#xai--supergrok) for supported model
+IDs, reasoning effort options, and defaults.
+
+The **xAI / SuperGrok** group is disabled by default. An administrator must enable it under
+**Settings > Models** before it appears in session and integration model selectors.
+
+---
+
+## Setup
+
+### Step 1: Connect SuperGrok
+
+1. Open **Settings > Model Providers**.
+2. In the **xAI / SuperGrok** card, choose **Connect SuperGrok subscription**.
+3. Open the xAI device authorization page and approve access with the displayed code.
+4. Keep the dialog open until Open-Inspect confirms the connection.
+
+Open-Inspect creates the account as **SuperGrok account** by default. Use the pencil icon next to
+the name afterward if you need to distinguish multiple subscriptions.
+
+The refresh token is returned directly to the control plane and encrypted there. It is never shown
+in the browser or copied through the sandbox. Provider accounts are installation-wide and available
+to every admitted user in the deployment.
+
+### Step 2: Configure Defaults
+
+In **Settings > Model Providers**, choose **Make default** on the SuperGrok account. Interactive
+sessions that follow provider policy, and Slack, GitHub, Linear, and unpinned automation runs, then
+use SuperGrok. To default to the metered API-key path, choose **Make default** on an xAI API-key row
+instead. The default applies to interactive and unattended sessions alike.
+
+A session pins an explicit selection, and a SuperGrok account chosen as the default stays pinned to
+the account at creation. A session resolved to the default API key without a pinned key stores no
+row and uses the current xAI default API key when its sandbox starts, so changing that default also
+moves existing such sessions.
+
+### Step 3: Enable and Select Grok
+
+1. Open **Settings > Models**.
+2. Enable **Grok 4.7**, **Grok 4.6**, **Grok 4.5**, or **Grok Build 0.1** under **xAI / SuperGrok**.
+3. Create a new session.
+4. Select the enabled Grok model and desired reasoning effort.
+5. Use **xAI authentication** to follow provider policy, select a specific account, or choose **Use
+   API key**.
+
+Automation editors expose xAI authentication independently of the configured model. Leave it on
+**Use defaults when each run starts**, or pin a specific account or API-key mode for future runs.
+
+---
+
+## How Authentication Works
+
+The provider-account OAuth refresh token stays in the encrypted credential store:
+
+1. Session creation pins a concrete xAI provider account or API key when one is chosen explicitly.
+2. In account mode, Open-Inspect removes `XAI_API_KEY` from the sandbox environment and injects only
+   the non-secret `XAI_OAUTH_MANAGED=1` marker.
+3. The sandbox runtime installs the `provider-auth.js` plugin and, once OpenCode is up, stores an
+   expired placeholder xAI credential through OpenCode's credential API.
+4. When the credential is about to expire, OpenCode refreshes it through the plugin, which calls
+   `POST /sessions/:id/provider-auth/xai/access-token` with the session's sandbox credential.
+5. The control plane returns a short-lived access token and atomically persists rotated account
+   credentials.
+6. OpenCode stores the short-lived access token and sends it as the bearer token.
+
+The sandbox never receives the refresh token. Broker responses use `Cache-Control: no-store`, and
+the endpoint rejects user and service credentials in favor of the matching session's sandbox token.
+
+---
+
+## Deployment and Rollout
+
+The provider-auth plugin is part of `packages/sandbox-runtime`. Before rollout, rebuild **every**
+sandbox runtime image, template, and provider snapshot. Existing images do not gain the generic
+provider-auth endpoint merely because the control plane was deployed.
+
+Before production rollout, run a staging session with an eligible SuperGrok account and verify:
+
+- The selected Grok model is available to the account.
+- A prompt succeeds at each enabled reasoning effort.
+- A second prompt reuses or refreshes the brokered access token.
+- A new sandbox can authenticate after token refresh without reconnecting the account manually.
+- Sandbox environment inspection reveals neither the refresh token nor `XAI_API_KEY` in account
+  mode.
+
+`XAI_OAUTH_*` secrets are no longer read. Run the admin migration in **Settings > Migrations** to
+move global ones into a connected account. Set an xAI default when new sessions should use the
+connected account; existing sessions keep a pinned account or API key. Sessions bound only through
+legacy scoped OAuth lose that binding: start new sessions with the connected account (existing ones
+fall back to the default API key). See
+[Using OpenAI Models](OPENAI_MODELS.md#deployment-and-coexistence).
+
+---
+
+## Troubleshooting
+
+### Grok does not appear in the model selector
+
+Enable **Grok 4.7**, **Grok 4.6**, **Grok 4.5**, or **Grok Build 0.1** under **Settings > Models**.
+The xAI group is opt-in and is not part of the default enabled model set.
+
+### Session uses API-key mode unexpectedly
+
+Inspect the session or automation authentication selector and verify the xAI default connection and
+default API key. Without an explicit choice or pinned key, sessions use the current default API key
+at sandbox start.
+
+### `xAI token refresh failed: unauthorized` or `invalid_grant`
+
+The refresh token was revoked, expired, or already rotated elsewhere. Use **Reconnect** on the
+provider account and complete xAI device authorization again.
+
+### `Model not found: xai/grok-4.7`, `xai/grok-4.6`, `xai/grok-4.5`, or `xai/grok-build-0.1`
+
+Rebuild the sandbox image so it includes the provider-auth plugin and the OpenCode release pinned in
+`packages/sandbox-images/toolchain.json`.
+
+### xAI rejects the model or account
+
+Confirm that the authenticated account has an eligible SuperGrok subscription and that xAI currently
+lists the selected model for that account. Entitlement failures cannot be corrected by Open-Inspect.

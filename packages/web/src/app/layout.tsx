@@ -1,52 +1,30 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
-import { getServerSession } from "next-auth";
+import { Geist, Geist_Mono } from "next/font/google";
 import { Providers } from "./providers";
-import { authOptions } from "@/lib/auth";
-import { controlPlaneFetch } from "@/lib/control-plane";
-import { DEFAULT_THEME_ID, getThemeClass, isThemeId, type ThemeId } from "@/lib/theme";
+import { APP_FAVICON_URL, APP_NAME } from "@/lib/site-config";
 import "./globals.css";
 
-const inter = Inter({
+const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
 });
 
-const jetBrainsMono = JetBrains_Mono({
+const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
-  title: "Danstack AI",
-  description: "Danstack background agent manager",
+  title: APP_NAME,
+  description: "Background coding agent for your team",
+  icons: { icon: APP_FAVICON_URL },
 };
 
-async function getInitialTheme(): Promise<ThemeId> {
-  try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user) return DEFAULT_THEME_ID;
-
-    const userId = session.user.id || session.user.email;
-    if (!userId) return DEFAULT_THEME_ID;
-
-    const response = await controlPlaneFetch(`/user-preferences/${encodeURIComponent(userId)}`);
-    if (!response.ok) return DEFAULT_THEME_ID;
-
-    const data = (await response.json()) as { theme?: string };
-    return data.theme && isThemeId(data.theme) ? data.theme : DEFAULT_THEME_ID;
-  } catch {
-    return DEFAULT_THEME_ID;
-  }
-}
-
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const initialTheme = await getInitialTheme();
-
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`dark ${getThemeClass(initialTheme)}`}>
-      <body className={`${inter.variable} ${jetBrainsMono.variable}`} suppressHydrationWarning>
-        <Providers initialTheme={initialTheme}>{children}</Providers>
+    <html lang="en" suppressHydrationWarning>
+      <body className={`${geistSans.variable} ${geistMono.variable}`}>
+        <Providers>{children}</Providers>
       </body>
     </html>
   );

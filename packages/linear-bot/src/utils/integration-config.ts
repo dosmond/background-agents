@@ -1,17 +1,32 @@
-import type { Env } from "../types";
-import { buildInternalAuthHeaders } from "./internal";
+import {
+  encodeRepositoryPathSegments,
+  parseRepositoryFullName,
+} from "@open-inspect/shared/types/repositories";
+import { DEFAULT_HARNESS, harnessIdSchema } from "@open-inspect/shared/harnesses";
+import { z } from "zod";
+import type { Env, LinearChannelScope } from "../types";
+import { fetchControlPlaneJson } from "../control-plane";
 
-export interface ResolvedLinearConfig {
-  model: string | null;
-  reasoningEffort: string | null;
-  allowUserPreferenceOverride: boolean;
-  allowLabelModelOverride: boolean;
-  emitToolProgressActivities: boolean;
-  issueSessionInstructions: string | null;
-  enabledRepos: string[] | null;
-}
+const resolvedLinearConfigSchema = z.object({
+  // Control planes that predate the harness setting omit it.
+  harness: harnessIdSchema.default(DEFAULT_HARNESS),
+  model: z.string().nullable(),
+  reasoningEffort: z.string().nullable(),
+  allowUserPreferenceOverride: z.boolean(),
+  allowLabelModelOverride: z.boolean(),
+  emitToolProgressActivities: z.boolean(),
+  issueSessionInstructions: z.string().nullable(),
+  enabledRepos: z.array(z.string()).nullable(),
+});
+
+const resolvedLinearConfigResponseSchema = z.object({
+  config: resolvedLinearConfigSchema.nullable(),
+});
+
+export type ResolvedLinearConfig = z.infer<typeof resolvedLinearConfigSchema>;
 
 const DEFAULT_CONFIG: ResolvedLinearConfig = {
+  harness: DEFAULT_HARNESS,
   model: null,
   reasoningEffort: null,
   allowUserPreferenceOverride: true,
@@ -21,36 +36,19 @@ const DEFAULT_CONFIG: ResolvedLinearConfig = {
   enabledRepos: null,
 };
 
-export async function getLinearConfig(env: Env, repo: string): Promise<ResolvedLinearConfig> {
-  if (!env.INTERNAL_CALLBACK_SECRET) {
-    return DEFAULT_CONFIG;
-  }
+/**
+ * Read one repository's Linear settings for a Linear team. Failed reads throw rather
+ * than falling back to defaults; only an unconfigured repository uses defaults.
+ */
+export async function getLinearConfig(
+  env: Env,
+  repo: string,
+  scope: LinearChannelScope
+): Promise<ResolvedLinearConfig> {
+  const repository = parseRepositoryFullName(repo);
+  if (!repository) throw new Error("Invalid repository for Linear config read");
 
-  const [owner, name] = repo.split("/");
-  if (!owner || !name) {
-    return DEFAULT_CONFIG;
-  }
-
-  const headers = await buildInternalAuthHeaders(env.INTERNAL_CALLBACK_SECRET);
-
-  let response: Response;
-  try {
-    response = await env.CONTROL_PLANE.fetch(
-      `https://internal/integration-settings/linear/resolved/${owner}/${name}`,
-      { headers }
-    );
-  } catch {
-    return DEFAULT_CONFIG;
-  }
-
-  if (!response.ok) {
-    return DEFAULT_CONFIG;
-  }
-
-  const data = (await response.json()) as { config: ResolvedLinearConfig | null };
-  if (!data.config) {
-    return DEFAULT_CONFIG;
-  }
-
-  return data.config;
+  const path = `/integration-settings/linear/resolved/${encodeRepositoryPathSegments(repository)}`;
+  const body = await fetchControlPlaneJson(env, path, scope);
+  return resolvedLinearConfigResponseSchema.parse(body).config ?? DEFAULT_CONFIG;
 }

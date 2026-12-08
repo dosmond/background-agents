@@ -4,7 +4,7 @@ Next.js web application for interacting with Open-Inspect coding sessions.
 
 ## Features
 
-- GitHub OAuth authentication
+- GitHub and optional Google authentication through the control plane
 - Session dashboard with list view
 - Real-time streaming via WebSocket
 - Message timeline with tool calls
@@ -25,7 +25,7 @@ Next.js web application for interacting with Open-Inspect coding sessions.
 │  └──────────────────────────────────────────────────────────┘   │
 │  ┌──────────────────────────────────────────────────────────┐   │
 │  │                      API Routes                           │   │
-│  │  /api/auth/[...nextauth] - GitHub OAuth                  │   │
+│  │  /api/auth/[...auth]     - Signed auth proxy             │   │
 │  │  /api/sessions           - Session CRUD                  │   │
 │  │  /api/repos              - Repository list               │   │
 │  │  /api/repos/:owner/:name/secrets - Secrets CRUD          │   │
@@ -44,13 +44,15 @@ Next.js web application for interacting with Open-Inspect coding sessions.
 
 ### Prerequisites
 
-- Node.js 22+
-- GitHub App configured for OAuth (see below)
+- Node.js 24+
+- A deployed control plane with at least one sign-in provider
+- GitHub App repository credentials configured on the control plane
 
-### GitHub App Setup
+### Sign-In and GitHub App Setup
 
-The web client uses a **GitHub App** (not OAuth App) for user authentication. When creating the
-GitHub App:
+The control plane owns sign-in providers and repository credentials. A GitHub App installation is
+required for repository access even when Google is the only sign-in provider. To enable GitHub
+sign-in with that App:
 
 1. Go to GitHub → Settings → Developer settings → GitHub Apps → New GitHub App
 2. Set the **Callback URL** to: `https://your-domain.com/api/auth/callback/github`
@@ -63,36 +65,31 @@ GitHub App:
 > setting should allow users outside the organization to authenticate, but this has not been
 > extensively tested. Please verify this works for your use case.
 
-Required permissions for the GitHub App:
+Required repository permissions for the GitHub App:
 
-- **Account permissions**: Email addresses (read-only)
-- **Repository permissions**: Contents (read & write) - for repo operations
+- **Contents: Read & write** - for repository operations
+- **Pull requests: Read & write** - for session pull request creation and labeling
+- **Metadata: Read-only**
+- **Issues: Read & write** - only when the GitHub bot is enabled
+
+When GitHub sign-in uses email/domain admission, also grant **Account permissions: Email addresses
+(read-only)**.
 
 ### Environment Variables
 
 Create `.env.local`:
 
 ```bash
-# GitHub App (for user authentication)
-GITHUB_CLIENT_ID=your_github_app_client_id
-GITHUB_CLIENT_SECRET=your_github_app_client_secret
-
-# NextAuth
-NEXTAUTH_URL=http://localhost:3000
-NEXTAUTH_SECRET=your_random_secret  # Generate: openssl rand -base64 32
-
-# Access Control (optional - leave empty to allow all authenticated users)
-ALLOWED_USERS=username1,username2          # Comma-separated GitHub usernames
-ALLOWED_EMAIL_DOMAINS=example.com,corp.io  # Comma-separated email domains
-
 # Control Plane
 CONTROL_PLANE_URL=http://localhost:8787
 NEXT_PUBLIC_WS_URL=ws://localhost:8787
+SERVICE_AUTH_SECRET=your_web_service_sig1_secret
 ```
 
-> **Access Control**: If both `ALLOWED_USERS` and `ALLOWED_EMAIL_DOMAINS` are empty, any
-> authenticated GitHub user can access the application. If either is set, users must match at least
-> one condition (username in allowed list OR email domain in allowed list).
+The web app is a framework-free BFF. It signs requests with `SERVICE_AUTH_SECRET`, forwards only
+Better Auth's opaque session cookie, and does not hold OAuth provider credentials or admission
+policy. Configure those on the control plane through Terraform; `/login` resolves the enabled
+provider set from that authority at request time.
 
 ### Development
 
@@ -111,6 +108,31 @@ npm run build
 ```
 
 ## Pages
+
+### Mermaid Rendering
+
+Assistant messages render explicitly closed Mermaid fences. CommonMark parser events mark
+completion, including fences in lists and blockquotes; incomplete input remains readable code.
+
+Mermaid executes only in an opaque-origin iframe, not in the authenticated application document.
+`npm run dev`, `npm run build`, and `npm run build:cloudflare` generate the self-contained
+`public/mermaid-renderer.html` asset. Use these commands rather than invoking `next build` directly.
+The asset is generated, not checked in, and is copied with the other public assets by both Next.js
+and OpenNext. Next.js also sends a sandbox CSP header for direct navigation to the asset.
+
+The generated document's hash-based CSP permits only its trusted renderer bundle, inline styling,
+and data images. External resources and connections are blocked during parsing, measurement, and
+drawing. Requests and results travel over a private MessageChannel; the parent accepts only SVG
+image data URLs with valid dimensions. SVG output is separately sanitized, and diagrams requiring
+removed HTML/image content fall back to source. Timed-out frames are discarded so later work can
+recover. This is a DOM/origin/resource boundary, not a separate CPU process guarantee.
+
+Browser security coverage requires Chromium and exercises the actual generated asset:
+
+```bash
+# Optional: set CHROME_BIN to the Chromium executable.
+npm run test:mermaid-browser -w @open-inspect/web
+```
 
 ### Dashboard (`/`)
 

@@ -1,11 +1,97 @@
 import { env } from "cloudflare:test";
+import { connectNoopProvider } from "./connected-providers";
 
 /**
- * Clears all D1 tables. Call in beforeEach to isolate tests when
- * isolatedStorage is disabled (see vitest.integration.config.ts).
+ * Clear shared D1 state in foreign-key and grant-guard order between tests, then reconnect the
+ * noop test provider (see connectNoopProvider) so `TEST_MODELS` stay selectable.
  */
 export async function cleanD1Tables(): Promise<void> {
-  await env.DB.exec(
-    "DELETE FROM automation_runs; DELETE FROM automations; DELETE FROM session_folder_assignments; DELETE FROM session_folders; DELETE FROM sessions; DELETE FROM repo_metadata; DELETE FROM repo_mcp_config; DELETE FROM repo_secrets; DELETE FROM global_secrets; DELETE FROM integration_settings; DELETE FROM integration_repo_settings; DELETE FROM repo_images;"
-  );
+  await cleanD1TablesWithoutProviders();
+  await connectNoopProvider();
+}
+
+/**
+ * `cleanD1Tables` without the connected noop provider: for tests that assert on provider
+ * connections, accounts and keys themselves, and so must start with none.
+ */
+export async function cleanD1TablesWithoutProviders(): Promise<void> {
+  await env.DB.exec(`
+    DELETE FROM mcp_oauth_transactions;
+    DELETE FROM mcp_connections;
+    DELETE FROM mcp_oauth_clients;
+    DELETE FROM session_memory_items;
+    DELETE FROM session_memory_manifests;
+    DELETE FROM memory_revisions;
+    UPDATE memories SET supersedes_memory_id = NULL;
+    DELETE FROM memories;
+    DELETE FROM memory_preferences;
+    DELETE FROM auth_verifications;
+    DELETE FROM auth_sessions;
+    DELETE FROM automation_model_provider_auth;
+    DELETE FROM automation_slack_channels;
+    DELETE FROM automation_run_held_prompts;
+    DELETE FROM automation_follow_up_receipts;
+    DELETE FROM automation_runs;
+    DELETE FROM automation_invocations;
+    DELETE FROM automation_repositories;
+    DELETE FROM automation_environments;
+    DELETE FROM automations;
+    DELETE FROM pr_autofix_feedback;
+    DELETE FROM session_model_provider_auth;
+    DELETE FROM session_folder_assignments;
+    DELETE FROM session_folders;
+    DELETE FROM session_read_states;
+    DELETE FROM session_pull_requests;
+    DELETE FROM session_usage_daily;
+    DELETE FROM session_failed_turns;
+    DELETE FROM session_repositories;
+    DELETE FROM child_admission_leases;
+    DELETE FROM session_skill_revisions;
+    DELETE FROM session_skill_manifests;
+    DELETE FROM session_collaborators;
+    DELETE FROM team_secrets;
+    DELETE FROM team_channel_bindings;
+    DELETE FROM team_repository_grants;
+    DELETE FROM team_memberships;
+    DELETE FROM github_pr_review_sessions;
+    DELETE FROM sessions;
+    DELETE FROM model_provider_account_authorization_attempts;
+    DELETE FROM model_provider_account_authorizations;
+    DELETE FROM model_provider_account_defaults;
+    DELETE FROM model_provider_account_credentials;
+    DELETE FROM model_provider_accounts;
+    DELETE FROM skill_profile_items;
+    DELETE FROM skill_profiles;
+    DELETE FROM skill_assignments;
+    DELETE FROM skill_import_sources;
+    DELETE FROM skill_revision_files;
+    DELETE FROM skill_revisions;
+    DELETE FROM skills;
+    UPDATE skills_catalog_state SET generation = 0 WHERE singleton = 1;
+    DELETE FROM user_scm_tokens;
+    DELETE FROM repo_metadata;
+    DELETE FROM repo_secrets;
+    DELETE FROM global_secrets;
+    DELETE FROM commit_signing_configuration;
+    DELETE FROM integration_settings;
+    DELETE FROM integration_repo_settings;
+    DELETE FROM model_preferences;
+    DELETE FROM mcp_servers;
+    DELETE FROM keyboard_shortcut_preferences;
+    DELETE FROM authorization_audit_events;
+    DELETE FROM user_role_assignments;
+    DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE is_system = 0);
+    DELETE FROM roles WHERE is_system = 0;
+    DELETE FROM user_identities;
+    DELETE FROM oauth_authorization_codes;
+    DELETE FROM personal_access_token_permissions;
+    DELETE FROM personal_access_tokens;
+    UPDATE workspace_personal_access_token_policy SET enabled = 1, mcp_enabled = 1, oauth_enabled = 1, max_lifetime_days = NULL, allowed_permissions_json = NULL, oauth_client_ids_json = NULL, revision = 0, updated_at = NULL, updated_by_user_id_snapshot = NULL;
+    DELETE FROM users;
+    DELETE FROM image_builds;
+    DELETE FROM environment_secrets;
+    DELETE FROM environment_repositories;
+    DELETE FROM environments;
+    DELETE FROM teams;
+  `);
 }

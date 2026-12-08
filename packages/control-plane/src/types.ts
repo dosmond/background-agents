@@ -2,73 +2,54 @@
  * Type definitions for Open-Inspect Control Plane.
  */
 
-import type {
-  ArtifactType,
-  EventType,
-  MessageSource,
-  MessageStatus,
-  ParticipantRole,
-  SessionStatus,
-} from "@open-inspect/shared";
+import type { CacheStore } from "@open-inspect/shared/cache-store";
+import type { SqlDatabase } from "./db/sql-database";
+import type { Jobs } from "./jobs";
+import type { FetchClient, QueueMetricsSource } from "./platform-ports";
+import type { SessionRuntimeDispatch } from "./session/runtime-client";
+import type { ObjectStorage } from "./storage/object-storage";
+import type { Ec2SandboxApi } from "./sandbox/ec2-api";
 
-export type {
-  ArtifactType,
-  Attachment,
-  ClientMessage,
-  CreateSessionRequest,
-  CreateSessionResponse,
-  EventType,
-  GitSyncStatus,
-  MessageSource,
-  MessageStatus,
-  ParticipantRole,
-  ParticipantPresence,
-  SpawnSource,
-  SandboxEvent,
-  SandboxStatus,
-  ServerMessage,
-  SessionState,
-  SessionStatus,
-} from "@open-inspect/shared";
-
-// Environment bindings
-export interface Env {
-  // Durable Objects
-  SESSION: DurableObjectNamespace;
-
-  // KV Namespaces
-  REPOS_CACHE: KVNamespace; // Short-lived cache for /repos listing
-
-  // Service bindings
-  SLACK_BOT?: Fetcher; // Optional - only if slack-bot is deployed
-  LINEAR_BOT?: Fetcher; // Optional - only if linear-bot is deployed
-
-  // Durable Objects
-  SCHEDULER?: DurableObjectNamespace; // SchedulerDO for automation engine
-
-  // D1 database
-  DB: D1Database;
-  CONTEXT_DOCUMENTS_BUCKET?: R2Bucket;
-  SESSION_ARTIFACTS_BUCKET?: R2Bucket;
-
-  // R2 buckets
-  MEDIA_BUCKET: R2Bucket;
-
+/**
+ * The deployment's configuration: variables and secrets, every one a string,
+ * so any host can supply them.
+ */
+export interface EnvConfig {
   // Secrets
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  BROWSER_AUTH_SECRET?: string;
   TOKEN_ENCRYPTION_KEY: string;
+  PROVIDER_ACCOUNTS_ENCRYPTION_KEY: string;
   REPO_SECRETS_ENCRYPTION_KEY?: string;
   MODAL_TOKEN_ID?: string;
   MODAL_TOKEN_SECRET?: string;
   MODAL_API_SECRET?: string; // Shared secret for authenticating with Modal endpoints
   DAYTONA_API_KEY?: string; // Daytona REST API key (Bearer auth + HMAC derivation)
-  INTERNAL_CALLBACK_SECRET?: string; // For signing callbacks to slack-bot
+  VERCEL_TOKEN?: string; // Vercel API access token for Sandbox API
+  // Pepper for image-build callback token hashes.
+  IMAGE_CALLBACK_TOKEN_PEPPER?: string;
+  // Per-service sig1 verification keys. Absent ⇒ that service cannot
+  // authenticate.
+  SERVICE_AUTH_SECRET_WEB?: string;
+  SERVICE_AUTH_SECRET_SLACK_BOT?: string;
+  SERVICE_AUTH_SECRET_GITHUB_BOT?: string;
+  SERVICE_AUTH_SECRET_LINEAR_BOT?: string;
+  SLACK_BOT_TOKEN?: string; // Slack bot token for agent-initiated chat.postMessage calls
 
   // GitHub App secrets (for git operations)
   GITHUB_APP_ID?: string;
   GITHUB_APP_PRIVATE_KEY?: string;
   GITHUB_APP_INSTALLATION_ID?: string;
+
+  // Optional second GitHub App whose installation token submits code reviews,
+  // brokered to review sandboxes by GET /sessions/:id/review-token. All three
+  // unset means the deployment runs no reviewer App.
+  GITHUB_REVIEWER_APP_ID?: string;
+  GITHUB_REVIEWER_APP_PRIVATE_KEY?: string;
+  GITHUB_REVIEWER_APP_INSTALLATION_ID?: string;
 
   // GitLab secrets (for git operations and API access when SCM_PROVIDER=gitlab)
   GITLAB_ACCESS_TOKEN?: string;
@@ -76,36 +57,105 @@ export interface Env {
 
   // Variables
   DEPLOYMENT_NAME: string;
+  APP_NAME?: string; // Display name for user-visible UI, PR footers, and HTTP User-Agent headers
+  GITHUB_BOT_USERNAME: string; // GitHub App bot login used for self-origin checks
+  ENABLE_NOOP_PROVIDER?: string; // "true" exposes the noop test model provider
   SCM_PROVIDER?: string; // Source control provider for this deployment (default: github)
   WORKER_URL?: string; // Base URL for the worker (for callbacks)
   WEB_APP_URL?: string; // Base URL for the web app (for PR links)
+  ALLOWED_USERS?: string;
+  ALLOWED_EMAIL_DOMAINS?: string;
+  ALLOWED_EMAILS?: string;
+  ALLOWED_GITHUB_ORGS?: string;
+  UNSAFE_ALLOW_ALL_USERS?: string;
   CF_ACCOUNT_ID?: string; // Cloudflare account ID
-  SANDBOX_PROVIDER?: string; // "modal" (default) or "daytona"
-  MODAL_WORKSPACE?: string; // Modal workspace name (used in Modal endpoint URLs)
-  CLOUDFLARE_AI_SEARCH_API_TOKEN?: string; // API token for Cloudflare AI Search (AutoRAG)
-  CLOUDFLARE_AI_SEARCH_AUTORAG_NAME?: string; // AutoRAG instance name
-  CONTEXT_RETRIEVAL_ENABLED?: string; // Feature flag: "true" | "false"
-  CONTEXT_INDEXING_ENABLED?: string; // Feature flag: "true" | "false"
+  SANDBOX_PROVIDER?: string; // "modal" (default), "modal-vm", "daytona", "vercel", "e2b", "boat", or "ec2"
+  MODAL_WORKSPACE?: string; // Modal workspace name
+  MODAL_ENVIRONMENT?: string; // Modal environment name for dashboard URLs
+  MODAL_ENVIRONMENT_WEB_SUFFIX?: string; // Modal environment web suffix for endpoint URLs
+  // Origin serving the Modal functions by path, in place of their derived
+  // `*.modal.run` hosts. Unset in every cloud deployment; a proxy or a
+  // stand-in server sets it, as the other providers' `*_API_URL` settings do.
+  MODAL_API_URL?: string;
   DAYTONA_API_URL?: string; // Daytona REST API base URL
   DAYTONA_BASE_SNAPSHOT?: string; // Named Daytona snapshot used for fresh sandbox creation
   DAYTONA_AUTO_STOP_INTERVAL_MINUTES?: string; // Daytona idle stop interval in minutes
   DAYTONA_AUTO_ARCHIVE_INTERVAL_MINUTES?: string; // Daytona archive interval in minutes
   DAYTONA_TARGET?: string; // Optional Daytona target name
+  DAYTONA_TOOLBOX_API_URL?: string; // Optional explicit Daytona toolbox proxy base URL
+  DAYTONA_PREBUILDS_ENABLED?: string; // Admits new Daytona image builds and prebuilt selection
+  VERCEL_PROJECT_ID?: string; // Vercel project ID used for Sandbox API scope
+  VERCEL_TEAM_ID?: string; // Optional Vercel team ID used for Sandbox API scope
+  VERCEL_BASE_SNAPSHOT_ID?: string; // Optional prebuilt base snapshot with sandbox runtime
+  VERCEL_BASE_SNAPSHOT_NAME?: string; // Optional managed base snapshot sandbox name
+  VERCEL_RUNTIME?: string; // Vercel sandbox runtime (default: node24)
+  VERCEL_SANDBOX_API_BASE_URL?: string; // Override for tests or non-default Vercel API base URL
+  VERCEL_SNAPSHOT_EXPIRATION_MS?: string; // Snapshot expiration in ms; 0 means no expiration
+
+  E2B_API_KEY?: string; // E2B REST API key (X-API-Key header + HMAC derivation)
+  E2B_API_URL?: string; // E2B REST API base URL (default https://api.e2b.app)
+  E2B_TEMPLATE_ID?: string; // Pre-built E2B template ID
+  E2B_SANDBOX_TIMEOUT_SECONDS?: string; // Sandbox TTL in seconds; Hobby plans must set 3300
+  E2B_AUTO_PAUSE?: string; // "true" (default) pauses on TTL expiry (resumable, auto-resumes) instead of killing
+
+  BOAT_API_KEY?: string; // Boat REST API key (Bearer auth + sandbox access password HMAC)
+  BOAT_API_URL?: string; // Boat REST API base URL (default https://boat.dev/api/v1)
+  BOAT_BASE_SNAPSHOT?: string; // Named Boat snapshot built by boat-infra; fresh sandboxes deploy from it
+  BOAT_ORG?: string; // Optional Boat organization wallet sandboxes are billed to
+  BOAT_SANDBOX_TYPE?: string; // Machine size when a session requests no resources: small, default (default), large, xlarge
+
+  EC2_SANDBOX_REGION?: string; // AWS region sandboxes launch in
+  EC2_SANDBOX_AMI_ID?: string; // Base AMI built by packages/ec2-infra
+  EC2_SANDBOX_INSTANCE_TYPE?: string; // Instance type for every sandbox; defaults to DEFAULT_EC2_SANDBOX_INSTANCE_TYPE
+  EC2_SANDBOX_SUBNET_ID?: string; // Subnet sandboxes launch into
+  EC2_SANDBOX_SECURITY_GROUP_ID?: string; // Security group for sandboxes
+  EC2_SANDBOX_INSTANCE_PROFILE_ARN?: string; // Instance profile for sandboxes; its role grants nothing
+  EC2_SANDBOX_CONTROL_PLANE_PRIVATE_HOST?: string; // DNS name resolving, inside the sandboxes' VPC, to the control plane's private address
 
   // Sandbox lifecycle configuration
-  SANDBOX_INACTIVITY_TIMEOUT_MS?: string; // Inactivity timeout in ms (default: 600000 = 10 min)
-  EXECUTION_TIMEOUT_MS?: string; // Max processing time before auto-fail (default: 5400000 = 90 min)
-  CURSOR_ROUTING_ENABLED?: string; // Feature flag: "true" | "false" (default: true)
-  CURSOR_FALLBACK_ENABLED?: string; // Feature flag: "true" | "false" (default: true)
-  CURSOR_FALLBACK_COOLDOWN_MS?: string; // Provider fallback cooldown in ms (default: 900000)
-  CURSOR_CLI_ENABLED?: string; // Feature flag: "true" | "false" (default: true)
-  CURSOR_API_KEY?: string; // Cursor CLI API key for in-sandbox agent auth
-  DOPPLER_TOKEN?: string; // Doppler service token for in-sandbox Doppler CLI auth
+  SANDBOX_INACTIVITY_TIMEOUT_MS?: string; // Inactivity timeout in ms; defaults to DEFAULT_INACTIVITY_CONFIG.timeoutMs
+  SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS?: string; // Unattended inactivity timeout in ms; defaults to DEFAULT_INACTIVITY_CONFIG.unattendedTimeoutMs
+  SANDBOX_BOOT_TIMEOUT_MS?: string; // Longest a connected sandbox may boot before it is failed, in ms; defaults to DEFAULT_BOOT_BUDGET_CONFIG
+  EXECUTION_TIMEOUT_MS?: string; // Max processing time for one message before auto-fail, for sessions and for the automation runs watching them; overridden per session by sandboxTimeoutMs, and falls back to DEFAULT_SANDBOX_TIMEOUT_SECONDS
+  SECRETS_CAP_ENFORCEMENT?: string; // "enforce" (default) fails spawn/build on oversized secret payloads; set "warn" to only log
+  TEAMS_ENFORCEMENT?: string; // "off" | "shadow" (default) | "on"
 
   // Logging
   LOG_LEVEL?: string; // "debug" | "info" | "warn" | "error" (default: "info")
 }
-// Client info (stored in DO memory)
+
+/**
+ * The deployment-wide ports the host supplies. Each field keeps the name of
+ * the Worker binding it stands in for, so services read the same `env` on
+ * every host; the host's composition root builds the record
+ * (`cloudflare/platform.ts` on Workers).
+ */
+export interface Platform {
+  /** The global store. Request paths take it injected and instrumented (`ctx.db`), never from here. */
+  DB: SqlDatabase;
+  /** Delivery to session runtimes, addressed by session id. */
+  SESSION: SessionRuntimeDispatch;
+  /** Short-lived cache for the /repos listing. */
+  REPOS_CACHE: CacheStore;
+  /** Media artifacts: screenshots, uploads, session media. */
+  MEDIA_BUCKET: ObjectStorage;
+  /** EC2 control for the `ec2` sandbox provider; the Node host supplies it when that provider is selected. */
+  EC2_SANDBOXES?: Ec2SandboxApi;
+  /** The slack-bot service, when deployed. */
+  SLACK_BOT?: FetchClient;
+  /** The linear-bot service, when deployed. */
+  LINEAR_BOT?: FetchClient;
+  /** GitHub Autofix queues, read for health metrics only. */
+  AUTOFIX_QUEUE?: QueueMetricsSource;
+  AUTOFIX_DLQ?: QueueMetricsSource;
+  /** Durable background work supplied by every host. */
+  JOBS: Jobs;
+}
+
+/** What the application runs against: its configuration and the platform ports. */
+export interface Env extends EnvConfig, Platform {}
+
+/** Authenticated client state stored in session-runtime memory. */
 export interface ClientInfo {
   participantId: string;
   userId: string;
@@ -114,90 +164,7 @@ export interface ClientInfo {
   status: "active" | "idle" | "away";
   lastSeen: number;
   clientId: string;
-  ws: WebSocket;
-  lastFetchHistoryAt?: number;
-}
-
-export interface SessionResponse {
-  id: string;
-  title: string | null;
-  repoOwner: string;
-  repoName: string;
-  baseBranch: string;
-  branchName: string | null;
-  baseSha: string | null;
-  currentSha: string | null;
-  opencodeSessionId: string | null;
-  cursorSessionId?: string | null;
-  providerMode?: "cursor" | "provider";
-  providerFallbackUntilMs?: number | null;
-  providerFallbackReason?: "unsupported_model" | "cursor_429" | "cursor_quota_exhausted" | null;
-  status: SessionStatus;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface ListSessionsResponse {
-  sessions: SessionResponse[];
-  total: number;
-  hasMore: boolean;
-}
-
-export interface MessageResponse {
-  id: string;
-  authorId: string;
-  content: string;
-  source: MessageSource;
-  status: MessageStatus;
-  createdAt: number;
-  startedAt: number | null;
-  completedAt: number | null;
-}
-
-export interface EventResponse {
-  id: string;
-  type: EventType;
-  data: Record<string, unknown>;
-  messageId: string | null;
-  createdAt: number;
-}
-
-export interface ListEventsResponse {
-  events: EventResponse[];
-  cursor?: string;
-  hasMore: boolean;
-}
-
-export interface ArtifactResponse {
-  id: string;
-  type: ArtifactType;
-  url: string | null;
-  metadata: Record<string, unknown> | null;
-  createdAt: number;
-}
-
-export interface ParticipantResponse {
-  id: string;
-  userId: string;
-  scmLogin: string | null;
-  scmName: string | null;
-  role: ParticipantRole;
-  joinedAt: number;
-}
-
-// GitHub OAuth types
-export interface GitHubUser {
-  id: number;
-  login: string;
-  name: string | null;
-  email: string | null;
-  avatar_url: string;
-}
-
-export interface GitHubTokenResponse {
-  access_token: string;
-  token_type: string;
-  scope: string;
-  refresh_token?: string;
-  expires_in?: number;
+  /** Wall-clock time when this connection's authorization lease expires. */
+  authorizationExpiresAt: number;
+  lastFetchHistoryAtMs?: number;
 }

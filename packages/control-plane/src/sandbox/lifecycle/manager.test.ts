@@ -4,1713 +4,985 @@
  * Uses mocked dependencies to test lifecycle orchestration logic.
  */
 
-import { describe, it, expect, vi } from "vitest";
-import {
-  SandboxLifecycleManager,
-  DEFAULT_LIFECYCLE_CONFIG,
-  type SandboxStorage,
-  type SandboxBroadcaster,
-  type WebSocketManager,
-  type AlarmScheduler,
-  type IdGenerator,
-  type SandboxLifecycleConfig,
-  type RepoImageLookup,
-} from "./manager";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { DEFAULT_LIFECYCLE_CONFIG, type SandboxShutdownLifecycle } from "./manager";
+import { TERMINAL_TOKEN_TTL_SECONDS } from "./sandbox-access";
+import { COMPATIBLE_RUNTIME_VERSION } from "../../image-builds/test-helpers";
 import {
   SandboxProviderError,
-  type SandboxProvider,
+  SandboxLaunchRejectedError,
   type CreateSandboxConfig,
   type CreateSandboxResult,
-  type RestoreConfig,
-  type RestoreResult,
-  type SnapshotConfig,
-  type SnapshotResult,
 } from "../provider";
-import type { SandboxRow, SessionRow } from "../../session/types";
-import type { SandboxStatus } from "../../types";
+import { hashToken } from "../../auth/crypto";
+import type * as AuthCrypto from "../../auth/crypto";
+import {
+  createMockSession,
+  createMockSandbox,
+  createMockStorage,
+  createMockBroadcaster,
+  createMockWebSocketManager,
+  createMockAlarmScheduler,
+  createMockIdGenerator,
+  createMockProvider,
+  createTestConfig,
+  createTestLifecycleManager,
+  createUnmanagedShutdown,
+  createCheckpointShutdown,
+  noLifetime,
+} from "./test-helpers";
 
-// ==================== Mock Factories ====================
-
-function createMockSession(overrides: Partial<SessionRow> = {}): SessionRow {
-  return {
-    id: "session-123",
-    session_name: "test-session",
-    title: "Test Session",
-    repo_owner: "testowner",
-    repo_name: "testrepo",
-    repo_id: 123,
-    base_branch: "main",
-    branch_name: null,
-    base_sha: null,
-    current_sha: null,
-    opencode_session_id: null,
-    cursor_session_id: null,
-    model: "anthropic/claude-sonnet-4-5",
-    reasoning_effort: null,
-    provider_mode: "cursor",
-    provider_fallback_until_ms: null,
-    provider_fallback_reason: null,
-    status: "active",
-    parent_session_id: null,
-    spawn_source: "user" as const,
-    spawn_depth: 0,
-    code_server_enabled: 0,
-    total_cost: 0,
-    sandbox_settings: null,
-    created_at: Date.now() - 60000,
-    updated_at: Date.now(),
-    ...overrides,
-  };
+// Gate for the #1589 admission-race suite: hashToken passes through to the
+// real implementation, but a test can hold the next call open to keep the
+// spawn paused inside its one non-storage await.
+let hashTokenGate: Promise<void> = Promise.resolve();
+let releaseHashTokenGate: () => void = () => {};
+function blockNextHashToken(): void {
+  hashTokenGate = new Promise((resolve) => {
+    releaseHashTokenGate = resolve;
+  });
 }
-
-function createMockSandbox(
-  overrides: Partial<SandboxRow & { spawn_failure_count: number; last_spawn_failure: number }> = {}
-): SandboxRow & { spawn_failure_count: number; last_spawn_failure: number } {
+vi.mock("../../auth/crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof AuthCrypto>();
   return {
-    id: "sandbox-123",
-    modal_sandbox_id: "sandbox-testowner-testrepo-123",
-    modal_object_id: "modal-obj-123",
-    snapshot_id: null,
-    snapshot_image_id: null,
-    auth_token: "auth-token-123",
-    auth_token_hash: "auth-token-hash-123",
-    status: "ready",
-    git_sync_status: "completed",
-    last_heartbeat: Date.now() - 10000,
-    last_activity: Date.now() - 30000,
-    last_spawn_error: null,
-    last_spawn_error_at: null,
-    code_server_url: null,
-    code_server_password: null,
-    tunnel_urls: null,
-    ttyd_url: null,
-    ttyd_token: null,
-    created_at: Date.now() - 60000,
-    spawn_failure_count: 0,
-    last_spawn_failure: 0,
-    ...overrides,
-  };
-}
-
-function createMockStorage(
-  session: SessionRow | null = createMockSession(),
-  sandbox:
-    | (SandboxRow & { spawn_failure_count: number; last_spawn_failure: number })
-    | null = createMockSandbox(),
-  userEnvVars: Record<string, string> | undefined = undefined,
-  mcpConfig: Record<string, unknown> | undefined = undefined
-): SandboxStorage & { calls: string[] } {
-  const calls: string[] = [];
-
-  return {
-    calls,
-    getSandbox: vi.fn(() => {
-      calls.push("getSandbox");
-      return sandbox;
-    }),
-    getSandboxWithCircuitBreaker: vi.fn(() => {
-      calls.push("getSandboxWithCircuitBreaker");
-      return sandbox;
-    }),
-    getSession: vi.fn(() => {
-      calls.push("getSession");
-      return session;
-    }),
-    getUserEnvVars: vi.fn(async () => {
-      calls.push("getUserEnvVars");
-      return userEnvVars;
-    }),
-    getMcpConfig: vi.fn(async () => {
-      calls.push("getMcpConfig");
-      return mcpConfig;
-    }),
-    updateSandboxStatus: vi.fn((status: SandboxStatus) => {
-      calls.push(`updateSandboxStatus:${status}`);
-      if (sandbox) sandbox.status = status;
-    }),
-    updateSandboxForSpawn: vi.fn((data) => {
-      calls.push("updateSandboxForSpawn");
-      if (sandbox) {
-        sandbox.status = data.status;
-        sandbox.created_at = data.createdAt;
-        sandbox.auth_token_hash = data.authTokenHash;
-        sandbox.auth_token = null;
-        sandbox.modal_sandbox_id = data.modalSandboxId;
-      }
-    }),
-    updateSandboxModalObjectId: vi.fn((id: string) => {
-      calls.push(`updateSandboxModalObjectId:${id}`);
-      if (sandbox) sandbox.modal_object_id = id;
-    }),
-    updateSandboxSnapshotImageId: vi.fn((sandboxId: string, imageId: string) => {
-      calls.push(`updateSandboxSnapshotImageId:${imageId}`);
-      if (sandbox) sandbox.snapshot_image_id = imageId;
-    }),
-    updateSandboxLastActivity: vi.fn((timestamp: number) => {
-      calls.push("updateSandboxLastActivity");
-      if (sandbox) sandbox.last_activity = timestamp;
-    }),
-    incrementCircuitBreakerFailure: vi.fn((timestamp: number) => {
-      calls.push("incrementCircuitBreakerFailure");
-      if (sandbox) {
-        sandbox.spawn_failure_count++;
-        sandbox.last_spawn_failure = timestamp;
-      }
-    }),
-    resetCircuitBreaker: vi.fn(() => {
-      calls.push("resetCircuitBreaker");
-      if (sandbox) {
-        sandbox.spawn_failure_count = 0;
-        sandbox.last_spawn_failure = 0;
-      }
-    }),
-    setLastSpawnError: vi.fn((error: string | null, timestamp: number | null) => {
-      calls.push(`setLastSpawnError:${error ?? "null"}`);
-      if (sandbox) {
-        sandbox.last_spawn_error = error;
-        sandbox.last_spawn_error_at = timestamp;
-      }
-    }),
-    updateSandboxCodeServer: vi.fn(async (url: string, password: string) => {
-      calls.push(`updateSandboxCodeServer:${url}`);
-      if (sandbox) {
-        sandbox.code_server_url = url;
-        sandbox.code_server_password = password;
-      }
-    }),
-    clearSandboxCodeServer: vi.fn(() => {
-      calls.push("clearSandboxCodeServer");
-      if (sandbox) {
-        sandbox.code_server_url = null;
-        sandbox.code_server_password = null;
-      }
-    }),
-    updateSandboxTunnelUrls: vi.fn(async (urls: Record<string, string>) => {
-      calls.push(`updateSandboxTunnelUrls`);
-      if (sandbox) {
-        sandbox.tunnel_urls = JSON.stringify(urls);
-      }
-    }),
-    clearSandboxTunnelUrls: vi.fn(() => {
-      calls.push("clearSandboxTunnelUrls");
-      if (sandbox) {
-        sandbox.tunnel_urls = null;
-      }
-    }),
-    updateSandboxTtyd: vi.fn(async (url: string, token: string) => {
-      calls.push("updateSandboxTtyd");
-      if (sandbox) {
-        sandbox.ttyd_url = url;
-        sandbox.ttyd_token = token;
-      }
-    }),
-    clearSandboxTtyd: vi.fn(() => {
-      calls.push("clearSandboxTtyd");
-      if (sandbox) {
-        sandbox.ttyd_url = null;
-        sandbox.ttyd_token = null;
-      }
+    ...actual,
+    hashToken: vi.fn(async (token: string) => {
+      await hashTokenGate;
+      return actual.hashToken(token);
     }),
   };
-}
-
-function createMockBroadcaster(): SandboxBroadcaster & { messages: object[] } {
-  const messages: object[] = [];
-  return {
-    messages,
-    broadcast: vi.fn((message: object) => {
-      messages.push(message);
-    }),
-  };
-}
-
-function createMockWebSocketManager(
-  hasSandboxWs = false,
-  clientCount = 0
-): WebSocketManager & { sendCalls: object[] } {
-  const sendCalls: object[] = [];
-  return {
-    sendCalls,
-    getSandboxWebSocket: vi.fn(() => (hasSandboxWs ? ({} as WebSocket) : null)),
-    closeSandboxWebSocket: vi.fn(),
-    sendToSandbox: vi.fn((message: object) => {
-      sendCalls.push(message);
-      return true;
-    }),
-    getConnectedClientCount: vi.fn(() => clientCount),
-  };
-}
-
-function createMockAlarmScheduler(): AlarmScheduler & { alarms: number[] } {
-  const alarms: number[] = [];
-  return {
-    alarms,
-    scheduleAlarm: vi.fn(async (timestamp: number) => {
-      alarms.push(timestamp);
-    }),
-  };
-}
-
-function createMockIdGenerator(): IdGenerator {
-  let counter = 0;
-  return {
-    generateId: vi.fn(() => `generated-id-${++counter}`),
-  };
-}
-
-function createMockProvider(
-  overrides: Partial<{
-    createSandbox: (config: CreateSandboxConfig) => Promise<CreateSandboxResult>;
-    restoreFromSnapshot: (config: RestoreConfig) => Promise<RestoreResult>;
-    takeSnapshot: (config: SnapshotConfig) => Promise<SnapshotResult>;
-  }> = {}
-): SandboxProvider {
-  return {
-    name: "mock",
-    capabilities: {
-      supportsSnapshots: true,
-      supportsRestore: true,
-      supportsWarm: true,
-    },
-    createSandbox:
-      overrides.createSandbox ||
-      vi.fn(async (config: CreateSandboxConfig) => ({
-        sandboxId: config.sandboxId,
-        providerObjectId: "provider-obj-123",
-        status: "connecting",
-        createdAt: Date.now(),
-      })),
-    restoreFromSnapshot:
-      overrides.restoreFromSnapshot ||
-      vi.fn(async (config: RestoreConfig) => ({
-        success: true,
-        sandboxId: config.sandboxId,
-      })),
-    takeSnapshot:
-      overrides.takeSnapshot ||
-      vi.fn(async () => ({
-        success: true,
-        imageId: "snapshot-img-123",
-      })),
-  };
-}
-
-function createTestConfig(): SandboxLifecycleConfig {
-  return {
-    ...DEFAULT_LIFECYCLE_CONFIG,
-    controlPlaneUrl: "https://test.workers.dev",
-    model: "anthropic/claude-sonnet-4-5",
-  };
-}
-
-// ==================== Tests ====================
+});
 
 describe("SandboxLifecycleManager", () => {
+  describe("readiness timing", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("logs the generation-to-receipt boundary only after the readiness commit", () => {
+      const output = vi.spyOn(console, "log").mockImplementation(() => {});
+      const sandbox = createMockSandbox({ status: "connecting", created_at: 1_000 });
+      const storage = createMockStorage(createMockSession(), sandbox);
+      vi.mocked(storage.markSandboxReady).mockReturnValueOnce(true).mockReturnValue(false);
+      const manager = createTestLifecycleManager(
+        createMockProvider(),
+        storage,
+        storage,
+        createMockBroadcaster(),
+        createMockWebSocketManager(),
+        createMockAlarmScheduler(),
+        createMockIdGenerator(),
+        createUnmanagedShutdown(),
+        { ...createTestConfig(), getSessionId: () => "session-123" }
+      );
+
+      expect(manager.onRuntimeReady(1_750, "opencode")).toBe(true);
+      // Replay/reconnect or a rejected generation must not emit another sample.
+      expect(manager.onRuntimeReady(9_000, "opencode")).toBe(false);
+      const events = output.mock.calls
+        .map(([line]) => JSON.parse(String(line)))
+        .filter((event) => event.msg === "sandbox.ready");
+      expect(events).toEqual([
+        expect.objectContaining({
+          session_id: "session-123",
+          sandbox_id: sandbox.modal_sandbox_id,
+          generation_created_at_ms: 1_000,
+          generation_to_ready_ms: 750,
+          harness: "opencode",
+        }),
+      ]);
+      expect(storage.markSandboxReady).toHaveBeenCalledWith({
+        sandboxId: sandbox.modal_sandbox_id,
+        createdAt: 1_000,
+      });
+    });
+  });
+
   describe("spawnSandbox", () => {
-    it("spawns when all conditions pass", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const alarmScheduler = createMockAlarmScheduler();
-      const idGenerator = createMockIdGenerator();
-      const provider = createMockProvider();
+    it.each([
+      ["spawn", "public-session-name"],
+      ["restore", null],
+    ] as const)("signs %s terminal claims with the launch auth key", async (kind, sessionName) => {
+      const nowMs = 1_700_000_000_123;
+      const clock = vi.spyOn(Date, "now").mockReturnValue(nowMs);
+      try {
+        const session = createMockSession({
+          session_name: sessionName,
+          sandbox_settings: JSON.stringify({ terminalEnabled: true }),
+        });
+        const sandbox = createMockSandbox({
+          status: kind === "spawn" ? "pending" : "stopped",
+          snapshot_image_id: kind === "restore" ? "saved-image" : null,
+          snapshot_runtime_version: kind === "restore" ? COMPATIBLE_RUNTIME_VERSION : null,
+        });
+        const storage = createMockStorage(session, sandbox);
+        const ttydUrl = `https://terminal.test/${kind}`;
+        const provider = createMockProvider({
+          createSandbox: vi.fn(async (config) => ({
+            sandboxId: config.sandboxId,
+            providerObjectId: "fresh-source",
+            createdAt: nowMs,
+            lifetime: noLifetime(),
+            ttydUrl,
+          })),
+          restoreFromSnapshot: vi.fn(async (config) => ({
+            success: true as const,
+            sandboxId: config.sandboxId,
+            providerObjectId: "restored-source",
+            lifetime: noLifetime(),
+            ttydUrl,
+          })),
+        });
+        const manager = createTestLifecycleManager(
+          provider,
+          storage,
+          storage,
+          createMockBroadcaster(),
+          createMockWebSocketManager(false),
+          createMockAlarmScheduler(),
+          createMockIdGenerator(),
+          createUnmanagedShutdown(),
+          createTestConfig()
+        );
 
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        alarmScheduler,
-        idGenerator,
-        createTestConfig()
-      );
+        await manager.spawnSandbox();
 
-      await manager.spawnSandbox();
-
-      expect(provider.createSandbox).toHaveBeenCalled();
-      expect(storage.calls).toContain("updateSandboxForSpawn");
-      expect(storage.calls).toContain("updateSandboxStatus:connecting");
-      expect(
-        broadcaster.messages.some((m) => (m as { type: string }).type === "sandbox_status")
-      ).toBe(true);
+        const launch =
+          kind === "spawn"
+            ? vi.mocked(provider.createSandbox).mock.calls[0][0]
+            : vi.mocked(provider.restoreFromSnapshot!).mock.calls[0][0];
+        const token = sandbox.ttyd_token;
+        expect(token).toEqual(expect.any(String));
+        const [header, body, signature] = token!.split(".");
+        expect(JSON.parse(atob(header))).toEqual({ alg: "HS256", typ: "JWT" });
+        expect(JSON.parse(atob(body.replace(/-/g, "+").replace(/_/g, "/")))).toEqual({
+          sub: session.session_name || session.id,
+          sid: launch.sandboxId,
+          iat: Math.floor(nowMs / 1000),
+          exp: Math.floor(nowMs / 1000) + TERMINAL_TOKEN_TTL_SECONDS,
+        });
+        const key = await crypto.subtle.importKey(
+          "raw",
+          new TextEncoder().encode(launch.sandboxAuthToken),
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["verify"]
+        );
+        expect(
+          await crypto.subtle.verify(
+            "HMAC",
+            key,
+            Uint8Array.from(atob(signature.replace(/-/g, "+").replace(/_/g, "/")), (character) =>
+              character.charCodeAt(0)
+            ),
+            new TextEncoder().encode(`${header}.${body}`)
+          )
+        ).toBe(true);
+        expect(launch.sessionId).toBe(session.session_name || session.id);
+        expect(storage.commitProviderAccess).toHaveBeenCalledExactlyOnceWith(
+          { sandboxId: launch.sandboxId, createdAt: nowMs },
+          expect.objectContaining({ ttyd: { url: ttydUrl, token } }),
+          undefined,
+          true
+        );
+        expect(sandbox.ttyd_url).toBe(ttydUrl);
+      } finally {
+        clock.mockRestore();
+      }
     });
 
-    it("schedules connecting timeout alarm after spawn", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const alarmScheduler = createMockAlarmScheduler();
-      const config = createTestConfig();
+    it.each([
+      { kind: "spawn", clockOffsetMs: 0 },
+      { kind: "spawn", clockOffsetMs: -1_000 },
+      { kind: "restore", clockOffsetMs: 0 },
+      { kind: "restore", clockOffsetMs: -1_000 },
+    ] as const)(
+      "$kind reservations strictly advance the persisted generation (clock offset $clockOffsetMs ms)",
+      async ({ kind, clockOffsetMs }) => {
+        const previousCreatedAt = 1_700_000_000_000;
+        const clock = vi.spyOn(Date, "now").mockReturnValue(previousCreatedAt + clockOffsetMs);
+        try {
+          const sandbox = createMockSandbox({
+            status: "stopped",
+            created_at: previousCreatedAt,
+            snapshot_image_id: kind === "restore" ? "saved-image" : null,
+            snapshot_runtime_version: kind === "restore" ? COMPATIBLE_RUNTIME_VERSION : null,
+          });
+          const storage = createMockStorage(createMockSession(), sandbox);
+          const provider = createMockProvider();
+          const manager = createTestLifecycleManager(
+            provider,
+            storage,
+            storage,
+            createMockBroadcaster(),
+            createMockWebSocketManager(false),
+            createMockAlarmScheduler(),
+            createMockIdGenerator(),
+            createUnmanagedShutdown(),
+            createTestConfig()
+          );
 
-      const manager = new SandboxLifecycleManager(
-        createMockProvider(),
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(false),
-        alarmScheduler,
-        createMockIdGenerator(),
-        config
-      );
+          await manager.spawnSandbox();
 
-      const before = Date.now();
-      await manager.spawnSandbox();
-      const after = Date.now();
+          expect(sandbox.created_at).toBe(previousCreatedAt + 1);
+          const launch = vi.mocked(
+            kind === "spawn" ? provider.createSandbox : provider.restoreFromSnapshot!
+          ).mock.calls[0][0];
+          expect(launch.generationCreatedAtMs).toBe(sandbox.created_at);
+          expect(launch.sandboxId).toMatch(new RegExp(`-${sandbox.created_at}$`));
+        } finally {
+          clock.mockRestore();
+        }
+      }
+    );
+  });
+});
 
-      expect(alarmScheduler.alarms.length).toBe(1);
-      const scheduledTime = alarmScheduler.alarms[0];
-      expect(scheduledTime).toBeGreaterThanOrEqual(before + config.connectingTimeout.timeoutMs);
-      expect(scheduledTime).toBeLessThanOrEqual(after + config.connectingTimeout.timeoutMs);
-    });
+describe("status writes after a provider await (COL-99)", () => {
+  // The provider call is a non-storage await: the alarm, a bridge connect, or
+  // a cancel can move the sandbox row while it is in flight, and that verdict
+  // stands over the attempt's own late write.
+  function harness(
+    sandbox: ReturnType<typeof createMockSandbox>,
+    createSandbox: (config: CreateSandboxConfig) => Promise<CreateSandboxResult>
+  ) {
+    const storage = createMockStorage(createMockSession(), sandbox);
+    const broadcaster = createMockBroadcaster();
+    const manager = createTestLifecycleManager(
+      createMockProvider({ createSandbox }),
+      storage,
+      storage,
+      broadcaster,
+      createMockWebSocketManager(false),
+      createMockAlarmScheduler(),
+      createMockIdGenerator(),
+      createUnmanagedShutdown(),
+      createTestConfig()
+    );
+    return { storage, broadcaster, manager };
+  }
 
-    it("passes user env vars to provider", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const userEnvVars = { DATABASE_URL: "postgres://example" };
-      const storage = createMockStorage(createMockSession(), sandbox, userEnvVars);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const alarmScheduler = createMockAlarmScheduler();
-      const idGenerator = createMockIdGenerator();
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        alarmScheduler,
-        idGenerator,
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(provider.createSandbox).toHaveBeenCalledWith(
-        expect.objectContaining({
-          userEnvVars: expect.objectContaining(userEnvVars),
-        })
-      );
-    });
-
-    it("passes MCP config to provider", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const mcpConfig = {
-        mcpServers: {
-          local: { transport: "stdio", command: "node", args: ["server.js"] },
-        },
+  it("retains a late handle for an unfenced failed generation the provider cannot stop", async () => {
+    const sandbox = createMockSandbox({ status: "failed" });
+    const { storage, broadcaster, manager } = harness(sandbox, async (config) => {
+      // Connecting timeout fired: the alarm failed the attempt and told the user.
+      sandbox.status = "failed";
+      return {
+        sandboxId: config.sandboxId,
+        providerObjectId: "provider-obj-late",
+        status: "connecting",
+        createdAt: Date.now(),
+        lifetime: noLifetime(),
       };
-      const storage = createMockStorage(createMockSession(), sandbox, undefined, mcpConfig);
-      const provider = createMockProvider();
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(storage.calls).toContain("getMcpConfig");
-      expect(provider.createSandbox).toHaveBeenCalledWith(expect.objectContaining({ mcpConfig }));
     });
 
-    it("respects circuit breaker blocking", async () => {
-      const now = Date.now();
+    await manager.spawnSandbox();
+
+    expect(sandbox.status).toBe("failed");
+    expect(storage.calls).toContain("commitProviderStartup");
+    expect(broadcaster.messages).not.toContainEqual({
+      type: "sandbox_status",
+      status: "connecting",
+    });
+    // The provider-side sandbox exists and a later stop needs its handle.
+    expect(sandbox.modal_object_id).toBe("provider-obj-late");
+  });
+
+  it("re-drives the queue once a launch the watchdog failed mid-provider-call settles", async () => {
+    // The in-flight launch holds startup admission when the watchdog fires, so
+    // the alarm's queue pump is refused and a replacement spawn would skip.
+    vi.useFakeTimers();
+    try {
       const sandbox = createMockSandbox({
         status: "pending",
-        spawn_failure_count: 3,
-        last_spawn_failure: now - 60000, // 1 minute ago, within 5 min window
+        last_heartbeat: null,
+        modal_object_id: null,
       });
       const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(provider.createSandbox).not.toHaveBeenCalled();
-      expect(
-        broadcaster.messages.some((m) => (m as { type: string }).type === "sandbox_error")
-      ).toBe(true);
-    });
-
-    it("resets circuit breaker when window passes", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "pending",
-        created_at: now - 60000,
-        spawn_failure_count: 3,
-        last_spawn_failure: now - 6 * 60 * 1000, // 6 minutes ago, outside 5 min window
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(storage.calls).toContain("resetCircuitBreaker");
-      expect(provider.createSandbox).toHaveBeenCalled();
-    });
-
-    it("restores from snapshot when available", async () => {
-      const sandbox = createMockSandbox({
-        status: "stopped",
-        snapshot_image_id: "img-abc123",
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(provider.restoreFromSnapshot).toHaveBeenCalled();
-      expect(provider.createSandbox).not.toHaveBeenCalled();
-    });
-
-    it("passes MCP config when restoring from snapshot", async () => {
-      const sandbox = createMockSandbox({ status: "stopped", snapshot_image_id: "img-abc123" });
-      const mcpConfig = {
-        mcpServers: {
-          remote: { transport: "http", url: "https://example.com/mcp" },
-        },
-      };
-      const storage = createMockStorage(createMockSession(), sandbox, undefined, mcpConfig);
-      const provider = createMockProvider();
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(provider.restoreFromSnapshot).toHaveBeenCalledWith(
-        expect.objectContaining({ mcpConfig })
-      );
-    });
-
-    it("schedules connecting timeout alarm after restore", async () => {
-      const sandbox = createMockSandbox({
-        status: "stopped",
-        snapshot_image_id: "img-abc123",
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const alarmScheduler = createMockAlarmScheduler();
-      const config = createTestConfig();
-
-      const manager = new SandboxLifecycleManager(
-        createMockProvider(),
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(false),
-        alarmScheduler,
-        createMockIdGenerator(),
-        config
-      );
-
-      const before = Date.now();
-      await manager.spawnSandbox();
-      const after = Date.now();
-
-      expect(alarmScheduler.alarms.length).toBe(1);
-      const scheduledTime = alarmScheduler.alarms[0];
-      expect(scheduledTime).toBeGreaterThanOrEqual(before + config.connectingTimeout.timeoutMs);
-      expect(scheduledTime).toBeLessThanOrEqual(after + config.connectingTimeout.timeoutMs);
-    });
-
-    it("stores providerObjectId after successful restore for future snapshots", async () => {
-      const sandbox = createMockSandbox({
-        status: "stopped",
-        snapshot_image_id: "img-abc123",
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider({
-        restoreFromSnapshot: vi.fn(async (config: RestoreConfig) => ({
-          success: true,
-          sandboxId: config.sandboxId,
-          providerObjectId: "new-modal-obj-after-restore",
-        })),
-      });
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      // Verify providerObjectId was stored for future snapshots
-      expect(storage.calls).toContain("updateSandboxModalObjectId:new-modal-obj-after-restore");
-    });
-
-    it("resets isSpawningSandbox flag after restore throws error", async () => {
-      const sandbox = createMockSandbox({
-        status: "stopped",
-        snapshot_image_id: "img-abc123",
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider({
-        restoreFromSnapshot: vi.fn(async () => {
-          throw new SandboxProviderError("Network timeout", "transient");
-        }),
-      });
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      // Before spawn, should not be spawning
-      expect(manager.isSpawning()).toBe(false);
-
-      await manager.spawnSandbox();
-
-      // After failed restore, isSpawning should be reset to false
-      expect(manager.isSpawning()).toBe(false);
-      expect(storage.calls).toContain("updateSandboxStatus:failed");
-    });
-
-    it("resets isSpawningSandbox flag after restore returns failure", async () => {
-      const sandbox = createMockSandbox({
-        status: "stopped",
-        snapshot_image_id: "img-abc123",
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider({
-        restoreFromSnapshot: vi.fn(
-          async (): Promise<RestoreResult> => ({
-            success: false,
-            error: "Snapshot not found",
-          })
-        ),
-      });
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      // Before spawn, should not be spawning
-      expect(manager.isSpawning()).toBe(false);
-
-      await manager.spawnSandbox();
-
-      // After failed restore (success=false), isSpawning should be reset to false
-      expect(manager.isSpawning()).toBe(false);
-      expect(storage.calls).toContain("updateSandboxStatus:failed");
-      expect(
-        broadcaster.messages.some(
-          (m) => (m as { type: string; error?: string }).error === "Snapshot not found"
+      let resolveCreate!: (result: CreateSandboxResult) => void;
+      const createSandbox = vi
+        .fn<(config: CreateSandboxConfig) => Promise<CreateSandboxResult>>()
+        .mockImplementationOnce(
+          () =>
+            new Promise<CreateSandboxResult>((resolve) => {
+              resolveCreate = resolve;
+            })
         )
-      ).toBe(true);
-    });
-
-    it("updates status correctly through lifecycle", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      // Should go: pending -> spawning -> connecting
-      const statusCalls = storage.calls.filter((c) => c.startsWith("updateSandbox"));
-      expect(statusCalls).toContain("updateSandboxForSpawn");
-      expect(statusCalls).toContain("updateSandboxStatus:connecting");
-    });
-
-    it("handles provider errors and increments failure count for permanent errors", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider({
-        createSandbox: vi.fn(async () => {
-          throw new SandboxProviderError("Auth failed", "permanent");
-        }),
-      });
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(storage.calls).toContain("incrementCircuitBreakerFailure");
-      expect(storage.calls).toContain("updateSandboxStatus:failed");
-    });
-
-    it("does not increment circuit breaker for transient errors", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider({
-        createSandbox: vi.fn(async () => {
-          throw new SandboxProviderError("Network timeout", "transient");
-        }),
-      });
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(storage.calls).not.toContain("incrementCircuitBreakerFailure");
-      expect(storage.calls).toContain("updateSandboxStatus:failed");
-    });
-
-    it("skips spawn when already spawning", async () => {
-      const sandbox = createMockSandbox({ status: "spawning" });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(provider.createSandbox).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("triggerSnapshot", () => {
-    it("takes snapshot when provider supports it", async () => {
-      const sandbox = createMockSandbox({ status: "ready" });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        createMockWebSocketManager(),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.triggerSnapshot("test_reason");
-
-      expect(provider.takeSnapshot).toHaveBeenCalled();
-      expect(storage.calls).toContain("updateSandboxSnapshotImageId:snapshot-img-123");
-      expect(
-        broadcaster.messages.some((m) => (m as { type: string }).type === "snapshot_saved")
-      ).toBe(true);
-    });
-
-    it("skips when provider does not support snapshots", async () => {
-      const sandbox = createMockSandbox();
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const provider: SandboxProvider = {
-        name: "no-snapshot",
-        capabilities: { supportsSnapshots: false, supportsRestore: false, supportsWarm: false },
-        createSandbox: vi.fn(),
-        // No takeSnapshot method
-      };
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        createMockWebSocketManager(),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.triggerSnapshot("test_reason");
-
-      // Should not crash, just skip
-      expect(storage.calls).not.toContain("updateSandboxSnapshotImageId");
-    });
-
-    it("stores returned imageId", async () => {
-      const sandbox = createMockSandbox({ status: "ready" });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const provider = createMockProvider({
-        takeSnapshot: vi.fn(async () => ({
-          success: true,
-          imageId: "custom-snapshot-id",
-        })),
-      });
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        createMockWebSocketManager(),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.triggerSnapshot("execution_complete");
-
-      expect(storage.calls).toContain("updateSandboxSnapshotImageId:custom-snapshot-id");
-    });
-
-    it("handles snapshot errors gracefully", async () => {
-      const sandbox = createMockSandbox({ status: "ready" });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const provider = createMockProvider({
-        takeSnapshot: vi.fn(async () => ({
-          success: false,
-          error: "Snapshot failed",
-        })),
-      });
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        createMockWebSocketManager(),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      // Should not throw
-      await manager.triggerSnapshot("test");
-
-      expect(storage.calls).not.toContain("updateSandboxSnapshotImageId");
-    });
-  });
-
-  describe("handleAlarm", () => {
-    it("detects heartbeat timeout and sets stale", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "ready",
-        last_heartbeat: now - 100000, // 100 seconds ago, past 90s timeout
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager();
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.handleAlarm();
-
-      expect(storage.calls).toContain("updateSandboxStatus:stale");
-      expect(broadcaster.messages.some((m) => (m as { status?: string }).status === "stale")).toBe(
-        true
-      );
-      expect(wsManager.sendToSandbox).toHaveBeenCalledWith({ type: "shutdown" });
-      expect(wsManager.closeSandboxWebSocket).toHaveBeenCalledWith(1000, "Heartbeat stale");
-    });
-
-    it("handles inactivity timeout", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "ready",
-        last_heartbeat: now - 10000, // Recent heartbeat
-        last_activity: now - 11 * 60 * 1000, // 11 minutes ago, past 10 min timeout
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false, 0); // No clients
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.handleAlarm();
-
-      expect(storage.calls).toContain("updateSandboxStatus:stopped");
-      expect(wsManager.sendToSandbox).toHaveBeenCalledWith({ type: "shutdown" });
-    });
-
-    it("extends timeout when clients connected", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "ready",
-        last_heartbeat: now - 10000,
-        last_activity: now - 11 * 60 * 1000, // Past timeout
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false, 2); // 2 clients connected
-      const alarmScheduler = createMockAlarmScheduler();
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        alarmScheduler,
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.handleAlarm();
-
-      // Should extend, not timeout
-      expect(storage.calls).not.toContain("updateSandboxStatus:stopped");
-      expect(alarmScheduler.alarms.length).toBe(1);
-      expect(
-        broadcaster.messages.some((m) => (m as { type: string }).type === "sandbox_warning")
-      ).toBe(true);
-    });
-
-    it("schedules next alarm correctly", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "ready",
-        last_heartbeat: now - 10000,
-        last_activity: now - 5 * 60 * 1000, // 5 minutes ago, not yet timed out
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false, 0);
-      const alarmScheduler = createMockAlarmScheduler();
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        alarmScheduler,
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.handleAlarm();
-
-      expect(storage.calls).not.toContain("updateSandboxStatus:stopped");
-      expect(alarmScheduler.alarms.length).toBe(1);
-    });
-
-    it("triggers snapshot before stopping", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "ready",
-        last_heartbeat: now - 10000,
-        last_activity: now - 11 * 60 * 1000, // Past timeout
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false, 0);
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.handleAlarm();
-
-      expect(provider.takeSnapshot).toHaveBeenCalled();
-    });
-
-    it("calls onSandboxTerminating callback on heartbeat stale", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "ready",
-        last_heartbeat: now - 100000, // Past 90s timeout
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const onSandboxTerminating = vi.fn().mockResolvedValue(undefined);
-
-      const manager = new SandboxLifecycleManager(
-        createMockProvider(),
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig(),
-        { onSandboxTerminating }
-      );
-
-      await manager.handleAlarm();
-
-      expect(onSandboxTerminating).toHaveBeenCalledOnce();
-    });
-
-    it("calls onSandboxTerminating callback on inactivity timeout", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "ready",
-        last_heartbeat: now - 10000, // Recent heartbeat
-        last_activity: now - 11 * 60 * 1000, // Past 10 min timeout
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const onSandboxTerminating = vi.fn().mockResolvedValue(undefined);
-
-      const manager = new SandboxLifecycleManager(
-        createMockProvider(),
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(false, 0), // No clients
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig(),
-        { onSandboxTerminating }
-      );
-
-      await manager.handleAlarm();
-
-      expect(onSandboxTerminating).toHaveBeenCalledOnce();
-    });
-
-    it("does not call onSandboxTerminating when no callback provided", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "ready",
-        last_heartbeat: now - 100000, // Past timeout
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-
-      // No callbacks - should not throw
-      const manager = new SandboxLifecycleManager(
-        createMockProvider(),
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.handleAlarm();
-      expect(storage.calls).toContain("updateSandboxStatus:stale");
-    });
-
-    it("detects connecting timeout and sets failed", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "connecting" as SandboxStatus,
-        created_at: now - 130_000, // 130s ago, past 120s timeout
-        last_heartbeat: null,
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        createMockWebSocketManager(),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.handleAlarm();
-
-      expect(storage.calls).toContain("updateSandboxStatus:failed");
-      expect(storage.calls).toContain("clearSandboxCodeServer");
-      expect(broadcaster.messages.some((m) => (m as { status?: string }).status === "failed")).toBe(
-        true
-      );
-      expect(
-        broadcaster.messages.some((m) => (m as { type?: string }).type === "sandbox_error")
-      ).toBe(true);
-      // Should NOT trigger snapshot (nothing to snapshot)
-      expect(provider.takeSnapshot).not.toHaveBeenCalled();
-    });
-
-    it("does not timeout connecting sandbox within timeout window", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "connecting" as SandboxStatus,
-        created_at: now - 30_000, // 30s ago, well within 120s timeout
-        last_heartbeat: null,
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const alarmScheduler = createMockAlarmScheduler();
-
-      const manager = new SandboxLifecycleManager(
-        createMockProvider(),
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(),
-        alarmScheduler,
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.handleAlarm();
-
-      expect(storage.calls).not.toContain("updateSandboxStatus:failed");
-      // Should schedule a follow-up alarm
-      expect(alarmScheduler.alarms.length).toBe(1);
-    });
-
-    it("calls onSandboxTerminating callback on connecting timeout", async () => {
-      const now = Date.now();
-      const sandbox = createMockSandbox({
-        status: "connecting" as SandboxStatus,
-        created_at: now - 130_000,
-        last_heartbeat: null,
-      });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const onSandboxTerminating = vi.fn().mockResolvedValue(undefined);
-
-      const manager = new SandboxLifecycleManager(
-        createMockProvider(),
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig(),
-        { onSandboxTerminating }
-      );
-
-      await manager.handleAlarm();
-
-      expect(onSandboxTerminating).toHaveBeenCalledOnce();
-    });
-  });
-
-  describe("scheduleDisconnectCheck", () => {
-    it("schedules alarm at heartbeat timeout from now", async () => {
-      const storage = createMockStorage();
-      const alarmScheduler = createMockAlarmScheduler();
-      const config = createTestConfig();
-
-      const manager = new SandboxLifecycleManager(
-        createMockProvider(),
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(),
-        alarmScheduler,
-        createMockIdGenerator(),
-        config
-      );
-
-      const before = Date.now();
-      await manager.scheduleDisconnectCheck();
-      const after = Date.now();
-
-      expect(alarmScheduler.alarms.length).toBe(1);
-      const alarmTime = alarmScheduler.alarms[0];
-      // Should be approximately now + heartbeat.timeoutMs (90s)
-      expect(alarmTime).toBeGreaterThanOrEqual(before + config.heartbeat.timeoutMs);
-      expect(alarmTime).toBeLessThanOrEqual(after + config.heartbeat.timeoutMs);
-    });
-  });
-
-  describe("warmSandbox", () => {
-    it("skips when sandbox already connected", async () => {
-      const sandbox = createMockSandbox({ status: "ready" });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(true); // Has WebSocket
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.warmSandbox();
-
-      expect(provider.createSandbox).not.toHaveBeenCalled();
-    });
-
-    it("skips when status is spawning", async () => {
-      const sandbox = createMockSandbox({ status: "spawning" });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.warmSandbox();
-
-      expect(provider.createSandbox).not.toHaveBeenCalled();
-    });
-
-    it("calls spawnSandbox when conditions pass", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const wsManager = createMockWebSocketManager(false);
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        wsManager,
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.warmSandbox();
-
-      expect(
-        broadcaster.messages.some((m) => (m as { type: string }).type === "sandbox_warming")
-      ).toBe(true);
-      expect(provider.createSandbox).toHaveBeenCalled();
-    });
-  });
-
-  describe("updateLastActivity", () => {
-    it("updates storage", () => {
-      const sandbox = createMockSandbox();
-      const storage = createMockStorage(createMockSession(), sandbox);
-
-      const manager = new SandboxLifecycleManager(
-        createMockProvider(),
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      const timestamp = Date.now();
-      manager.updateLastActivity(timestamp);
-
-      expect(storage.calls).toContain("updateSandboxLastActivity");
-    });
-  });
-
-  describe("scheduleInactivityCheck", () => {
-    it("schedules alarm at correct time", async () => {
-      const sandbox = createMockSandbox();
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const alarmScheduler = createMockAlarmScheduler();
-      const config = createTestConfig();
-
-      const manager = new SandboxLifecycleManager(
-        createMockProvider(),
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(),
-        alarmScheduler,
-        createMockIdGenerator(),
-        config
-      );
-
-      const beforeTime = Date.now();
-      await manager.scheduleInactivityCheck();
-      const afterTime = Date.now();
-
-      expect(alarmScheduler.alarms.length).toBe(1);
-      const scheduledTime = alarmScheduler.alarms[0];
-      expect(scheduledTime).toBeGreaterThanOrEqual(beforeTime + config.inactivity.timeoutMs);
-      expect(scheduledTime).toBeLessThanOrEqual(afterTime + config.inactivity.timeoutMs);
-    });
-  });
-
-  describe("repo image lookup in doSpawn", () => {
-    it("passes repoImageId when lookup returns a ready image", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const provider = createMockProvider();
-
-      const repoImageLookup: RepoImageLookup = {
-        getLatestReady: vi.fn(async () => ({
-          provider_image_id: "img-abc123",
-          base_sha: "sha-def456",
-        })),
-      };
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig(),
-        {},
-        repoImageLookup
-      );
-
-      await manager.spawnSandbox();
-
-      expect(provider.createSandbox).toHaveBeenCalledWith(
-        expect.objectContaining({
-          repoImageId: "img-abc123",
-          repoImageSha: "sha-def456",
-        })
-      );
-    });
-
-    it("passes null repoImageId when no ready image exists", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const provider = createMockProvider();
-
-      const repoImageLookup: RepoImageLookup = {
-        getLatestReady: vi.fn(async () => null),
-      };
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig(),
-        {},
-        repoImageLookup
-      );
-
-      await manager.spawnSandbox();
-
-      expect(provider.createSandbox).toHaveBeenCalledWith(
-        expect.objectContaining({
-          repoImageId: null,
-          repoImageSha: null,
-        })
-      );
-    });
-
-    it("falls back gracefully when repo image lookup fails", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const provider = createMockProvider();
-
-      const repoImageLookup: RepoImageLookup = {
-        getLatestReady: vi.fn(async () => {
-          throw new Error("D1 unavailable");
-        }),
-      };
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig(),
-        {},
-        repoImageLookup
-      );
-
-      await manager.spawnSandbox();
-
-      // Should still spawn, just without repo image
-      expect(provider.createSandbox).toHaveBeenCalledWith(
-        expect.objectContaining({
-          repoImageId: null,
-          repoImageSha: null,
-        })
-      );
-    });
-
-    it("passes session base_branch to repo image lookup", async () => {
-      const session = createMockSession({ base_branch: "feature/xyz" });
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(session, sandbox);
-      const provider = createMockProvider();
-
-      const repoImageLookup: RepoImageLookup = {
-        getLatestReady: vi.fn(async () => null),
-      };
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig(),
-        {},
-        repoImageLookup
-      );
-
-      await manager.spawnSandbox();
-
-      expect(repoImageLookup.getLatestReady).toHaveBeenCalledWith(
-        "testowner",
-        "testrepo",
-        "feature/xyz"
-      );
-    });
-
-    it("passes null repoImageId when no lookup is configured", async () => {
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(createMockSession(), sandbox);
-      const broadcaster = createMockBroadcaster();
-      const provider = createMockProvider();
-
-      // No repoImageLookup provided
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(provider.createSandbox).toHaveBeenCalledWith(
-        expect.objectContaining({
-          repoImageId: null,
-          repoImageSha: null,
-        })
-      );
-    });
-  });
-
-  describe("sandbox settings", () => {
-    it("doSpawn() passes sandboxSettings from session to provider config", async () => {
-      const session = createMockSession({
-        sandbox_settings: '{"tunnelPorts":[3000]}',
-      });
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(session, sandbox);
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(provider.createSandbox).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sandboxSettings: { tunnelPorts: [3000] },
-        })
-      );
-    });
-
-    it("doSpawn() passes empty settings when sandbox_settings is null", async () => {
-      const session = createMockSession({ sandbox_settings: null });
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(session, sandbox);
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(provider.createSandbox).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sandboxSettings: {},
-        })
-      );
-    });
-
-    it("doSpawn() sanitizes malformed tunnelPorts from stored settings", async () => {
-      const session = createMockSession({
-        sandbox_settings: '{"tunnelPorts":["not-a-number", -1, 99999, 3000]}',
-      });
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(session, sandbox);
-      const provider = createMockProvider();
-
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(provider.createSandbox).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sandboxSettings: { tunnelPorts: [3000] },
-        })
-      );
-    });
-
-    it("doSpawn() broadcasts tunnel_urls when provider returns them", async () => {
-      const session = createMockSession({
-        sandbox_settings: '{"tunnelPorts":[3000]}',
-      });
-      const sandbox = createMockSandbox({ status: "pending", created_at: Date.now() - 60000 });
-      const storage = createMockStorage(session, sandbox);
-      const broadcaster = createMockBroadcaster();
-      const provider = createMockProvider({
-        createSandbox: vi.fn(async (config: CreateSandboxConfig) => ({
+        .mockImplementation(async (config) => ({
           sandboxId: config.sandboxId,
-          providerObjectId: "provider-obj-123",
+          providerObjectId: "provider-obj-replacement",
+          createdAt: Date.now(),
+          lifetime: noLifetime(),
+        }));
+      const shutdown = {
+        ...createUnmanagedShutdown(),
+        reserveStartup: vi.fn((_createdAt, _policy, persist) => persist()),
+      } satisfies SandboxShutdownLifecycle;
+      const resumeQueuedWork = vi.fn(async () => manager.spawnSandbox());
+      const manager = createTestLifecycleManager(
+        createMockProvider({
+          capabilities: { supportsExplicitStop: true },
+          createSandbox,
+          stopSandbox: vi.fn(async () => ({ success: true })),
+        }),
+        storage,
+        storage,
+        createMockBroadcaster(),
+        createMockWebSocketManager(false),
+        createMockAlarmScheduler(),
+        createMockIdGenerator(),
+        shutdown,
+        { ...createTestConfig(), resumeQueuedWork }
+      );
+
+      const spawning = manager.spawnSandbox();
+      await vi.waitFor(() => expect(createSandbox).toHaveBeenCalledOnce());
+      await vi.advanceTimersByTimeAsync(DEFAULT_LIFECYCLE_CONFIG.connectingTimeout.timeoutMs + 1);
+      await expect(manager.handleAlarm()).resolves.toBe("sandbox_terminated");
+      expect(manager.mayProcessQueuedWork()).toBe(false);
+      expect(resumeQueuedWork).not.toHaveBeenCalled();
+
+      resolveCreate({
+        sandboxId: sandbox.modal_sandbox_id!,
+        providerObjectId: "provider-obj-late",
+        createdAt: Date.now(),
+        lifetime: noLifetime(),
+      });
+      await spawning;
+
+      expect(resumeQueuedWork).toHaveBeenCalledOnce();
+      expect(createSandbox).toHaveBeenCalledTimes(2);
+      expect(sandbox.modal_object_id).toBe("provider-obj-replacement");
+      expect(sandbox.fenced).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("destroys a late provider result after the watchdog fences its generation", async () => {
+    vi.useFakeTimers();
+    try {
+      const sandbox = createMockSandbox({
+        status: "pending",
+        last_heartbeat: null,
+        modal_object_id: null,
+      });
+      const storage = createMockStorage(createMockSession(), sandbox);
+      const broadcaster = createMockBroadcaster();
+      let resolveCreate!: (result: CreateSandboxResult) => void;
+      const createSandbox = vi.fn(
+        () =>
+          new Promise<CreateSandboxResult>((resolve) => {
+            resolveCreate = resolve;
+          })
+      );
+      const stopSandbox = vi.fn(async () => ({ success: true }));
+      const shutdown = {
+        ...createUnmanagedShutdown(),
+        reserveStartup: vi.fn((_createdAt, _policy, persist) => persist()),
+        requestShutdown: vi.fn(async () => "owned" as const),
+      } satisfies SandboxShutdownLifecycle;
+      const manager = createTestLifecycleManager(
+        createMockProvider({
+          capabilities: { supportsExplicitStop: true },
+          createSandbox,
+          stopSandbox,
+        }),
+        storage,
+        storage,
+        broadcaster,
+        createMockWebSocketManager(false),
+        createMockAlarmScheduler(),
+        createMockIdGenerator(),
+        shutdown,
+        createTestConfig()
+      );
+
+      const spawning = manager.spawnSandbox();
+      await vi.waitFor(() => expect(createSandbox).toHaveBeenCalledOnce());
+      await vi.advanceTimersByTimeAsync(DEFAULT_LIFECYCLE_CONFIG.connectingTimeout.timeoutMs + 1);
+      await expect(manager.handleAlarm()).resolves.toBe("sandbox_terminated");
+
+      resolveCreate({
+        sandboxId: sandbox.modal_sandbox_id!,
+        providerObjectId: "provider-obj-late",
+        createdAt: Date.now(),
+        codeServerUrl: "https://late.example",
+        codeServerPassword: "late-password",
+        lifetime: {
+          kind: "finite",
+          expiresAtMs: Date.now() + 60_000,
+          observedAtMs: Date.now(),
+          source: "provider",
+        },
+      });
+      await spawning;
+
+      expect(sandbox.status).toBe("failed");
+      expect(sandbox.fenced).toBe(1);
+      expect(sandbox.modal_object_id).toBeNull();
+      expect(sandbox.code_server_url).toBeNull();
+      expect(shutdown.recordProviderStartup).not.toHaveBeenCalled();
+      expect(stopSandbox).toHaveBeenCalledOnce();
+      expect(stopSandbox).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerObjectId: "provider-obj-late",
+          reason: "startup_superseded",
+          intent: "destroy",
+          signal: expect.any(AbortSignal),
+        })
+      );
+      expect(broadcaster.messages).not.toContainEqual({
+        type: "sandbox_status",
+        status: "connecting",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    new SandboxProviderError("quota exceeded", "permanent"),
+    new SandboxLaunchRejectedError("incompatible", "sb-rejected"),
+  ])(
+    "counts an attempt once when the watchdog fails it before the provider rejects it (%s)",
+    async (error) => {
+      // The connect alarm is armed at reservation, before the provider call,
+      // so it can fail the attempt while createSandbox() is still pending. The
+      // provider's later rejection is the same attempt, not a second failure.
+      vi.useFakeTimers();
+      try {
+        const sandbox = createMockSandbox({ status: "failed" });
+        const h = harness(sandbox, async () => {
+          vi.advanceTimersByTime(DEFAULT_LIFECYCLE_CONFIG.connectingTimeout.timeoutMs + 1000);
+          await expect(h.manager.handleAlarm()).resolves.toBe("sandbox_failed");
+          throw error;
+        });
+
+        await h.manager.spawnSandbox();
+
+        expect(sandbox.status).toBe("failed");
+        expect(sandbox.spawn_failure_count).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it("leaves a sandbox whose bridge attached during the provider call booting when the call then fails", async () => {
+    // The bridge now connects ahead of its boot, so a provider error that
+    // lands after attach (E2B's process-start check, a slow restore response)
+    // describes a sandbox that is demonstrably alive. The row moved to
+    // `connecting` at attach; the attempt must neither fail it nor count it.
+    const sandbox = createMockSandbox({ status: "failed" });
+    const storage = createMockStorage(createMockSession(), sandbox);
+    const broadcaster = createMockBroadcaster();
+    const wsManager = createMockWebSocketManager(false);
+    const manager = createTestLifecycleManager(
+      createMockProvider({
+        createSandbox: vi.fn(async () => {
+          sandbox.status = "connecting";
+          vi.mocked(wsManager.getSandboxWebSocket).mockReturnValue({} as WebSocket);
+          throw new SandboxProviderError("process did not start in time", "permanent");
+        }),
+      }),
+      storage,
+      storage,
+      broadcaster,
+      wsManager,
+      createMockAlarmScheduler(),
+      createMockIdGenerator(),
+      createUnmanagedShutdown(),
+      createTestConfig()
+    );
+
+    await manager.spawnSandbox();
+
+    expect(sandbox.status).toBe("connecting");
+    expect(storage.calls).not.toContain("transitionSandboxStatus:spawning->failed");
+    expect(sandbox.spawn_failure_count).toBe(0);
+    expect(broadcaster.messages).not.toContainEqual(
+      expect.objectContaining({ type: "sandbox_error" })
+    );
+  });
+
+  it("leaves a sandbox that connected during the provider call ready when the call then fails", async () => {
+    const sandbox = createMockSandbox({ status: "failed" });
+    const { storage, broadcaster, manager } = harness(sandbox, async () => {
+      // The bridge authenticated and published ready before the provider's
+      // response (a post-create timeout) came back as an error.
+      sandbox.status = "ready";
+      throw new SandboxProviderError("read timed out", "transient");
+    });
+
+    await manager.spawnSandbox();
+
+    expect(sandbox.status).toBe("ready");
+    expect(storage.calls).toContain("transitionSandboxStatus:spawning->failed");
+    expect(storage.setLastSpawnError).not.toHaveBeenCalledWith("read timed out", expect.anything());
+    expect(broadcaster.messages).not.toContainEqual({
+      type: "sandbox_error",
+      error: "read timed out",
+    });
+  });
+
+  it("abandons a reservation that a cancel stopped while its hash was being published", async () => {
+    const sandbox = createMockSandbox({ status: "failed" });
+    const storage = createMockStorage(createMockSession(), sandbox);
+    const broadcaster = createMockBroadcaster();
+    const provider = createMockProvider();
+    const alarmScheduler = createMockAlarmScheduler();
+    vi.mocked(alarmScheduler.schedule).mockImplementation(async () => {
+      // The reservation's alarm await: the cancel handler lands here and
+      // stops the sandbox without changing its reserved identity.
+      sandbox.status = "stopped";
+    });
+    const manager = createTestLifecycleManager(
+      provider,
+      storage,
+      storage,
+      broadcaster,
+      createMockWebSocketManager(false),
+      alarmScheduler,
+      createMockIdGenerator(),
+      createUnmanagedShutdown(),
+      createTestConfig()
+    );
+
+    await manager.spawnSandbox();
+
+    expect(provider.createSandbox).not.toHaveBeenCalled();
+    expect(sandbox.status).toBe("stopped");
+    expect(sandbox.auth_token_hash).toBe("");
+    expect(storage.calls).not.toContain("transitionSandboxStatus:spawning->failed");
+    expect(storage.incrementCircuitBreakerFailure).not.toHaveBeenCalled();
+  });
+
+  it("does not let a late completion touch a newer reservation that re-entered spawning", async () => {
+    // Attempt A's provider call is slow. Its bridge connects early (clearing
+    // the in-memory flag), goes stale, and attempt B reserves a new identity,
+    // so the row is `spawning` again when A's call returns.
+    const sandbox = createMockSandbox({ status: "failed" });
+    const storage = createMockStorage(createMockSession(), sandbox);
+    const broadcaster = createMockBroadcaster();
+    let attempts = 0;
+    const provider = createMockProvider({
+      createSandbox: vi.fn(async (config) => {
+        attempts += 1;
+        if (attempts === 1) {
+          sandbox.status = "spawning";
+          sandbox.modal_sandbox_id = "sb-B";
+          sandbox.created_at = config.sandboxId.length + Date.now() + 1;
+          throw new SandboxProviderError("late failure of A", "transient");
+        }
+        return {
+          sandboxId: config.sandboxId,
+          providerObjectId: "provider-obj-B",
           status: "connecting",
           createdAt: Date.now(),
-          tunnelUrls: { "3000": "https://tunnel.example.com" },
-        })),
-      });
+          lifetime: noLifetime(),
+        };
+      }),
+    });
+    const manager = createTestLifecycleManager(
+      provider,
+      storage,
+      storage,
+      broadcaster,
+      createMockWebSocketManager(false),
+      createMockAlarmScheduler(),
+      createMockIdGenerator(),
+      createUnmanagedShutdown(),
+      createTestConfig()
+    );
 
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
+    await manager.spawnSandbox();
 
-      await manager.spawnSandbox();
+    // B's row is untouched by A's failure: still spawning, no error reported.
+    expect(sandbox.status).toBe("spawning");
+    expect(sandbox.modal_sandbox_id).toBe("sb-B");
+    expect(storage.setLastSpawnError).not.toHaveBeenCalledWith(
+      "late failure of A",
+      expect.anything()
+    );
+    expect(broadcaster.messages).not.toContainEqual({
+      type: "sandbox_error",
+      error: "late failure of A",
+    });
+  });
 
-      expect(storage.calls).toContain("updateSandboxTunnelUrls");
-      expect(
-        broadcaster.messages.some(
-          (m) =>
-            (m as { type: string }).type === "tunnel_urls" &&
-            (m as { urls: Record<string, string> }).urls["3000"] === "https://tunnel.example.com"
-        )
-      ).toBe(true);
+  it("does not let a late completion touch a newer generation that re-entered snapshotting", async () => {
+    const sandbox = createMockSandbox({
+      status: "ready",
+      modal_sandbox_id: "sb-A",
+      created_at: 1000,
+    });
+    const storage = createMockStorage(createMockSession(), sandbox);
+    const broadcaster = createMockBroadcaster();
+    const provider = createMockProvider({
+      takeSnapshot: vi.fn(async () => {
+        // A terminated and was replaced; the replacement is itself snapshotting.
+        sandbox.modal_sandbox_id = "sb-B";
+        sandbox.created_at = 2000;
+        sandbox.status = "snapshotting";
+        return { success: true, imageId: "snapshot-of-A" };
+      }),
+    });
+    const manager = createTestLifecycleManager(
+      provider,
+      storage,
+      storage,
+      broadcaster,
+      createMockWebSocketManager(),
+      createMockAlarmScheduler(),
+      createMockIdGenerator(),
+      createCheckpointShutdown(provider, storage, broadcaster),
+      createTestConfig()
+    );
+
+    await manager.triggerSnapshot("execution_complete");
+
+    expect(sandbox.status).toBe("snapshotting");
+    expect(sandbox.snapshot_image_id).toBeNull();
+    expect(broadcaster.messages).not.toContainEqual({ type: "sandbox_status", status: "ready" });
+  });
+
+  it("still fails and reports an attempt nothing else touched", async () => {
+    const sandbox = createMockSandbox({ status: "failed" });
+    const { storage, broadcaster, manager } = harness(sandbox, async () => {
+      throw new SandboxProviderError("quota exceeded", "permanent");
     });
 
-    it("restoreFromSnapshot() passes sandboxSettings from session to provider config", async () => {
-      const session = createMockSession({
-        sandbox_settings: '{"tunnelPorts":[3000]}',
-      });
-      const sandbox = createMockSandbox({
-        status: "stopped",
-        snapshot_image_id: "img-abc123",
-      });
-      const storage = createMockStorage(session, sandbox);
-      const provider = createMockProvider();
+    await manager.spawnSandbox();
 
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
+    expect(sandbox.status).toBe("failed");
+    expect(storage.calls).toContain("transitionSandboxStatus:spawning->failed");
+    expect(storage.setLastSpawnError).toHaveBeenCalledWith("quota exceeded", expect.anything());
+    expect(broadcaster.messages).toContainEqual({ type: "sandbox_error", error: "quota exceeded" });
+  });
+});
+
+describe("checkpoint intent", () => {
+  it.each([
+    ["execution_complete", "continue"],
+    ["heartbeat_timeout", "stop_source"],
+    ["inactivity_timeout", "stop_source"],
+  ])("tags a %s checkpoint as %s", async (reason, after) => {
+    const sandbox = createMockSandbox({ status: "ready" });
+    const storage = createMockStorage(createMockSession(), sandbox);
+    const shutdown = createUnmanagedShutdown();
+    const manager = createTestLifecycleManager(
+      createMockProvider({ takeSnapshot: vi.fn() }),
+      storage,
+      storage,
+      createMockBroadcaster(),
+      createMockWebSocketManager(),
+      createMockAlarmScheduler(),
+      createMockIdGenerator(),
+      shutdown,
+      createTestConfig()
+    );
+
+    await manager.triggerSnapshot(reason);
+
+    expect(shutdown.captureCheckpoint).toHaveBeenCalledWith(expect.anything(), reason, after);
+  });
+});
+
+describe("fatal runtime report termination", () => {
+  const exhaustingFailureCount = DEFAULT_LIFECYCLE_CONFIG.circuitBreaker.threshold - 1;
+  const stopSucceeds = { success: true };
+  const stopRejected = { success: false, error: "provider unavailable" };
+  const unrecoverable = { kind: "fatal_report_unrecoverable", reason: "git sync failed" } as const;
+
+  function fatalReportHarness(
+    sandbox: Parameters<typeof createMockSandbox>[0],
+    stop: { success: boolean; error?: string } = stopSucceeds,
+    wsManager = createMockWebSocketManager()
+  ) {
+    const storage = createMockStorage(createMockSession(), createMockSandbox(sandbox));
+    const stopSandbox = vi.fn(async () => stop);
+    const manager = createTestLifecycleManager(
+      createMockProvider({ capabilities: { supportsExplicitStop: true }, stopSandbox }),
+      storage,
+      storage,
+      createMockBroadcaster(),
+      wsManager,
+      createMockAlarmScheduler(),
+      createMockIdGenerator(),
+      createUnmanagedShutdown(),
+      createTestConfig()
+    );
+    return { manager, storage, stopSandbox };
+  }
+
+  it.each([
+    { stop: stopSucceeds, priorFailures: 0, outcome: "sandbox_terminated" },
+    { stop: stopRejected, priorFailures: 0, outcome: unrecoverable },
+    { stop: stopSucceeds, priorFailures: exhaustingFailureCount, outcome: unrecoverable },
+    { stop: stopRejected, priorFailures: exhaustingFailureCount, outcome: unrecoverable },
+  ])(
+    "resolves $outcome once the row is failed (stop ok: $stop.success, prior failures: $priorFailures)",
+    async ({ stop, priorFailures, outcome }) => {
+      const { manager, storage, stopSandbox } = fatalReportHarness(
+        {
+          status: "connecting",
+          modal_object_id: "modal-obj-booting",
+          spawn_failure_count: priorFailures,
+          last_spawn_failure: priorFailures > 0 ? Date.now() : 0,
+        },
+        stop
       );
 
-      await manager.spawnSandbox();
+      await expect(manager.terminateFailedSandbox("git sync failed")).resolves.toEqual(outcome);
 
-      expect(provider.restoreFromSnapshot).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sandboxSettings: { tunnelPorts: [3000] },
-        })
+      expect(stopSandbox).toHaveBeenCalledWith(
+        expect.objectContaining({ providerObjectId: "modal-obj-booting" })
       );
+      expect(storage.getSandbox()?.status).toBe("failed");
+    }
+  );
+
+  it.each([
+    { priorFailures: 0, outcome: unrecoverable },
+    { priorFailures: exhaustingFailureCount, outcome: unrecoverable },
+  ])(
+    "resolves $outcome when cleanup throws after the failure is counted (prior failures: $priorFailures)",
+    async ({ priorFailures, outcome }) => {
+      const wsManager = createMockWebSocketManager();
+      vi.mocked(wsManager.detachSandboxWebSocket).mockImplementation(() => {
+        throw new Error("storage write failed");
+      });
+      const { manager, storage, stopSandbox } = fatalReportHarness(
+        {
+          status: "connecting",
+          modal_object_id: "modal-obj-booting",
+          spawn_failure_count: priorFailures,
+          last_spawn_failure: priorFailures > 0 ? Date.now() : 0,
+        },
+        stopSucceeds,
+        wsManager
+      );
+
+      await expect(manager.terminateFailedSandbox("git sync failed")).resolves.toEqual(outcome);
+
+      expect(stopSandbox).not.toHaveBeenCalled();
+      expect(storage.getSandbox()?.status).toBe("failed");
+    }
+  );
+
+  it("resolves no_action for a row that is already dead, even with retries exhausted", async () => {
+    const { manager, stopSandbox } = fatalReportHarness({
+      status: "failed",
+      spawn_failure_count: DEFAULT_LIFECYCLE_CONFIG.circuitBreaker.threshold,
+      last_spawn_failure: Date.now(),
     });
 
-    it("restoreFromSnapshot() passes empty settings when sandbox_settings is null", async () => {
-      const session = createMockSession({ sandbox_settings: null });
-      const sandbox = createMockSandbox({
-        status: "stopped",
-        snapshot_image_id: "img-abc123",
-      });
-      const storage = createMockStorage(session, sandbox);
-      const provider = createMockProvider();
+    await expect(manager.terminateFailedSandbox("late report")).resolves.toBe("no_action");
 
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        createMockBroadcaster(),
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
+    expect(stopSandbox).not.toHaveBeenCalled();
+  });
+});
 
-      await manager.spawnSandbox();
+describe("fatal runtime report during a checkpoint hold", () => {
+  it("records the failure instead of dropping it", async () => {
+    const storage = createMockStorage(createMockSession(), createMockSandbox({ status: "ready" }));
+    const shutdown = { ...createUnmanagedShutdown(), isHolding: vi.fn(() => true) };
+    const manager = createTestLifecycleManager(
+      createMockProvider(),
+      storage,
+      storage,
+      createMockBroadcaster(),
+      createMockWebSocketManager(),
+      createMockAlarmScheduler(),
+      createMockIdGenerator(),
+      shutdown,
+      createTestConfig()
+    );
 
-      expect(provider.restoreFromSnapshot).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sandboxSettings: {},
-        })
-      );
+    await expect(manager.terminateFailedSandbox("runtime crashed")).resolves.toBe("no_action");
+
+    expect(shutdown.recordRuntimeFailure).toHaveBeenCalledExactlyOnceWith("runtime crashed");
+  });
+
+  it("acts on a report left pending by a restart at the next alarm", async () => {
+    const storage = createMockStorage(createMockSession(), createMockSandbox({ status: "ready" }));
+    const broadcaster = createMockBroadcaster();
+    let pending: string | null = "runtime crashed";
+    const shutdown = {
+      ...createUnmanagedShutdown(),
+      pendingRuntimeFailure: vi.fn(() => pending),
+      clearRuntimeFailure: vi.fn(() => void (pending = null)),
+    };
+    const manager = createTestLifecycleManager(
+      createMockProvider(),
+      storage,
+      storage,
+      broadcaster,
+      createMockWebSocketManager(),
+      createMockAlarmScheduler(),
+      createMockIdGenerator(),
+      shutdown,
+      createTestConfig()
+    );
+
+    await manager.handleAlarm();
+
+    expect(broadcaster.messages).toContainEqual({
+      type: "sandbox_error",
+      error: "runtime crashed",
+    });
+    expect(shutdown.clearRuntimeFailure).toHaveBeenCalledOnce();
+  });
+
+  it("acts on the report once a confirmed checkpoint ends the hold", async () => {
+    let confirm!: (result: { success: true; imageId: string }) => void;
+    const sandbox = createMockSandbox({ status: "ready" });
+    const storage = createMockStorage(createMockSession(), sandbox);
+    const broadcaster = createMockBroadcaster();
+    const takeSnapshot = vi.fn(async () => ({ success: true as const, imageId: "final-image" }));
+    takeSnapshot.mockImplementationOnce(() => new Promise((resolve) => (confirm = resolve)));
+    const provider = createMockProvider({ takeSnapshot });
+    const manager = createTestLifecycleManager(
+      provider,
+      storage,
+      storage,
+      broadcaster,
+      createMockWebSocketManager(),
+      createMockAlarmScheduler(),
+      createMockIdGenerator(),
+      createCheckpointShutdown(provider, storage, broadcaster),
+      createTestConfig()
+    );
+
+    const checkpoint = manager.triggerSnapshot("execution_complete");
+    await vi.waitFor(() => expect(takeSnapshot).toHaveBeenCalledOnce());
+    await expect(manager.terminateFailedSandbox("runtime crashed")).resolves.toBe("no_action");
+    expect(broadcaster.messages).not.toContainEqual({
+      type: "sandbox_error",
+      error: "runtime crashed",
     });
 
-    it("restoreFromSnapshot() broadcasts tunnel_urls when provider returns them", async () => {
-      const session = createMockSession({
-        sandbox_settings: '{"tunnelPorts":[3000]}',
-      });
-      const sandbox = createMockSandbox({
-        status: "stopped",
-        snapshot_image_id: "img-abc123",
-      });
-      const storage = createMockStorage(session, sandbox);
-      const broadcaster = createMockBroadcaster();
-      const provider = createMockProvider({
-        restoreFromSnapshot: vi.fn(async (config: RestoreConfig) => ({
-          success: true,
-          sandboxId: config.sandboxId,
-          tunnelUrls: { "3000": "https://tunnel.example.com" },
-        })),
-      });
+    confirm({ success: true, imageId: "checkpoint-image" });
+    await checkpoint;
 
-      const manager = new SandboxLifecycleManager(
-        provider,
-        storage,
-        broadcaster,
-        createMockWebSocketManager(false),
-        createMockAlarmScheduler(),
-        createMockIdGenerator(),
-        createTestConfig()
-      );
-
-      await manager.spawnSandbox();
-
-      expect(storage.calls).toContain("updateSandboxTunnelUrls");
-      expect(
-        broadcaster.messages.some(
-          (m) =>
-            (m as { type: string }).type === "tunnel_urls" &&
-            (m as { urls: Record<string, string> }).urls["3000"] === "https://tunnel.example.com"
-        )
-      ).toBe(true);
+    expect(broadcaster.messages).toContainEqual({
+      type: "sandbox_error",
+      error: "runtime crashed",
     });
+    expect(sandbox.status).not.toBe("ready");
+  });
+});
+
+describe("spawn admission race (#1589)", () => {
+  // `await hashToken` is a non-storage await, so the DO input gate admits
+  // other events while it runs. Whatever the sandbox row says at that moment
+  // is what a stale bridge's admission read sees — so the replacement
+  // identity, with credentials invalidated, must already be persisted.
+  function raceHarness(sandbox: ReturnType<typeof createMockSandbox>) {
+    const storage = createMockStorage(createMockSession(), sandbox);
+    const manager = createTestLifecycleManager(
+      createMockProvider(),
+      storage,
+      storage,
+      createMockBroadcaster(),
+      createMockWebSocketManager(false),
+      createMockAlarmScheduler(),
+      createMockIdGenerator(),
+      createUnmanagedShutdown(),
+      createTestConfig()
+    );
+    return { storage, manager };
+  }
+
+  afterEach(() => {
+    // Never leave the gate blocked: hashToken awaits the module-level gate on
+    // every call, so a failed mid-window assertion would otherwise hang every
+    // later test that spawns.
+    releaseHashTokenGate();
+    hashTokenGate = Promise.resolve();
+  });
+
+  it("fresh spawn: reserves the new identity before hashing opens the input gate", async () => {
+    const sandbox = createMockSandbox({
+      status: "failed",
+      modal_sandbox_id: "sb-old",
+      auth_token_hash: "old-hash",
+    });
+    const { storage, manager } = raceHarness(sandbox);
+
+    blockNextHashToken();
+    const hashCallsBefore = vi.mocked(hashToken).mock.calls.length;
+    const spawn = manager.spawnSandbox();
+    // Call history spans the whole file, so wait for the count to rise: THIS
+    // spawn has then provably reached the gated hash — with the phase-1
+    // reservation, which precedes it, already persisted.
+    await vi.waitFor(() =>
+      expect(vi.mocked(hashToken).mock.calls.length).toBeGreaterThan(hashCallsBefore)
+    );
+
+    // Mid-window view — what a stale bridge authenticating right now reads.
+    expect(sandbox.modal_sandbox_id).not.toBe("sb-old");
+    expect(sandbox.auth_token_hash).toBe("");
+    expect(sandbox.status).toBe("spawning");
+
+    releaseHashTokenGate();
+    await spawn;
+
+    // Phase 2 published the real hash after the identity reservation.
+    expect(sandbox.auth_token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(storage.calls.indexOf("updateSandboxForSpawn")).toBeLessThan(
+      storage.calls.indexOf("updateSandboxAuthTokenHash")
+    );
+  });
+
+  it("snapshot restore: reserves the new identity before hashing opens the input gate", async () => {
+    const sandbox = createMockSandbox({
+      status: "stopped",
+      modal_sandbox_id: "sb-old",
+      auth_token_hash: "old-hash",
+      snapshot_image_id: "img-abc123",
+      snapshot_runtime_version: COMPATIBLE_RUNTIME_VERSION,
+      created_at: Date.now() - 60000,
+    });
+    const { storage, manager } = raceHarness(sandbox);
+
+    blockNextHashToken();
+    const hashCallsBefore = vi.mocked(hashToken).mock.calls.length;
+    const spawn = manager.spawnSandbox();
+    // Call history spans the whole file, so wait for the count to rise: THIS
+    // spawn has then provably reached the gated hash — with the phase-1
+    // reservation, which precedes it, already persisted.
+    await vi.waitFor(() =>
+      expect(vi.mocked(hashToken).mock.calls.length).toBeGreaterThan(hashCallsBefore)
+    );
+
+    expect(sandbox.modal_sandbox_id).not.toBe("sb-old");
+    expect(sandbox.auth_token_hash).toBe("");
+    expect(sandbox.status).toBe("spawning");
+
+    releaseHashTokenGate();
+    await spawn;
+
+    expect(sandbox.auth_token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(storage.calls.indexOf("updateSandboxForSpawn")).toBeLessThan(
+      storage.calls.indexOf("updateSandboxAuthTokenHash")
+    );
+  });
+
+  it("abandons the attempt without failure writes when the reservation is superseded", async () => {
+    const sandbox = createMockSandbox({ status: "failed" });
+    const { storage, manager } = raceHarness(sandbox);
+    vi.mocked(storage.updateSandboxAuthTokenHash).mockReturnValue(false);
+
+    await manager.spawnSandbox();
+
+    // The row and circuit breaker describe the newer reservation now — the
+    // superseded attempt must not mark them failed on its way out.
+    expect(sandbox.status).toBe("spawning");
+    expect(storage.calls).not.toContain("transitionSandboxStatus:spawning->failed");
+    expect(storage.incrementCircuitBreakerFailure).not.toHaveBeenCalled();
+    expect(storage.setLastSpawnError).not.toHaveBeenCalledWith(
+      expect.stringContaining("superseded"),
+      expect.anything()
+    );
   });
 });

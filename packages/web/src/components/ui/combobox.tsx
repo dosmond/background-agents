@@ -3,6 +3,10 @@
 import { useState, useRef, useEffect, useCallback, useId, type ReactNode } from "react";
 import { CheckIcon } from "@/components/ui/icons";
 
+/** Trigger style for a full-width field picker in settings forms, so those pickers stay alike. */
+export const FIELD_COMBOBOX_TRIGGER_CLASS =
+  "w-full max-w-sm flex items-center justify-between px-3 py-2 text-sm border border-border bg-input text-foreground hover:border-foreground/30 disabled:opacity-50 disabled:cursor-not-allowed transition";
+
 export interface ComboboxOption<T = string> {
   value: T;
   label: string;
@@ -27,7 +31,23 @@ function flattenOptions<T>(items: ComboboxOption<T>[] | ComboboxGroup<T>[]): Com
   return items;
 }
 
+function defaultFilter<T>(option: ComboboxOption<T>, query: string): boolean {
+  return (
+    option.label.toLowerCase().includes(query) ||
+    (option.description?.toLowerCase().includes(query) ?? false)
+  );
+}
+
 interface ComboboxProps<T = string> {
+  id?: string;
+  /**
+   * Id of the `<label>` element for this field. Pass this whenever a `label[for]`
+   * points at `id`: the trigger is a plain `<button>`, so an associated label wins
+   * the accessible name outright and the collapsed control stops announcing its
+   * selection. With `labelId` set, the trigger is named by the label text plus the
+   * current value text instead.
+   */
+  labelId?: string;
   value: T;
   onChange: (value: T) => void;
   items: ComboboxOption<T>[] | ComboboxGroup<T>[];
@@ -44,6 +64,8 @@ interface ComboboxProps<T = string> {
 }
 
 export function Combobox<T = string>({
+  id,
+  labelId,
   value,
   onChange,
   items,
@@ -68,6 +90,7 @@ export function Combobox<T = string>({
   const instanceId = useId();
   const listboxId = `${instanceId}-listbox`;
   const optionIdPrefix = `${instanceId}-option`;
+  const valueId = `${instanceId}-value`;
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -92,10 +115,6 @@ export function Combobox<T = string>({
   }, [open, searchable]);
 
   const normalizedQuery = query.trim().toLowerCase();
-
-  const defaultFilter = (option: ComboboxOption<T>, q: string) =>
-    option.label.toLowerCase().includes(q) ||
-    (option.description?.toLowerCase().includes(q) ?? false);
 
   const filterOption = filterFn || defaultFilter;
 
@@ -251,15 +270,21 @@ export function Combobox<T = string>({
   return (
     <div className="relative" ref={containerRef} onKeyDown={handleKeyDown}>
       <button
+        id={id}
         type="button"
         onClick={() => !disabled && setOpen(!open)}
         disabled={disabled}
         className={triggerClassName}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-activedescendant={open ? activeOptionId : undefined}
+        aria-controls={listboxId}
+        aria-labelledby={labelId ? `${labelId} ${valueId}` : undefined}
       >
-        {children}
+        {/* `contents` keeps this wrapper out of the trigger's layout while giving the
+            rendered value an id that aria-labelledby can point at. */}
+        <span id={valueId} className="contents">
+          {children}
+        </span>
       </button>
 
       {open && (
@@ -274,7 +299,7 @@ export function Combobox<T = string>({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="w-full px-2 py-1.5 text-sm bg-input border border-border focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent placeholder:text-secondary-foreground text-foreground"
+                className="w-full px-2 py-1.5 text-sm bg-input border border-border focus:outline-hidden focus:ring-2 focus:ring-ring focus:border-transparent placeholder:text-secondary-foreground text-foreground"
                 role="combobox"
                 aria-expanded={open}
                 aria-controls={listboxId}
@@ -392,7 +417,7 @@ function OptionButton<T>({
           </span>
         )}
       </div>
-      {isSelected && <CheckIcon className="w-4 h-4 text-accent flex-shrink-0" />}
+      {isSelected && <CheckIcon className="w-4 h-4 text-accent shrink-0" />}
     </button>
   );
 }

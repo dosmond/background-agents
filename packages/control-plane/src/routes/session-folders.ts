@@ -1,290 +1,200 @@
-import { createLogger } from "../logger";
+import { Hono } from "hono";
 import {
-  SessionFoldersStore,
-  SessionFolderValidationError,
-  MAX_SESSION_FOLDER_NAME_LENGTH,
-} from "../db/session-folders";
-import { SessionIndexStore } from "../db/session-index";
+  sessionFolderAssignmentWriteSchema,
+  sessionFolderWriteSchema,
+} from "@open-inspect/shared/types/session-folders";
+import { SessionFolderStore, type SessionFolderWriteResult } from "../db/session-folders";
+import { visibleSessionsPredicate } from "../db/session-visibility";
+import { TeamMembershipStore } from "../db/team-memberships";
+import { teamsEnforcementMode, viewerFromContext } from "../authorization/session-admission";
+import { createLogger } from "../logger";
+import { admit, dispatch } from "../routing/admit";
+import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import type { Env } from "../types";
-import { type Route, type RequestContext, parsePattern, json, error } from "./shared";
+import { parseBody } from "./body";
+import {
+  ACTIVE_SELF,
+  activeSelf,
+  error,
+  json,
+  requireSession,
+  SCM_AGNOSTIC_HUMAN_USER_ROUTE,
+  type UserRouteContext,
+} from "./shared";
 
-const logger = createLogger("router:session-folders");
+const log = createLogger("session-folders");
+const PRIVATE_NO_STORE = "private, no-store";
 
-function extractUserId(match: RegExpMatchArray): string | null {
-  const userId = match.groups?.userId;
-  if (!userId) return null;
-  return decodeURIComponent(userId);
+function privateJson(body: unknown, status?: number): Response {
+  const response = json(body, status);
+  response.headers.set("Cache-Control", PRIVATE_NO_STORE);
+  return response;
+}
+
+function folderWriteResponse(result: SessionFolderWriteResult, status = 200): Response {
+  if (result.ok) return privateJson({ folder: result.folder }, status);
+  switch (result.reason) {
+    case "not_found":
+      return error("Folder not found", 404);
+    case "duplicate_name":
+      return error("A folder with this name already exists", 409);
+    case "limit_reached":
+      return error("Folder limit reached", 409);
+  }
 }
 
 async function handleListSessionFolders(
   _request: Request,
   env: Env,
-  match: RegExpMatchArray,
-  _ctx: RequestContext
+  _params: object,
+  ctx: UserRouteContext
 ): Promise<Response> {
-  const userId = extractUserId(match);
-  if (!userId) return error("userId is required", 400);
-  if (!env.DB) {
-    return json({ userId, folders: [], assignments: [] });
-  }
-
-  const store = new SessionFoldersStore(env.DB);
-  const [folders, assignments] = await Promise.all([
-    store.listFolders(userId),
-    store.listAssignments(userId),
-  ]);
-
-  return json({ userId, folders, assignments });
+  const viewer = viewerFromContext(
+    ctx,
+    (ctx.sessionMemberships ??= await new TeamMembershipStore(ctx.db).listForUser(
+      ctx.principal.userId
+    ))
+  );
+  const visibility = visibleSessionsPredicate("sessions", viewer, {
+    mode: teamsEnforcementMode(ctx, env),
+  });
+  const body = await new SessionFolderStore(ctx.db).list(ctx.principal.userId, visibility);
+  return privateJson(body);
 }
 
 async function handleCreateSessionFolder(
   request: Request,
-  env: Env,
-  match: RegExpMatchArray,
-  ctx: RequestContext
+  _env: Env,
+  _params: object,
+  ctx: UserRouteContext
 ): Promise<Response> {
-  const userId = extractUserId(match);
-  if (!userId) return error("userId is required", 400);
-  if (!env.DB) {
-    return error("Session folders storage is not configured", 503);
-  }
+  const body = await parseBody(request, sessionFolderWriteSchema);
+  if (body instanceof Response) return body;
 
-  let body: { repoOwner?: string; repoName?: string; name?: string };
-  try {
-    body = (await request.json()) as { repoOwner?: string; repoName?: string; name?: string };
-  } catch {
-    return error("Invalid JSON body", 400);
-  }
-
-  if (!body.repoOwner || !body.repoName || !body.name) {
-    return error("Request body must include repoOwner, repoName, and name", 400);
-  }
-
-  const store = new SessionFoldersStore(env.DB);
-  const folderId = crypto.randomUUID();
-
-  try {
-    const folder = await store.createFolder({
-      userId,
-      folderId,
-      repoOwner: body.repoOwner,
-      repoName: body.repoName,
-      name: body.name,
-    });
-
-    logger.info("session_folder.created", {
-      event: "session_folder.created",
-      user_id: userId,
-      folder_id: folder.id,
-      repo_owner: folder.repoOwner,
-      repo_name: folder.repoName,
-      request_id: ctx.request_id,
-      trace_id: ctx.trace_id,
-    });
-
-    return json({ status: "created", folder }, 201);
-  } catch (e) {
-    if (e instanceof SessionFolderValidationError) {
-      return error(e.message, 400);
-    }
-    logger.error("Failed to create session folder", {
-      error: e instanceof Error ? e.message : String(e),
-      request_id: ctx.request_id,
-      trace_id: ctx.trace_id,
-    });
-    return error("Session folders storage unavailable", 503);
-  }
+  const result = await new SessionFolderStore(ctx.db).create({
+    userId: ctx.principal.userId,
+    folderId: crypto.randomUUID(),
+    name: body.name,
+    now: Date.now(),
+  });
+  log.info("session_folder.created", {
+    event: "session_folder.created",
+    outcome: result.ok ? "created" : result.reason,
+    folder_id: result.ok ? result.folder.id : null,
+    request_id: ctx.request_id,
+    trace_id: ctx.trace_id,
+  });
+  return folderWriteResponse(result, 201);
 }
 
 async function handleRenameSessionFolder(
   request: Request,
-  env: Env,
-  match: RegExpMatchArray,
-  ctx: RequestContext
+  _env: Env,
+  params: { folderId: string },
+  ctx: UserRouteContext
 ): Promise<Response> {
-  const userId = extractUserId(match);
-  if (!userId) return error("userId is required", 400);
-  if (!env.DB) {
-    return error("Session folders storage is not configured", 503);
-  }
+  const body = await parseBody(request, sessionFolderWriteSchema);
+  if (body instanceof Response) return body;
 
-  const folderId = match.groups?.folderId;
-  if (!folderId) return error("folderId is required", 400);
-
-  let body: { name?: string };
-  try {
-    body = (await request.json()) as { name?: string };
-  } catch {
-    return error("Invalid JSON body", 400);
-  }
-
-  if (!body.name) {
-    return error("Request body must include name", 400);
-  }
-
-  const store = new SessionFoldersStore(env.DB);
-  try {
-    const folder = await store.renameFolder(userId, folderId, body.name);
-    if (!folder) return error("Folder not found", 404);
-
-    logger.info("session_folder.renamed", {
-      event: "session_folder.renamed",
-      user_id: userId,
-      folder_id: folderId,
-      request_id: ctx.request_id,
-      trace_id: ctx.trace_id,
-    });
-
-    return json({ status: "updated", folder });
-  } catch (e) {
-    if (e instanceof SessionFolderValidationError) {
-      return error(e.message, 400);
-    }
-    logger.error("Failed to rename session folder", {
-      error: e instanceof Error ? e.message : String(e),
-      request_id: ctx.request_id,
-      trace_id: ctx.trace_id,
-    });
-    return error("Session folders storage unavailable", 503);
-  }
+  const result = await new SessionFolderStore(ctx.db).rename({
+    userId: ctx.principal.userId,
+    folderId: params.folderId,
+    name: body.name,
+    now: Date.now(),
+  });
+  log.info("session_folder.renamed", {
+    event: "session_folder.renamed",
+    outcome: result.ok ? "renamed" : result.reason,
+    folder_id: params.folderId,
+    request_id: ctx.request_id,
+    trace_id: ctx.trace_id,
+  });
+  return folderWriteResponse(result);
 }
 
 async function handleDeleteSessionFolder(
   _request: Request,
-  env: Env,
-  match: RegExpMatchArray,
-  ctx: RequestContext
+  _env: Env,
+  params: { folderId: string },
+  ctx: UserRouteContext
 ): Promise<Response> {
-  const userId = extractUserId(match);
-  if (!userId) return error("userId is required", 400);
-  if (!env.DB) {
-    return error("Session folders storage is not configured", 503);
-  }
+  const result = await new SessionFolderStore(ctx.db).delete(ctx.principal.userId, params.folderId);
+  if (!result) return error("Folder not found", 404);
 
-  const folderId = match.groups?.folderId;
-  if (!folderId) return error("folderId is required", 400);
-
-  const store = new SessionFoldersStore(env.DB);
-  try {
-    const result = await store.deleteFolder(userId, folderId);
-    if (!result.existed) return error("Folder not found", 404);
-
-    logger.info("session_folder.deleted", {
-      event: "session_folder.deleted",
-      user_id: userId,
-      folder_id: folderId,
-      moved_count: result.movedCount,
-      request_id: ctx.request_id,
-      trace_id: ctx.trace_id,
-    });
-
-    return json({ status: "deleted", folderId, movedToUnfiledCount: result.movedCount });
-  } catch (e) {
-    logger.error("Failed to delete session folder", {
-      error: e instanceof Error ? e.message : String(e),
-      request_id: ctx.request_id,
-      trace_id: ctx.trace_id,
-    });
-    return error("Session folders storage unavailable", 503);
-  }
+  log.info("session_folder.deleted", {
+    event: "session_folder.deleted",
+    folder_id: params.folderId,
+    unfiled_count: result.unfiledCount,
+    request_id: ctx.request_id,
+    trace_id: ctx.trace_id,
+  });
+  return privateJson({ folderId: params.folderId, unfiledCount: result.unfiledCount });
 }
 
-async function handleMoveSessionToFolder(
+async function handleSetSessionFolder(
   request: Request,
-  env: Env,
-  match: RegExpMatchArray,
-  ctx: RequestContext
+  _env: Env,
+  params: { id: string },
+  ctx: UserRouteContext
 ): Promise<Response> {
-  const userId = extractUserId(match);
-  if (!userId) return error("userId is required", 400);
-  if (!env.DB) {
-    return error("Session folders storage is not configured", 503);
+  const body = await parseBody(request, sessionFolderAssignmentWriteSchema);
+  if (body instanceof Response) return body;
+
+  const store = new SessionFolderStore(ctx.db);
+  const userId = ctx.principal.userId;
+  if (body.folderId === null) {
+    await store.unassign(userId, params.id);
+  } else if (
+    !(await store.assign({
+      userId,
+      sessionId: params.id,
+      folderId: body.folderId,
+      now: Date.now(),
+    }))
+  ) {
+    return error("Folder not found", 404);
   }
 
-  const sessionId = match.groups?.sessionId;
-  if (!sessionId) return error("sessionId is required", 400);
-
-  let body: { folderId?: string | null };
-  try {
-    body = (await request.json()) as { folderId?: string | null };
-  } catch {
-    return error("Invalid JSON body", 400);
-  }
-
-  if (body.folderId !== null && body.folderId !== undefined && typeof body.folderId !== "string") {
-    return error("folderId must be a string or null", 400);
-  }
-
-  const sessionStore = new SessionIndexStore(env.DB);
-  const session = await sessionStore.get(sessionId);
-  if (!session) return error("Session not found", 404);
-
-  const foldersStore = new SessionFoldersStore(env.DB);
-  const folderId = body.folderId ?? null;
-
-  try {
-    if (folderId === null) {
-      await foldersStore.clearAssignment(userId, sessionId);
-      return json({ status: "updated", sessionId, folderId: null });
-    }
-
-    const folder = await foldersStore.getFolder(userId, folderId);
-    if (!folder) return error("Folder not found", 404);
-
-    if (folder.repoOwner !== session.repoOwner || folder.repoName !== session.repoName) {
-      return error("Cannot move session across repos", 400);
-    }
-
-    await foldersStore.setAssignment({ userId, sessionId, folderId });
-    logger.info("session_folder_assignment.updated", {
-      event: "session_folder_assignment.updated",
-      user_id: userId,
-      session_id: sessionId,
-      folder_id: folderId,
-      request_id: ctx.request_id,
-      trace_id: ctx.trace_id,
-    });
-
-    return json({ status: "updated", sessionId, folderId });
-  } catch (e) {
-    if (e instanceof SessionFolderValidationError) {
-      return error(e.message, 400);
-    }
-    logger.error("Failed to move session into folder", {
-      error: e instanceof Error ? e.message : String(e),
-      request_id: ctx.request_id,
-      trace_id: ctx.trace_id,
-    });
-    return error("Session folders storage unavailable", 503);
-  }
+  log.info("session_folder_assignment.updated", {
+    event: "session_folder_assignment.updated",
+    session_id: params.id,
+    folder_id: body.folderId,
+    request_id: ctx.request_id,
+    trace_id: ctx.trace_id,
+  });
+  return privateJson({ sessionId: params.id, folderId: body.folderId });
 }
 
-export const sessionFoldersRoutes: Route[] = [
-  {
-    method: "GET",
-    pattern: parsePattern("/session-folders/:userId"),
-    handler: handleListSessionFolders,
-  },
-  {
-    method: "POST",
-    pattern: parsePattern("/session-folders/:userId"),
-    handler: handleCreateSessionFolder,
-  },
-  {
-    method: "PATCH",
-    pattern: parsePattern("/session-folders/:userId/:folderId"),
-    handler: handleRenameSessionFolder,
-  },
-  {
-    method: "DELETE",
-    pattern: parsePattern("/session-folders/:userId/:folderId"),
-    handler: handleDeleteSessionFolder,
-  },
-  {
-    method: "PUT",
-    pattern: parsePattern("/session-folders/:userId/sessions/:sessionId"),
-    handler: handleMoveSessionToFolder,
-  },
-];
+/** Personal sidebar folders: each user's own, so every route acts only on the caller's rows. */
+export const sessionFolderRoutes = new Hono<ControlPlaneHonoEnv>();
 
-export { MAX_SESSION_FOLDER_NAME_LENGTH };
+sessionFolderRoutes.get(
+  "/session-folders",
+  admit({
+    ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
+    authorization: ACTIVE_SELF,
+    cacheControl: PRIVATE_NO_STORE,
+  }),
+  (c) => dispatch(c, handleListSessionFolders)
+);
+sessionFolderRoutes.post(
+  "/session-folders",
+  admit({ ...SCM_AGNOSTIC_HUMAN_USER_ROUTE, authorization: activeSelf({ auditAllowed: true }) }),
+  (c) => dispatch(c, handleCreateSessionFolder)
+);
+sessionFolderRoutes.patch(
+  "/session-folders/:folderId",
+  admit({ ...SCM_AGNOSTIC_HUMAN_USER_ROUTE, authorization: activeSelf({ auditAllowed: true }) }),
+  (c) => dispatch(c, handleRenameSessionFolder)
+);
+sessionFolderRoutes.delete(
+  "/session-folders/:folderId",
+  admit({ ...SCM_AGNOSTIC_HUMAN_USER_ROUTE, authorization: activeSelf({ auditAllowed: true }) }),
+  (c) => dispatch(c, handleDeleteSessionFolder)
+);
+// Filing a session requires reading it, so a user cannot probe or file sessions they cannot see.
+sessionFolderRoutes.put(
+  "/sessions/:id/folder",
+  admit({ ...SCM_AGNOSTIC_HUMAN_USER_ROUTE, authorization: requireSession("read") }),
+  (c) => dispatch(c, handleSetSessionFolder)
+);
