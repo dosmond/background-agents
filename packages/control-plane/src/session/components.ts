@@ -171,6 +171,9 @@ import { SessionStatusProjectionStore } from "../db/session-status-projection-st
 import { SessionStatusService } from "./session-status-service";
 import { createSessionRuntimeClientForTrace } from "./runtime-client";
 import { SessionTitleService } from "./title-service";
+import { SessionAutoTitleService } from "./auto-title-service";
+import { createSessionTitleGenerator } from "./title-generation";
+import { readProviderApiKey } from "../db/provider-api-keys";
 import { parseArtifactMetadata } from "./artifact-metadata";
 import { AuthorizationError, AuthorizationService } from "../authorization/service";
 import { parseTeamsEnforcementMode, resolverDecides } from "../authorization/teams-enforcement";
@@ -455,6 +458,26 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     durableObjectId,
     now: () => Date.now(),
   });
+  const autoTitleService = new SessionAutoTitleService({
+    isTitleUnset: () => {
+      const session = sessionCoreRepository.getSession();
+      return session !== null && !session.title?.trim();
+    },
+    applyTitleIfUnset: (title) => {
+      titleService.applySessionTitleUpdate(title, { onlyIfUnset: true });
+    },
+    generateTitle: createSessionTitleGenerator({
+      readAnthropicApiKey: async () => {
+        const stored = await readProviderApiKey(db, env, "anthropic");
+        const apiKey = stored?.fields.ANTHROPIC_API_KEY;
+        return typeof apiKey === "string" && apiKey ? apiKey : null;
+      },
+      // Bound so a Worker's global fetch is not called with a foreign `this`.
+      fetchImpl: (input, init) => fetch(input, init),
+      log,
+    }),
+    backgroundTasks,
+  });
 
   const diffService = new SessionDiffService(
     new SessionDiffStore(sql),
@@ -650,9 +673,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     () => messageQueue.broadcastPromptQueue(),
     budgetService,
     transaction,
-    (title) => {
-      titleService.applySessionTitleUpdate(title, { onlyIfUnset: true });
-    },
+    (promptContent) => autoTitleService.offerPromptTitle(promptContent),
     () => mcpContext.disableRuntime()
   );
   const runtimeEventHandler = new SandboxRuntimeEventHandler(

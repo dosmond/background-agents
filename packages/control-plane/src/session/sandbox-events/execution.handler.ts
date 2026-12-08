@@ -7,7 +7,6 @@ import type { SessionMessenger } from "../messenger";
 import type { SessionStatusService } from "../session-status-service";
 import type { SandboxEventContext } from "./context";
 import type { SessionBudgetService } from "../budget-service";
-import { deriveFallbackSessionTitle } from "../title";
 
 /**
  * Execution-lifecycle family: settle a finished turn. `execution_complete`
@@ -42,21 +41,21 @@ export class SandboxExecutionEventHandler {
       "observeExecutionCost" | "deliverTransition"
     >,
     private readonly transaction: <T>(closure: () => T) => T,
-    private readonly offerFallbackTitle: (title: string) => void,
+    private readonly offerPromptTitle: (promptContent: string) => void,
     private readonly disableManagedMcp: () => void = () => {}
   ) {}
 
   /**
    * A harness that never suggests a title (the Claude harness emits no
    * `session_title`) leaves the session untitled forever. Once its first turn
-   * settles, offer the prompt text. The offer lands only while the title is
-   * still unset (null or blank): that one atomic write owns the rule, so a
-   * vendor suggestion that arrived mid-turn wins.
+   * settles, offer the prompt so a title can be derived from it (an AI title,
+   * or the prompt text). The offer lands only while the title is still unset
+   * (null or blank): that one atomic write owns the rule, so a vendor
+   * suggestion that arrived mid-turn, or a manual rename, wins.
    */
   private applyFallbackTitle(messageId: string): void {
     const content = this.messageRepository.getMessageContent(messageId);
-    const title = content ? deriveFallbackSessionTitle(content) : null;
-    if (title) this.offerFallbackTitle(title);
+    if (content) this.offerPromptTitle(content);
   }
 
   async handleExecutionComplete(
