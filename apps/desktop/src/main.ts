@@ -1,0 +1,375 @@
+import {
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  Notification,
+  session as electronSession,
+  shell,
+  Tray,
+  type MenuItemConstructorOptions,
+} from "electron";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+import {
+  displayTitle,
+  finishedSince,
+  isWorking,
+  normalizeOrigin,
+  parseSessionList,
+  staysInApp,
+  statusMap,
+  type SessionSummary,
+} from "./sessions";
+
+/** How often the app checks for sessions that finished, while signed in. */
+const SESSION_POLL_INTERVAL_MS = 15_000;
+/** How long one session-list request may take. */
+const SESSION_POLL_TIMEOUT_MS = 10_000;
+/** Toggles the main window from anywhere. */
+const TOGGLE_SHORTCUT = "CommandOrControl+Shift+A";
+
+interface Config {
+  origin?: string;
+  bounds?: { x?: number; y?: number; width: number; height: number };
+}
+
+const configPath = () => path.join(app.getPath("userData"), "config.json");
+
+function readConfig(): Config {
+  try {
+    return JSON.parse(readFileSync(configPath(), "utf8")) as Config;
+  } catch {
+    return {};
+  }
+}
+
+function writeConfig(config: Config): void {
+  writeFileSync(configPath(), JSON.stringify(config, null, 2));
+}
+
+let config: Config = {};
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let pollTimer: NodeJS.Timeout | undefined;
+let previousStatuses: Map<string, string> | null = null;
+let sessions: SessionSummary[] = [];
+let quitting = false;
+
+function assetPath(name: string): string {
+  return path.join(__dirname, "..", "assets", name);
+}
+
+function sessionUrl(sessionId: string): string {
+  return `${config.origin}/session/${encodeURIComponent(sessionId)}`;
+}
+
+function showWindow(url?: string): void {
+  if (!mainWindow) createMainWindow();
+  if (!mainWindow) return;
+  if (url) void mainWindow.loadURL(url);
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createMainWindow(): void {
+  const bounds = config.bounds ?? { width: 1280, height: 860 };
+  mainWindow = new BrowserWindow({
+    ...bounds,
+    minWidth: 720,
+    minHeight: 520,
+    title: app.getName(),
+    backgroundColor: "#0B0B0D",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+
+  if (config.origin) void mainWindow.loadURL(config.origin);
+  else void mainWindow.loadFile(path.join(__dirname, "setup.html"));
+
+  const origin = () => config.origin ?? "";
+  // Links that leave the deployment (docs, pull requests, the repo) open in the default browser.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (origin() && new URL(url).origin === origin()) {
+      void mainWindow?.loadURL(url);
+    } else if (/^https?:/.test(url)) {
+      void shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!origin() || url.startsWith("file:")) return;
+    if (!staysInApp(url, origin())) {
+      event.preventDefault();
+      void shell.openExternal(url);
+    }
+  });
+
+  const saveBounds = () => {
+    if (!mainWindow || mainWindow.isMinimized() || mainWindow.isFullScreen()) return;
+    config.bounds = mainWindow.getBounds();
+    writeConfig(config);
+  };
+  mainWindow.on("resized", saveBounds);
+  mainWindow.on("moved", saveBounds);
+
+  // Closing the window keeps the app (and its notifications) running on macOS, like Mail or Slack.
+  mainWindow.on("close", (event) => {
+    if (process.platform === "darwin" && !quitting) {
+      event.preventDefault();
+      mainWindow?.hide();
+    }
+  });
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+}
+
+async function pollSessions(): Promise<void> {
+  if (!config.origin) return;
+  try {
+    const response = await electronSession.defaultSession.fetch(
+      `${config.origin}/api/sessions?limit=50`,
+      {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(SESSION_POLL_TIMEOUT_MS),
+      }
+    );
+    // Signed out (401) or the deployment is unreachable: keep the last list, try again later.
+    if (!response.ok) return;
+    const current = parseSessionList(await response.json());
+    for (const { session, kind } of finishedSince(previousStatuses, current)) notify(session, kind);
+    previousStatuses = statusMap(current);
+    sessions = current;
+    updateIndicators();
+  } catch {
+    // Offline or timed out; the next poll retries.
+  }
+}
+
+function notify(session: SessionSummary, kind: "completed" | "failed"): void {
+  if (!Notification.isSupported()) return;
+  const repo =
+    session.repoOwner && session.repoName ? `${session.repoOwner}/${session.repoName}` : undefined;
+  const notification = new Notification({
+    title: kind === "completed" ? "Agent finished" : "Agent failed",
+    subtitle: repo,
+    body: displayTitle(session),
+    silent: false,
+  });
+  notification.on("click", () => showWindow(sessionUrl(session.id)));
+  notification.show();
+}
+
+function updateIndicators(): void {
+  const working = sessions.filter((item) => isWorking(item) && !item.parentSessionId);
+  if (process.platform === "darwin") {
+    app.dock?.setBadge(working.length ? String(working.length) : "");
+  } else {
+    app.setBadgeCount(working.length);
+  }
+  if (tray) {
+    tray.setTitle(working.length ? ` ${working.length}` : "");
+    tray.setToolTip(
+      working.length
+        ? `${working.length} agent${working.length === 1 ? "" : "s"} working`
+        : app.getName()
+    );
+    tray.setContextMenu(buildTrayMenu(working));
+  }
+}
+
+function buildTrayMenu(working: SessionSummary[]): Menu {
+  const recent = sessions
+    .filter((item) => !isWorking(item) && !item.parentSessionId && item.status !== "archived")
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 5);
+  const sessionItem = (item: SessionSummary): MenuItemConstructorOptions => ({
+    label: displayTitle(item).slice(0, 60),
+    click: () => showWindow(sessionUrl(item.id)),
+  });
+  const template: MenuItemConstructorOptions[] = [
+    { label: working.length ? "Working" : "No agents working", enabled: false },
+    ...working.map(sessionItem),
+    ...(recent.length
+      ? [
+          { type: "separator" as const },
+          { label: "Recent", enabled: false },
+          ...recent.map(sessionItem),
+        ]
+      : []),
+    { type: "separator" },
+    {
+      label: "New session",
+      enabled: Boolean(config.origin),
+      click: () => showWindow(config.origin),
+    },
+    { label: `Open ${app.getName()}`, accelerator: TOGGLE_SHORTCUT, click: () => showWindow() },
+    { type: "separator" },
+    { label: "Change server…", click: changeServer },
+    { label: "Quit", role: "quit" },
+  ];
+  return Menu.buildFromTemplate(template);
+}
+
+function changeServer(): void {
+  config.origin = undefined;
+  writeConfig(config);
+  previousStatuses = null;
+  sessions = [];
+  updateIndicators();
+  showWindow();
+  void mainWindow?.loadFile(path.join(__dirname, "setup.html"));
+}
+
+function buildAppMenu(): void {
+  const template: MenuItemConstructorOptions[] = [
+    ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
+    {
+      label: "File",
+      submenu: [
+        {
+          label: "New Session",
+          accelerator: "CommandOrControl+N",
+          click: () => config.origin && showWindow(config.origin),
+        },
+        { label: "Change Server…", click: changeServer },
+        { type: "separator" },
+        process.platform === "darwin" ? { role: "close" } : { role: "quit" },
+      ],
+    },
+    { role: "editMenu" },
+    {
+      label: "View",
+      submenu: [
+        {
+          label: "Back",
+          accelerator: "CommandOrControl+[",
+          click: () => mainWindow?.webContents.navigationHistory.goBack(),
+        },
+        {
+          label: "Forward",
+          accelerator: "CommandOrControl+]",
+          click: () => mainWindow?.webContents.navigationHistory.goForward(),
+        },
+        { type: "separator" },
+        { role: "reload" },
+        { role: "toggleDevTools" },
+        { type: "separator" },
+        { role: "resetZoom" },
+        { role: "zoomIn" },
+        { role: "zoomOut" },
+        { type: "separator" },
+        { role: "togglefullscreen" },
+      ],
+    },
+    { role: "windowMenu" },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function createTray(): void {
+  const icon = nativeImage.createFromPath(assetPath("trayTemplate.png"));
+  icon.setTemplateImage(true);
+  tray = new Tray(icon);
+  tray.setToolTip(app.getName());
+  tray.on("click", () => tray?.popUpContextMenu());
+  updateIndicators();
+}
+
+function startPolling(): void {
+  if (pollTimer) clearInterval(pollTimer);
+  void pollSessions();
+  pollTimer = setInterval(() => void pollSessions(), SESSION_POLL_INTERVAL_MS);
+}
+
+ipcMain.handle("desktop:connect", async (event, input: unknown) => {
+  // Only the bundled setup page may change the server; the deployment (or a sign-in provider)
+  // loaded in the same window must not be able to repoint the app.
+  if (!event.senderFrame?.url.startsWith("file:")) return { ok: false, error: "Not allowed." };
+  if (typeof input !== "string" || !input.trim())
+    return { ok: false, error: "Enter a server address." };
+  let origin: string;
+  try {
+    origin = normalizeOrigin(input);
+  } catch {
+    return { ok: false, error: "That doesn't look like a server address." };
+  }
+  try {
+    const response = await fetch(`${origin}/login`, {
+      signal: AbortSignal.timeout(SESSION_POLL_TIMEOUT_MS),
+    });
+    if (response.status >= 500)
+      return { ok: false, error: `The server answered ${response.status}.` };
+  } catch {
+    return { ok: false, error: `Couldn't reach ${new URL(origin).host}.` };
+  }
+  config.origin = origin;
+  writeConfig(config);
+  previousStatuses = null;
+  void mainWindow?.loadURL(origin);
+  startPolling();
+  return { ok: true };
+});
+
+/**
+ * Development only (never in a packaged app): open DESKTOP_SMOKE_START_URL if set, wait for the
+ * page to settle, save the window to DESKTOP_SMOKE_CAPTURE as a PNG, and quit. Lets a script
+ * check the real window without driving the UI.
+ */
+function runSmokeCapture(): void {
+  const capturePath = process.env.DESKTOP_SMOKE_CAPTURE;
+  if (app.isPackaged || !capturePath || !mainWindow) return;
+  const window = mainWindow;
+  const startUrl = process.env.DESKTOP_SMOKE_START_URL;
+  if (startUrl) void window.loadURL(startUrl);
+  setTimeout(
+    async () => {
+      await pollSessions();
+      const image = await window.webContents.capturePage();
+      writeFileSync(capturePath, image.toPNG());
+      console.log(`smoke: captured ${window.webContents.getURL()} sessions=${sessions.length}`);
+      quitting = true;
+      app.quit();
+    },
+    Number(process.env.DESKTOP_SMOKE_DELAY_MS ?? 6000)
+  );
+}
+
+// One instance: a second launch focuses the first.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => showWindow());
+  app.setName("Agents");
+
+  void app.whenReady().then(() => {
+    config = readConfig();
+    buildAppMenu();
+    createMainWindow();
+    createTray();
+    globalShortcut.register(TOGGLE_SHORTCUT, () => {
+      if (mainWindow?.isVisible() && mainWindow.isFocused()) mainWindow.hide();
+      else showWindow();
+    });
+    startPolling();
+    runSmokeCapture();
+  });
+
+  app.on("activate", () => showWindow());
+  app.on("before-quit", () => {
+    quitting = true;
+  });
+  app.on("will-quit", () => globalShortcut.unregisterAll());
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+}
