@@ -1,0 +1,190 @@
+/**
+ * The subset of the control plane's wire types this app reads. They mirror the zod schemas in
+ * `packages/shared/src/types` (sessions.ts, server-messages.ts, sandbox-events.ts,
+ * session-diffs.ts) but are declared here so the app does not compile the server's shared package.
+ * Every field the app does not need is left out, and unknown fields are ignored.
+ */
+
+export type SessionStatus =
+  "created" | "active" | "completed" | "failed" | "archived" | "cancelled";
+
+export type SandboxStatus =
+  | "pending"
+  | "spawning"
+  | "connecting"
+  | "warming"
+  | "ready"
+  | "stale"
+  | "snapshotting"
+  | "stopped"
+  | "failed";
+
+export type HarnessId = "opencode" | "claude" | "codex";
+
+export interface SessionListItem {
+  id: string;
+  title: string | null;
+  repoOwner: string | null;
+  repoName: string | null;
+  baseBranch: string | null;
+  status: SessionStatus;
+  parentSessionId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  harness?: HarnessId;
+  model?: string;
+  totalCost?: number;
+  messageCount?: number;
+  prCount?: number;
+  readState?: { unread?: boolean };
+}
+
+export interface SessionListResponse {
+  sessions: SessionListItem[];
+  hasMore: boolean;
+}
+
+export interface SessionState {
+  id: string;
+  title: string | null;
+  repoOwner: string | null;
+  repoName: string | null;
+  baseBranch: string | null;
+  branchName: string | null;
+  status: SessionStatus;
+  sandboxStatus: SandboxStatus;
+  messageCount: number;
+  createdAt: number;
+  harness: HarnessId;
+  model?: string;
+  reasoningEffort?: string;
+  isProcessing?: boolean;
+  totalCost?: number;
+  capabilities?: { canCollaborate: boolean; canManageLifecycle: boolean };
+}
+
+export interface SessionArtifact {
+  id: string;
+  type: string;
+  url: string | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface PromptQueueItem {
+  messageId: string;
+  content: string;
+  status: "pending" | "processing";
+}
+
+/** One sandbox event. Only the fields the timeline renders are typed. */
+export type SandboxEvent =
+  | {
+      type: "user_message";
+      content: string;
+      messageId: string;
+      timestamp: number;
+      author?: { name: string };
+    }
+  | { type: "token"; content: string; messageId: string; partId?: string; timestamp: number }
+  | {
+      type: "tool_call";
+      tool: string;
+      args: Record<string, unknown>;
+      callId: string;
+      status?: string;
+      output?: string;
+      messageId: string;
+      timestamp: number;
+      isSubtask?: boolean;
+    }
+  | {
+      type: "tool_result";
+      callId: string;
+      result: string;
+      error?: string;
+      messageId: string;
+      timestamp: number;
+    }
+  | { type: "error"; error: string; messageId: string; timestamp: number; isSubtask?: boolean }
+  | {
+      type: "execution_complete";
+      success: boolean;
+      error?: string;
+      messageId: string;
+      timestamp: number;
+    }
+  | { type: "push_complete"; branchName?: string; timestamp: number }
+  | { type: "push_error"; error: string; branchName?: string; timestamp: number }
+  | { type: "warning"; message: string; scope: string; timestamp: number }
+  | {
+      type: "artifact";
+      artifactType: string;
+      url: string;
+      metadata?: Record<string, unknown>;
+      timestamp: number;
+    }
+  | { type: "boot_progress"; phase: string; status: string; detail?: string; timestamp: number }
+  | { type: "session_title"; title: string; timestamp: number }
+  | { type: string; timestamp?: number; [key: string]: unknown };
+
+export interface TimelineEnvelope {
+  eventId: string;
+  timelineSequence: number;
+  event: SandboxEvent;
+}
+
+export interface SessionSnapshot {
+  session: SessionState;
+  artifacts: SessionArtifact[];
+  timeline: { events: TimelineEnvelope[]; hasMore: boolean };
+  spawnError?: string | null;
+  promptQueue: PromptQueueItem[];
+}
+
+export type DiffFileStatus = "added" | "modified" | "deleted" | "renamed" | "copied" | string;
+
+export interface SessionDiffFile {
+  id: string;
+  path: string;
+  oldPath?: string;
+  status: DiffFileStatus;
+  additions: number | null;
+  deletions: number | null;
+  renderState: string;
+}
+
+export type SessionDiffRepository =
+  | {
+      status: "ready";
+      position: number;
+      repoOwner: string;
+      repoName: string;
+      truncated: boolean;
+      omittedFileCount: number;
+      files: SessionDiffFile[];
+    }
+  | { status: string; position: number; repoOwner: string; repoName: string; files?: undefined };
+
+export interface SessionDiffState {
+  current: {
+    revisionId: string;
+    capturedAt: number;
+    repositories: SessionDiffRepository[];
+  } | null;
+  unavailableReason: string | null;
+}
+
+export interface InstallationRepository {
+  id: number;
+  owner: string;
+  name: string;
+  fullName: string;
+  description: string | null;
+  private: boolean;
+  defaultBranch: string;
+  archived: boolean;
+}
+
+export interface ModelPreferences {
+  enabledModels: string[];
+}
