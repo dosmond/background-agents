@@ -107,7 +107,7 @@ export function SessionPromptComposer({
         className="w-full min-w-0 max-w-3xl mx-auto px-3 pt-1 pb-5 sm:px-6"
       >
         {/* Action bar above input */}
-        <div className="hidden mb-3 md:block">
+        <div className="mb-1.5 hidden md:block">
           <ActionBar
             sessionId={session.id}
             sessionStatus={session.status}

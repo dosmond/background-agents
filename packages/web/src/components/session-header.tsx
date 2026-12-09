@@ -282,7 +282,7 @@ export function SessionHeader({
             ref={detailsButtonRef}
             type="button"
             onClick={onToggleDetails}
-            className="hidden md:block lg:hidden rounded-md px-2.5 py-1 text-xs text-muted-foreground border border-border-muted hover:text-foreground hover:bg-muted transition"
+            className="hidden h-7 rounded-lg px-2 text-[12px] text-foreground/80 transition hover:bg-foreground/[0.07] hover:text-foreground md:block lg:hidden"
             aria-label="Toggle session details"
             aria-controls="session-details-dialog"
             aria-expanded={isDetailsOpen}
@@ -488,7 +488,7 @@ function SandboxStatusIcon(props: SandboxStatusProps) {
         <button
           type="button"
           aria-label={`Sandbox status: ${presentation.label}`}
-          className={`relative flex h-8 w-8 items-center justify-center rounded-sm border border-border ${presentation.color} transition hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
+          className={`relative flex h-7 w-7 items-center justify-center rounded-md ${presentation.color} transition hover:bg-foreground/[0.07] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
         >
           <BoxIcon className="h-4 w-4" />
           <span

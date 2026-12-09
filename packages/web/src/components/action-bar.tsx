@@ -27,6 +27,10 @@ import {
 
 export type ActionBarProps = SessionActionProps;
 
+/** Quiet pill buttons, like the composer's own controls. */
+const PILL_CLASS_NAME =
+  "h-7 gap-1.5 rounded-lg px-2 text-[12px] font-normal text-foreground/80 hover:bg-foreground/[0.07] hover:text-foreground data-[state=open]:bg-foreground/[0.07]";
+
 export function ActionBar({
   sessionId,
   sessionStatus,
@@ -49,12 +53,17 @@ export function ActionBar({
 
   return (
     <>
-      <div className="flex flex-wrap items-stretch gap-2">
+      <div className="flex flex-wrap items-center gap-1">
         {/* View Preview */}
         {previewUrl && (
-          <Button variant="outline" size="sm" className="hidden gap-1.5 md:inline-flex" asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={`hidden md:inline-flex ${PILL_CLASS_NAME}`}
+            asChild
+          >
             <a href={previewUrl} target="_blank" rel="noopener noreferrer">
-              <GlobeIcon className="w-4 h-4" />
+              <GlobeIcon className="h-3.5 w-3.5" />
               <span>View preview</span>
               {previewArtifact?.metadata?.previewStatus === "outdated" && (
                 <span className="text-xs text-warning">(outdated)</span>
@@ -65,7 +74,12 @@ export function ActionBar({
 
         {/* View PR — a direct link for one PR, a picker for several */}
         {prLinks.length === 1 && (
-          <Button variant="outline" size="sm" className="hidden gap-1.5 md:inline-flex" asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={`hidden md:inline-flex ${PILL_CLASS_NAME}`}
+            asChild
+          >
             <a href={prLinks[0].url} target="_blank" rel="noopener noreferrer">
               <GitPrIcon className="w-4 h-4" />
               <span>View PR</span>
@@ -75,7 +89,11 @@ export function ActionBar({
         {prLinks.length > 1 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="hidden gap-1.5 md:inline-flex">
+              <Button
+                variant="ghost"
+                size="sm"
+                className={`hidden md:inline-flex ${PILL_CLASS_NAME}`}
+              >
                 <GitPrIcon className="w-4 h-4" />
                 <span>View PRs ({prLinks.length})</span>
                 <ChevronUpIcon className="w-3 h-3" />
@@ -102,11 +120,11 @@ export function ActionBar({
         {/* Archive/Unarchive */}
         {capabilities.lifecycle && (
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             onClick={controls.handleArchiveToggle}
             disabled={controls.isArchiving}
-            className="hidden gap-1.5 md:inline-flex"
+            className={`hidden md:inline-flex ${PILL_CLASS_NAME}`}
           >
             <ArchiveIcon className="w-4 h-4" />
             <span>{controls.isArchived ? "Unarchive" : "Archive"}</span>
@@ -114,7 +132,7 @@ export function ActionBar({
         )}
 
         {mediaCount > 0 && (
-          <div className="hidden items-center rounded-md border border-border-muted px-3 text-sm text-muted-foreground md:inline-flex">
+          <div className="hidden h-7 items-center px-2 text-[12px] text-muted-foreground md:inline-flex">
             Media ({mediaCount})
           </div>
         )}
@@ -122,7 +140,12 @@ export function ActionBar({
         {/* More menu */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="px-2!" aria-label="More session actions">
+            <Button
+              variant="ghost"
+              size="sm"
+              className={`px-2! ${PILL_CLASS_NAME}`}
+              aria-label="More session actions"
+            >
               <MoreIcon className="w-4 h-4" />
             </Button>
           </DropdownMenuTrigger>

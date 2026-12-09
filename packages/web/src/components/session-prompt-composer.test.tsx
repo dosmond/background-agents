@@ -259,7 +259,7 @@ describe("SessionPromptComposer", () => {
 
     expect(screen.getByTestId("action-bar").parentElement).toHaveClass(
       "hidden",
-      "mb-3",
+      "mb-1.5",
       "md:block"
     );
   });
