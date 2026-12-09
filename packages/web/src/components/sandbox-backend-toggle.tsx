@@ -21,7 +21,7 @@ export function SandboxBackendToggle({
     <div
       role="radiogroup"
       aria-label="Where this session runs"
-      className="flex items-center gap-0.5 border border-border p-0.5 text-sm"
+      className="flex items-center gap-0.5 text-[12px]"
     >
       {OPTIONS.map((option) => (
         <button
@@ -31,10 +31,10 @@ export function SandboxBackendToggle({
           aria-checked={value === option.value}
           disabled={disabled}
           onClick={() => onChange(option.value)}
-          className={`px-2 py-0.5 transition disabled:cursor-not-allowed disabled:opacity-50 ${
+          className={`h-7 rounded-lg px-2 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
             value === option.value
-              ? "bg-muted text-foreground"
-              : "text-muted-foreground hover:text-foreground"
+              ? "bg-foreground/10 text-foreground"
+              : "text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground"
           }`}
         >
           {option.label}

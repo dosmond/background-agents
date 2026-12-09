@@ -8,7 +8,7 @@ export interface SegmentedControlOption<Value extends string> {
   label: string;
 }
 
-/** A single-choice toggle: a muted track with the selected segment raised above it. */
+/** A single-choice toggle: flat tabs, with a light fill on the selected one. */
 export function SegmentedControl<Value extends string>({
   label,
   value,
@@ -35,14 +35,14 @@ export function SegmentedControl<Value extends string>({
         const option = options.find((candidate) => candidate.value === next);
         if (option) onValueChange(option.value);
       }}
-      className={cn("w-fit gap-0.5 rounded-md bg-muted p-0.5", className)}
+      className={cn("w-fit gap-0.5", className)}
     >
       {options.map((option) => (
         <ToggleGroupItem
           key={option.value}
           value={option.value}
           size="sm"
-          className="h-7 min-w-0 rounded-sm px-2.5 text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-xs"
+          className="h-7 min-w-0 rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground data-[state=on]:bg-foreground/10 data-[state=on]:text-foreground"
         >
           {option.label}
         </ToggleGroupItem>
