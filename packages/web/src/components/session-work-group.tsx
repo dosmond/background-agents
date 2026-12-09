@@ -29,21 +29,25 @@ export function SessionWorkGroup({
   const label = `Worked for ${formatDuration(durationMs)}`;
 
   return (
-    <div className="border-b border-border-muted py-1">
+    <div className="py-1">
       <button
         type="button"
         aria-expanded={isExpanded}
         onClick={onToggle}
-        className="flex w-full items-center gap-2 py-2 text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
+        className="flex min-w-0 items-center gap-1.5 py-1 text-left text-sm text-foreground/50 transition-colors duration-200 hover:text-foreground/80"
       >
         <span>{label}</span>
         <ChevronRightIcon
-          className={`h-4 w-4 shrink-0 text-secondary-foreground transition-transform duration-200 ${
+          className={`h-3.5 w-3.5 shrink-0 text-foreground/45 transition-transform duration-200 ${
             isExpanded ? "rotate-90" : ""
           }`}
         />
       </button>
-      {isExpanded && <div className="space-y-2 pb-2 pt-1">{children}</div>}
+      {isExpanded && (
+        <div className="ml-[7px] mt-1 mb-2 space-y-1 border-l border-border/60 pl-3 animate-block-fade">
+          {children}
+        </div>
+      )}
     </div>
   );
 }

@@ -16,7 +16,8 @@ import {
 } from "@/components/ui/icons";
 
 function ToolIcon({ toolName }: { toolName: string }) {
-  const iconClass = "mt-[3px] h-3.5 w-3.5 shrink-0 text-secondary-foreground";
+  const iconClass =
+    "h-3.5 w-3.5 shrink-0 text-foreground/45 transition-opacity group-hover/tool:opacity-0";
 
   switch (toolName) {
     case "Read":
@@ -66,22 +67,24 @@ export const ToolCallGroup = memo(
         <button
           type="button"
           onClick={onToggleGroup}
-          className="-mx-2 flex w-full min-w-0 items-start gap-2 px-2 py-1 text-left text-sm transition-colors hover:bg-muted"
+          aria-expanded={isExpanded}
+          className="group/tool flex w-full min-w-0 items-start gap-1.5 py-1 text-left text-sm text-foreground/50 transition-colors duration-200 hover:text-foreground/80"
         >
-          <ChevronRightIcon
-            className={`mt-[3px] h-3.5 w-3.5 shrink-0 text-secondary-foreground transition-transform duration-200 ${
-              isExpanded ? "rotate-90" : ""
-            }`}
-          />
-          <ToolIcon toolName={formatted.toolName} />
+          <span className="relative mt-[3px] flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+            <ToolIcon toolName={formatted.toolName} />
+            <ChevronRightIcon
+              className={`absolute h-3.5 w-3.5 text-foreground/45 transition duration-200 ${
+                isExpanded ? "rotate-90 opacity-100" : "opacity-0 group-hover/tool:opacity-100"
+              }`}
+            />
+          </span>
           <TimelineRowContent time={time}>
-            <span className="font-medium text-foreground">{formatted.toolName}</span>{" "}
-            <span className="text-muted-foreground">{formatted.summary}</span>
+            {formatted.toolName} {formatted.summary}
           </TimelineRowContent>
         </button>
 
         {isExpanded && (
-          <div className="ml-2 mt-1 border-l-2 border-border pl-2 sm:ml-4">
+          <div className="mt-1 mb-2 ml-[7px] border-l border-border/60 pl-3 animate-block-fade">
             {events.map((event) => (
               <ToolCallItem
                 key={toolCallKey(event)}

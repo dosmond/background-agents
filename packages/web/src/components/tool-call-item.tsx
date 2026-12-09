@@ -27,7 +27,8 @@ export interface ToolCallItemProps {
 function ToolIcon({ name }: { name: string | null }) {
   if (!name) return null;
 
-  const iconClass = "mt-[3px] h-3.5 w-3.5 shrink-0 text-secondary-foreground";
+  const iconClass =
+    "h-3.5 w-3.5 shrink-0 text-foreground/45 transition-opacity group-hover/tool:opacity-0";
 
   switch (name) {
     case "file":
@@ -65,7 +66,7 @@ function ToolCallDetails({ event }: { event: ToolCallItemProps["event"] }) {
   const hasNonPatchArgs = !!nonPatchArgs && Object.keys(nonPatchArgs).length > 0;
 
   return (
-    <div className="min-w-0 max-w-full overflow-hidden border border-border-muted bg-card p-3 text-xs">
+    <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-foreground/[0.08] bg-foreground/[0.04] p-3 text-xs">
       {event.truncated && (
         <p className="mb-2 text-muted-foreground">
           {truncatedArgs && truncatedOutput
@@ -123,14 +124,19 @@ export function ToolCallItem({ event, isExpanded, onToggle, showTime = true }: T
       <button
         type="button"
         onClick={onToggle}
-        className="flex w-full min-w-0 items-start gap-1.5 text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
+        aria-expanded={isExpanded}
+        className="group/tool flex w-full min-w-0 items-start gap-1.5 py-0.5 text-left text-sm text-foreground/50 transition-colors duration-200 hover:text-foreground/80"
       >
-        <ChevronRightIcon
-          className={`mt-[3px] h-3.5 w-3.5 shrink-0 text-secondary-foreground transition-transform duration-200 ${
-            isExpanded ? "rotate-90" : ""
-          }`}
-        />
-        <ToolIcon name={formatted.icon} />
+        <span className="relative mt-[3px] flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+          <ToolIcon name={formatted.icon} />
+          <ChevronRightIcon
+            className={`absolute h-3.5 w-3.5 text-foreground/45 transition duration-200 ${
+              isExpanded || !formatted.icon
+                ? `${isExpanded ? "rotate-90" : ""} opacity-100`
+                : "opacity-0 group-hover/tool:opacity-100"
+            }`}
+          />
+        </span>
         <TimelineRowContent time={showTime ? time : undefined}>
           <span className="block truncate">
             {formatted.toolName} {formatted.summary}
@@ -140,7 +146,7 @@ export function ToolCallItem({ event, isExpanded, onToggle, showTime = true }: T
       </button>
 
       {isExpanded && (
-        <div className="mt-2 min-w-0 w-full max-w-full sm:ml-5 sm:w-[calc(100%-1.25rem)]">
+        <div className="mt-1 mb-2 min-w-0 w-full max-w-full animate-block-fade sm:ml-5 sm:w-[calc(100%-1.25rem)]">
           {renderer?.renderDetails?.(event) ?? <ToolCallDetails event={event} />}
         </div>
       )}

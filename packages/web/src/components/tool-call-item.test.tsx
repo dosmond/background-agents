@@ -44,7 +44,9 @@ describe("ToolCallItem", () => {
     expect(button).toHaveTextContent(command);
     expect(button.querySelector(".truncate")).toHaveTextContent(`Bash ${command}`);
     expect(
-      [...button.querySelectorAll("svg")].every((icon) => icon.classList.contains("mt-[3px]"))
+      [...button.querySelectorAll("svg")].every((icon) =>
+        icon.parentElement?.classList.contains("mt-[3px]")
+      )
     ).toBe(true);
   });
 

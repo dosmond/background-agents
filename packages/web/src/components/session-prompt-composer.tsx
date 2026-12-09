@@ -101,8 +101,11 @@ export function SessionPromptComposer({
   }, [prompt.inputRef, prompt.value]);
 
   return (
-    <footer className="min-w-0 border-t border-border-muted shrink-0">
-      <form onSubmit={prompt.onSubmit} className="w-full min-w-0 max-w-4xl mx-auto p-4 pb-6">
+    <footer className="min-w-0 shrink-0">
+      <form
+        onSubmit={prompt.onSubmit}
+        className="w-full min-w-0 max-w-3xl mx-auto px-3 pt-1 pb-5 sm:px-6"
+      >
         {/* Action bar above input */}
         <div className="hidden mb-3 md:block">
           <ActionBar
@@ -118,7 +121,9 @@ export function SessionPromptComposer({
 
         {/* Input container */}
         <div
-          className={`rounded-lg border bg-input ${isDraggingOver ? "border-accent" : "border-border"}`}
+          className={`rounded-2xl bg-card ring-1 transition-shadow focus-within:ring-ring/40 ${
+            isDraggingOver ? "ring-accent" : "ring-border"
+          }`}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
@@ -144,7 +149,7 @@ export function SessionPromptComposer({
               onPaste={handlePaste}
               autoComplete="off"
               placeholder={prompt.isProcessing ? "Add a follow-up..." : "Ask or build anything"}
-              className="min-h-12 max-h-40 w-0 min-w-48 flex-1 resize-none overflow-y-auto bg-transparent px-4 py-3 leading-6 text-foreground placeholder:text-secondary-foreground focus:outline-hidden sm:block sm:min-h-31 sm:w-full sm:px-4 sm:pt-4 sm:pb-12"
+              className="min-h-12 max-h-40 w-0 min-w-48 flex-1 resize-none overflow-y-auto bg-transparent px-4 py-3 text-sm leading-[1.625] text-foreground placeholder:text-muted-foreground/70 focus:outline-hidden sm:block sm:min-h-24 sm:w-full sm:px-4 sm:pt-3.5 sm:pb-12"
               rows={1}
             />
             {/* Floating action buttons */}
@@ -167,27 +172,27 @@ export function SessionPromptComposer({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={attachmentsLocked}
-                className="p-2 text-secondary-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition"
+                className="flex size-[26px] items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
                 title="Attach images"
                 aria-label="Attach images"
               >
-                <PaperclipIcon className="w-5 h-5" />
+                <PaperclipIcon className="h-4 w-4" />
               </button>
               {prompt.isProcessing && session.capabilities.lifecycle && (
                 <button
                   type="button"
                   onClick={prompt.onStopExecution}
-                  className="p-2 text-destructive hover:bg-destructive-muted transition"
+                  className="flex size-[26px] items-center justify-center rounded-md bg-secondary text-destructive transition-colors hover:bg-destructive-muted"
                   title="Stop current prompt; queued prompts will continue"
                   aria-label="Stop current prompt; queued prompts will continue"
                 >
-                  <StopIcon className="w-5 h-5" />
+                  <StopIcon className="h-3.5 w-3.5" />
                 </button>
               )}
               <button
                 type="submit"
                 disabled={sendDisabled}
-                className="flex items-center gap-1 p-2 text-secondary-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition"
+                className="flex h-[26px] min-w-[26px] items-center justify-center gap-1 rounded-md bg-primary px-1.5 text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-secondary disabled:text-muted-foreground"
                 title={
                   prompt.isProcessing
                     ? "Queue follow-up; runs after the current prompt"
@@ -200,13 +205,13 @@ export function SessionPromptComposer({
                 }
               >
                 {prompt.isProcessing && <span className="text-xs font-medium">Queue</span>}
-                <SendIcon className="w-5 h-5" />
+                <SendIcon className="h-4 w-4" />
               </button>
             </div>
           </div>
 
           {/* Footer row with the agent/model control */}
-          <div className="flex flex-col gap-2 px-4 py-2 border-t border-border-muted sm:flex-row sm:items-center sm:justify-between sm:gap-0">
+          <div className="flex flex-col gap-2 px-3 pb-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-0">
             {/* Left side - Model controls */}
             <div className="flex flex-wrap items-center gap-2 sm:gap-4 min-w-0">
               <ModelReasoningSelector
@@ -221,7 +226,7 @@ export function SessionPromptComposer({
             </div>
 
             {/* Right side - Agent label */}
-            <span className="hidden sm:inline text-sm text-muted-foreground">build agent</span>
+            <span className="hidden text-xs text-muted-foreground sm:inline">build agent</span>
           </div>
           {prompt.submitError && (
             <p

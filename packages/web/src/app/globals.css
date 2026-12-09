@@ -7,6 +7,49 @@
 @custom-variant dark (&:is(.dark *, .theme-tokyonight *, .theme-catppuccin *, .theme-gruvbox *, .theme-kanagawa *, .theme-onedark *));
 
 @theme {
+  /* Motion. Steady, low-key loops for live work and a soft fade for new content. */
+  --animate-shimmer-window: shimmer-window var(--shimmer-duration, 2s) linear infinite;
+  --animate-shimmer-text: shimmer-text var(--shimmer-duration, 2s) linear infinite;
+  --animate-spin-slow: spin-slow 3.6s linear infinite;
+  --animate-block-fade: block-fade 320ms ease-out both;
+  --animate-thinking-pulse: thinking-pulse 1.8s ease-in-out infinite;
+
+  @keyframes shimmer-window {
+    from {
+      transform: translateX(-75%);
+    }
+    to {
+      transform: translateX(75%);
+    }
+  }
+  @keyframes shimmer-text {
+    from {
+      transform: translateX(75%);
+    }
+    to {
+      transform: translateX(-75%);
+    }
+  }
+  @keyframes spin-slow {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes block-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes thinking-pulse {
+    0%,
+    100% {
+      opacity: 0.35;
+    }
+    50% {
+      opacity: 0.9;
+    }
+  }
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -168,8 +211,8 @@ pre code.hljs {
    * frame (title bar, rail) > sessions sidebar > page layering without new colors.
    * Applied to <html> with the theme class, so they follow the active palette.
    */
-  --shell-frame: color-mix(in oklab, var(--foreground) 6%, var(--background));
-  --shell-sidebar: color-mix(in oklab, var(--foreground) 3%, var(--background));
+  --shell-frame: color-mix(in oklab, var(--foreground) 15%, var(--background));
+  --shell-sidebar: color-mix(in oklab, var(--foreground) 5%, var(--background));
 
   /* Border radius: controls use md (8px), cards lg (10px) */
   --radius: 0.625rem;
@@ -529,5 +572,14 @@ pre code.hljs {
   *:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-shimmer-window,
+  .animate-shimmer-text,
+  .animate-block-fade,
+  .animate-thinking-pulse {
+    animation: none;
   }
 }
