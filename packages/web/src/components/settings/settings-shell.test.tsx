@@ -39,6 +39,18 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/lib/sandbox-provider", () => ({ supportsRepoImages: () => true }));
+vi.mock("@/components/app-shell", () => ({
+  AppFrame: ({ panel, children }: { panel?: React.ReactNode; children: React.ReactNode }) => (
+    <div>
+      {panel}
+      <main>{children}</main>
+    </div>
+  ),
+  AppTitleBar: () => null,
+}));
+vi.mock("@/hooks/use-active-team", () => ({
+  ActiveTeamProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock("@/hooks/use-current-user-authorization", () => ({
   useCurrentUserAuthorization: () => ({
     authorization: { permissions: mocks.permissions },

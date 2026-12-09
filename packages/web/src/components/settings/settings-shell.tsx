@@ -6,6 +6,8 @@ import { MOBILE_BREAKPOINT, useMediaQuerySnapshot } from "@/hooks/use-media-quer
 import { supportsRepoImages } from "@/lib/sandbox-provider";
 import { SettingsViewportProvider } from "@/components/settings/settings-viewport-context";
 import { SettingsNav } from "@/components/settings/settings-nav";
+import { AppFrame, AppTitleBar } from "@/components/app-shell";
+import { ActiveTeamProvider } from "@/hooks/use-active-team";
 import { resolveSettingsCategory } from "@/components/settings/settings-registry";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
 import { useMeTeams } from "@/hooks/use-teams";
@@ -101,18 +103,27 @@ function SettingsShellContent({ children }: { children: React.ReactNode }) {
 
   return (
     <SettingsViewportProvider value={false}>
-      <div className="flex h-dvh overflow-hidden bg-background">
-        <SettingsNav
-          activeCategory={activeCategory}
-          onSelect={(category) => {
-            if (category !== activeCategory && !confirmNavigation()) return;
-            router.push(`/settings?tab=${category}`);
+      <ActiveTeamProvider>
+        <AppFrame
+          titleBar={<AppTitleBar />}
+          onNavigate={(event) => {
+            if (!confirmNavigation()) event.preventDefault();
           }}
-        />
-        <main className="min-w-0 flex-1 overflow-y-auto px-8 py-10 lg:px-12">
-          <div className="mx-auto max-w-3xl">{children}</div>
-        </main>
-      </div>
+          panel={
+            <SettingsNav
+              activeCategory={activeCategory}
+              onSelect={(category) => {
+                if (category !== activeCategory && !confirmNavigation()) return;
+                router.push(`/settings?tab=${category}`);
+              }}
+            />
+          }
+        >
+          <div className="h-full overflow-y-auto px-8 py-10 lg:px-12">
+            <div className="mx-auto max-w-3xl">{children}</div>
+          </div>
+        </AppFrame>
+      </ActiveTeamProvider>
     </SettingsViewportProvider>
   );
 }

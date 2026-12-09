@@ -194,6 +194,11 @@ interface SessionSidebarProps {
   onSearchSessions?: () => void;
   onToggle?: () => void;
   onSessionSelect?: () => void;
+  /**
+   * `drawer` (phones) carries the whole app: sidebar toggle, settings, sections and account.
+   * `panel` (wider screens) holds only sessions; the rail and title bar beside it carry the rest.
+   */
+  variant?: "drawer" | "panel";
 }
 
 /**
@@ -204,7 +209,9 @@ export function SessionSidebar({
   onSearchSessions,
   onToggle,
   onSessionSelect,
+  variant = "drawer",
 }: SessionSidebarProps) {
+  const isDrawer = variant === "drawer";
   const { labels } = useKeyboardShortcuts();
   const { data: authSession } = useAuthSession();
   const { hasPermission } = useCurrentUserAuthorization();
@@ -479,35 +486,41 @@ export function SessionSidebar({
   };
 
   return (
-    <aside className="w-72 h-dvh flex flex-col border-r border-border-muted bg-sidebar">
-      {/* Header. The desktop app draws its window controls here and lets the row drag the window. */}
-      <div data-window-drag className="flex h-11 shrink-0 items-center justify-between px-2">
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={onToggle}
-          data-window-inset
-          className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-          title={`Toggle sidebar (${labels["toggle-sidebar"]})`}
-          aria-label={`Toggle sidebar (${labels["toggle-sidebar"]})`}
-        >
-          <SidebarIcon className="w-4 h-4" />
-        </Button>
-        <Link
-          href={SETTINGS_DESTINATION.href}
-          onClick={handleNavigationSelect}
-          className={`flex h-7 w-7 items-center justify-center rounded-md transition ${
-            pathname === SETTINGS_DESTINATION.href
-              ? "text-foreground bg-muted"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted"
-          }`}
-          title={SETTINGS_DESTINATION.label}
-        >
-          <SettingsDestinationIcon className="w-4 h-4" />
-        </Link>
-      </div>
+    <aside
+      className={
+        isDrawer
+          ? "flex h-dvh w-72 flex-col border-r border-border-muted bg-shell-sidebar"
+          : "flex h-full w-full flex-col"
+      }
+    >
+      {isDrawer && (
+        <div className="flex h-11 shrink-0 items-center justify-between px-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onToggle}
+            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+            title={`Toggle sidebar (${labels["toggle-sidebar"]})`}
+            aria-label={`Toggle sidebar (${labels["toggle-sidebar"]})`}
+          >
+            <SidebarIcon className="w-4 h-4" />
+          </Button>
+          <Link
+            href={SETTINGS_DESTINATION.href}
+            onClick={handleNavigationSelect}
+            className={`flex h-7 w-7 items-center justify-center rounded-md transition ${
+              pathname === SETTINGS_DESTINATION.href
+                ? "text-foreground bg-muted"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted"
+            }`}
+            title={SETTINGS_DESTINATION.label}
+          >
+            <SettingsDestinationIcon className="w-4 h-4" />
+          </Link>
+        </div>
+      )}
 
-      <div className="flex flex-col gap-0.5 px-2 pb-2">
+      <div className={`flex flex-col gap-px px-2 pb-2 ${isDrawer ? "" : "pt-2"}`}>
         {hasPermission("sessions.create") && (
           <button
             type="button"
@@ -534,26 +547,27 @@ export function SessionSidebar({
           Search
           <ShortcutHint label={labels["open-command-menu"]} />
         </button>
-        {PRIMARY_APP_DESTINATIONS.filter((destination) =>
-          hasPermission(destination.requiredPermission)
-        ).map(({ href, label, icon: Icon }) => (
-          <Link
-            key={href}
-            href={href === "/sessions" ? buildSessionsHref(teamQuery) : href}
-            onClick={handleNavigationSelect}
-            aria-current={
-              pathname === href || pathname?.startsWith(`${href}/`) ? "page" : undefined
-            }
-            className={`flex h-7 items-center gap-2 rounded-md px-2 text-[13px] transition ${
-              pathname === href || pathname?.startsWith(`${href}/`)
-                ? "text-foreground bg-muted"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted"
-            }`}
-          >
-            <Icon className="h-3.5 w-3.5" />
-            {label}
-          </Link>
-        ))}
+        {isDrawer &&
+          PRIMARY_APP_DESTINATIONS.filter((destination) =>
+            hasPermission(destination.requiredPermission)
+          ).map(({ href, label, icon: Icon }) => (
+            <Link
+              key={href}
+              href={href === "/sessions" ? buildSessionsHref(teamQuery) : href}
+              onClick={handleNavigationSelect}
+              aria-current={
+                pathname === href || pathname?.startsWith(`${href}/`) ? "page" : undefined
+              }
+              className={`flex h-7 items-center gap-2 rounded-md px-2 text-[13px] transition ${
+                pathname === href || pathname?.startsWith(`${href}/`)
+                  ? "text-foreground bg-muted"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {label}
+            </Link>
+          ))}
       </div>
 
       <div className="px-3 pb-1 empty:hidden">
@@ -693,9 +707,11 @@ export function SessionSidebar({
         )}
       </div>
 
-      <div className="border-t border-border-muted px-2 py-1.5">
-        <UserMenu user={authSession?.user} />
-      </div>
+      {isDrawer && (
+        <div className="border-t border-border-muted px-2 py-1.5">
+          <UserMenu user={authSession?.user} />
+        </div>
+      )}
 
       <SessionFolderNameDialog
         open={folderDialog !== null}

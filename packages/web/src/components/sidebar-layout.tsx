@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import useSWR from "swr";
 import { NewSessionButton, SearchSessionsButton, SessionSidebar } from "./session-sidebar";
 import { GlobalCommandMenu } from "./global-command-menu";
+import { AppFrame, AppTitleBar } from "./app-shell";
 import { useSidebar } from "@/hooks/use-sidebar";
 import { useIsMobile } from "@/hooks/use-media-query";
 import { useGlobalShortcuts } from "@/hooks/use-global-shortcuts";
@@ -26,6 +27,12 @@ interface SidebarContextValue {
   toggle: () => void;
   open: () => void;
   close: () => void;
+  /**
+   * Whether a page header should show its own sidebar toggle, search and new-session
+   * controls. Only on phones with the drawer closed: wider screens keep them in the
+   * title bar.
+   */
+  showsPageSidebarControls: boolean;
 }
 
 interface AppShellActionsContextValue {
@@ -153,8 +160,58 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
     onToggleSidebar: sidebar.toggle,
   });
 
+  const sidebarContext = useMemo(
+    () => ({ ...sidebar, showsPageSidebarControls: isMobile && !sidebar.isOpen }),
+    [sidebar, isMobile]
+  );
+
+  const commandMenu = (
+    <GlobalCommandMenu
+      open={isCommandMenuOpen}
+      onOpenChange={setIsCommandMenuOpen}
+      onNavigate={handleNavigate}
+      onNewSession={handleNewSession}
+      sessions={sessionsResponse?.sessions ?? []}
+      teamContext={teamContext}
+    />
+  );
+
+  if (!isMobile) {
+    // Wider screens: a frame holding a title bar, the section rail, the sessions panel and the
+    // page as a card, like desktop editors.
+    return (
+      <SidebarContext.Provider value={sidebarContext}>
+        <AppShellActionsContext.Provider value={appShellActions}>
+          <AppFrame
+            titleBar={
+              <AppTitleBar
+                isSidebarOpen={sidebar.isOpen}
+                onToggleSidebar={sidebar.toggle}
+                onSearchSessions={handleSearchSessions}
+                onNewSession={canCreateSession ? handleNewSession : undefined}
+              />
+            }
+            panel={
+              sidebar.isOpen && (
+                <SessionSidebar
+                  variant="panel"
+                  onNewSession={handleNewSession}
+                  onSearchSessions={handleSearchSessions}
+                  onToggle={sidebar.toggle}
+                />
+              )
+            }
+          >
+            {children}
+          </AppFrame>
+          {commandMenu}
+        </AppShellActionsContext.Provider>
+      </SidebarContext.Provider>
+    );
+  }
+
   return (
-    <SidebarContext.Provider value={sidebar}>
+    <SidebarContext.Provider value={sidebarContext}>
       <AppShellActionsContext.Provider value={appShellActions}>
         <div
           data-testid="mobile-sidebar-gesture-boundary"
@@ -212,14 +269,7 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
           </div>
           <main className="min-w-0 flex-1 overflow-hidden">{children}</main>
         </div>
-        <GlobalCommandMenu
-          open={isCommandMenuOpen}
-          onOpenChange={setIsCommandMenuOpen}
-          onNavigate={handleNavigate}
-          onNewSession={handleNewSession}
-          sessions={sessionsResponse?.sessions ?? []}
-          teamContext={teamContext}
-        />
+        {commandMenu}
       </AppShellActionsContext.Provider>
     </SidebarContext.Provider>
   );

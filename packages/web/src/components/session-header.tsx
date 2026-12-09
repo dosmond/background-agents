@@ -171,7 +171,7 @@ export function SessionHeader({
   renameSession,
   capabilities,
 }: SessionHeaderProps) {
-  const { isOpen } = useSidebarContext();
+  const { showsPageSidebarControls } = useSidebarContext();
   const hasFallbackSessionInfo =
     fallbackSessionInfo.repoOwner !== null ||
     fallbackSessionInfo.repoName !== null ||
@@ -238,7 +238,7 @@ export function SessionHeader({
     <header className="border-b border-border-muted shrink-0">
       <div className="flex h-11 items-center justify-between gap-1 px-2 md:gap-3 md:px-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          {!isOpen && <CollapsedSidebarControls />}
+          {showsPageSidebarControls && <CollapsedSidebarControls />}
           <div className="flex min-w-0 flex-1 items-baseline gap-2">
             {isRenaming && capabilities.lifecycle ? (
               <input

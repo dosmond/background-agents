@@ -55,11 +55,11 @@ export function AnalyticsHeader({
   freshness: AnalyticsFreshness;
   tabs: ReactNode;
 }) {
-  const { isOpen } = useSidebarContext();
+  const { showsPageSidebarControls } = useSidebarContext();
   return (
     <header className="sticky top-0 z-20 border-b border-border-muted bg-[color-mix(in_srgb,var(--background)_88%,transparent)] backdrop-blur-sm">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-2.5 sm:px-6 lg:px-8">
-        {!isOpen && <CollapsedSidebarControls />}
+        {showsPageSidebarControls && <CollapsedSidebarControls />}
         <div className="flex min-w-0 flex-1 items-baseline gap-3">
           <h1 className="text-lg font-semibold text-foreground">Analytics</h1>
           {dashboard ? (

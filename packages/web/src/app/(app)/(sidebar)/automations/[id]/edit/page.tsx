@@ -25,7 +25,7 @@ import {
 
 export default function EditAutomationPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { isOpen } = useSidebarContext();
+  const { showsPageSidebarControls } = useSidebarContext();
   const router = useRouter();
   const { navigation } = useAutomationScope();
   const { automation, loading } = useAutomation(id);
@@ -74,7 +74,7 @@ export default function EditAutomationPage({ params }: { params: Promise<{ id: s
     }
   };
 
-  const collapsedHeader = !isOpen && (
+  const collapsedHeader = showsPageSidebarControls && (
     <header className="border-b border-border-muted shrink-0">
       <div className="flex h-11 items-center gap-2 px-3">
         <CollapsedSidebarControls />

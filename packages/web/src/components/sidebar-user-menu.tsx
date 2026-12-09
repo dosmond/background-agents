@@ -12,19 +12,28 @@ import {
 
 export function UserMenu({
   user,
+  compact = false,
 }: {
   user?: { name?: string | null; image?: string | null } | null;
+  /** Only the avatar, for the navigation rail. */
+  compact?: boolean;
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm font-medium text-foreground transition hover:bg-muted focus:outline-hidden focus:ring-2 focus:ring-primary"
+          className={
+            compact
+              ? "flex size-9 items-center justify-center rounded-[10px] transition hover:bg-foreground/[0.07] focus:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+              : "flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm font-medium text-foreground transition hover:bg-muted focus:outline-hidden focus:ring-2 focus:ring-primary"
+          }
           aria-label={`Signed in as ${user?.name || "User"}`}
           title={`Signed in as ${user?.name || "User"}`}
         >
-          <span className="h-7 w-7 shrink-0 overflow-hidden rounded-full">
+          <span
+            className={`${compact ? "h-6 w-6" : "h-7 w-7"} shrink-0 overflow-hidden rounded-full`}
+          >
             {user?.image ? (
               <img src={user.image} alt="" className="h-full w-full object-cover" />
             ) : (
@@ -33,10 +42,14 @@ export function UserMenu({
               </span>
             )}
           </span>
-          <span className="min-w-0 truncate">{user?.name || "User"}</span>
+          {!compact && <span className="min-w-0 truncate">{user?.name || "User"}</span>}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="top" sideOffset={4}>
+      <DropdownMenuContent
+        align={compact ? "end" : "start"}
+        side={compact ? "right" : "top"}
+        sideOffset={4}
+      >
         <DropdownMenuLabel className="font-medium truncate">
           {user?.name || "User"}
         </DropdownMenuLabel>

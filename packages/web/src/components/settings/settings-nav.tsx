@@ -146,10 +146,7 @@ export function SettingsNav({ activeCategory, onSelect }: SettingsNavProps) {
   }
 
   return (
-    <nav
-      aria-label="Settings"
-      className="flex w-60 shrink-0 flex-col border-r border-border-muted bg-muted/15"
-    >
+    <nav aria-label="Settings" className="flex h-full w-full flex-col">
       <div className="border-b border-border-muted px-4 py-4">
         <Button asChild variant="ghost" size="sm" className="mb-5 -ml-3 gap-2">
           <Link

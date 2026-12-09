@@ -60,7 +60,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/components/sidebar-layout", () => ({
   CollapsedSidebarControls: () => null,
-  useSidebarContext: () => ({ isOpen: false }),
+  useSidebarContext: () => ({ isOpen: false, showsPageSidebarControls: true }),
 }));
 vi.mock("@/hooks/use-automations", () => ({
   useAutomation: () => ({ automation: loading ? undefined : automation, loading }),

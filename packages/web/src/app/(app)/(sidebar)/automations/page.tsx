@@ -20,7 +20,7 @@ export default function AutomationsPage() {
 }
 
 function AutomationsContent() {
-  const { isOpen } = useSidebarContext();
+  const { showsPageSidebarControls } = useSidebarContext();
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -55,7 +55,7 @@ function AutomationsContent() {
 
   return (
     <div className="h-full flex flex-col">
-      {!isOpen && (
+      {showsPageSidebarControls && (
         <header className="border-b border-border-muted shrink-0">
           <div className="flex h-11 items-center px-3">
             <CollapsedSidebarControls />

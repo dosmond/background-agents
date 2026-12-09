@@ -33,7 +33,7 @@ const HISTORY_PAGE_SIZE = 20;
 
 export default function AutomationDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { isOpen } = useSidebarContext();
+  const { showsPageSidebarControls } = useSidebarContext();
   const router = useRouter();
   const { teamId, navigation } = useAutomationScope();
   // Matches the create page's gate; a copy the viewer can't own in the source's
@@ -74,7 +74,7 @@ export default function AutomationDetailPage({ params }: { params: Promise<{ id:
     else setDeleting(false);
   };
 
-  const collapsedHeader = !isOpen && (
+  const collapsedHeader = showsPageSidebarControls && (
     <header className="border-b border-border-muted shrink-0">
       <div className="flex h-11 items-center gap-2 px-3">
         <CollapsedSidebarControls />

@@ -78,7 +78,7 @@ vi.mock("@/hooks/use-automations", () => ({
 
 vi.mock("@/components/sidebar-layout", () => ({
   CollapsedSidebarControls: () => null,
-  useSidebarContext: () => ({ isOpen: false, toggle: vi.fn() }),
+  useSidebarContext: () => ({ isOpen: false, showsPageSidebarControls: true, toggle: vi.fn() }),
 }));
 
 vi.mock("@/hooks/use-repos", () => ({

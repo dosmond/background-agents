@@ -39,7 +39,7 @@ vi.mock("@/lib/auth-session", () => ({
   useAuthSession: () => ({ data: { user: { id: "user-1" } }, status: "authenticated" }),
 }));
 vi.mock("@/components/sidebar-layout", () => ({
-  useSidebarContext: () => ({ isOpen: true }),
+  useSidebarContext: () => ({ isOpen: true, showsPageSidebarControls: false }),
 }));
 vi.mock("@/hooks/use-environments", () => ({
   useEnvironments: () => ({ environments: [] }),

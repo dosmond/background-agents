@@ -10,7 +10,8 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
-  --color-sidebar: var(--sidebar);
+  --color-shell-frame: var(--shell-frame);
+  --color-shell-sidebar: var(--shell-sidebar);
   --color-card-foreground: var(--card-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
@@ -162,8 +163,13 @@ pre code.hljs {
   /* Overlay */
   --overlay: rgba(0, 0, 0, 0.5);
 
-  /* Sidebar surface. Matches the background unless a palette sets its own. */
-  --sidebar: var(--background);
+  /*
+   * App shell surfaces, mixed from each palette's own colors so every theme keeps the
+   * frame (title bar, rail) > sessions sidebar > page layering without new colors.
+   * Applied to <html> with the theme class, so they follow the active palette.
+   */
+  --shell-frame: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  --shell-sidebar: color-mix(in oklab, var(--foreground) 3%, var(--background));
 
   /* Border radius: controls use md (8px), cards lg (10px) */
   --radius: 0.625rem;

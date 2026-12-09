@@ -169,7 +169,7 @@ vi.mock("@/hooks/use-environments", () => ({
 }));
 
 vi.mock("@/components/sidebar-layout", () => ({
-  useSidebarContext: () => ({ isOpen: true, toggle: vi.fn() }),
+  useSidebarContext: () => ({ isOpen: true, showsPageSidebarControls: false, toggle: vi.fn() }),
 }));
 
 vi.mock("@/components/model-reasoning-selector", () => ({

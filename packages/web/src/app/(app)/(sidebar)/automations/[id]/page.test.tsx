@@ -65,7 +65,7 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("@/components/sidebar-layout", () => ({
   CollapsedSidebarControls: () => null,
-  useSidebarContext: () => ({ isOpen: false }),
+  useSidebarContext: () => ({ isOpen: false, showsPageSidebarControls: true }),
 }));
 vi.mock("@/hooks/use-automations", () => ({
   useAutomation: () => ({
