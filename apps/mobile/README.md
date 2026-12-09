@@ -27,7 +27,7 @@ Sign-in uses the deployment's OAuth server, the same one MCP clients use:
 2. It opens `/oauth/authorize` in an in-app browser with PKCE. The client id is the metadata
    document at `/native-auth/mobile/client.json`.
 3. After you approve, the server redirects to `/native-auth/mobile/callback`, which hands the code
-   to `openinspect://auth/callback`, and the app exchanges it for a token at `/oauth/token`.
+   to `danstack://auth/callback`, and the app exchanges it for a token at `/oauth/token`.
 
 The token is stored in the device keychain (Expo SecureStore). Signing out deletes it from the
 device; revoke it on the web under Settings → Access tokens to end it everywhere.

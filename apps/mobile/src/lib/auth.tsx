@@ -23,7 +23,7 @@ import { createPkcePair, randomState } from "./pkce";
 const CONNECTION_KEY = "open-inspect.connection.v1";
 
 /** The URL the web app's native callback forwards to. Must match `scheme` in app.json. */
-export const APP_AUTH_CALLBACK_URL = "openinspect://auth/callback";
+export const APP_AUTH_CALLBACK_URL = "danstack://auth/callback";
 
 type AuthState =
   | { status: "loading" }

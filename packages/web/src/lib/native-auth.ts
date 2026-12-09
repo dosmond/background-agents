@@ -10,7 +10,7 @@
  */
 
 /** The URL scheme the mobile app registers (`scheme` in apps/mobile/app.json). */
-export const MOBILE_APP_CALLBACK_URL = "openinspect://auth/callback";
+export const MOBILE_APP_CALLBACK_URL = "danstack://auth/callback";
 
 const NATIVE_AUTH_BASE_PATH = "/native-auth/mobile";
 
