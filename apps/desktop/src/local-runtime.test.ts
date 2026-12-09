@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { allocatePorts, reapAbandonedSessions } from "./local-runtime";
+import { allocatePorts, reapAbandonedSessions, runtimeSourceStamp } from "./local-runtime";
 
 const dirs: string[] = [];
 
@@ -66,5 +66,22 @@ describe("allocatePorts", () => {
     expect(ports.opencode).toBeGreaterThan(0);
     expect(ports.noopLlm).toBeGreaterThan(0);
     expect(ports.opencode).not.toBe(ports.noopLlm);
+  });
+});
+
+describe("runtimeSourceStamp", () => {
+  it("changes when the runtime's source changes, and only then", async () => {
+    const source = await mkdtemp(path.join(os.tmpdir(), "oi-stamp-"));
+    dirs.push(source);
+    await mkdir(path.join(source, "src", "__pycache__"), { recursive: true });
+    await writeFile(path.join(source, "pyproject.toml"), "[project]\n");
+    await writeFile(path.join(source, "src", "a.py"), "x = 1\n");
+    const first = await runtimeSourceStamp(source);
+
+    await writeFile(path.join(source, "src", "__pycache__", "a.pyc"), "bytecode");
+    expect(await runtimeSourceStamp(source)).toBe(first);
+
+    await writeFile(path.join(source, "src", "a.py"), "x = 2\n");
+    expect(await runtimeSourceStamp(source)).not.toBe(first);
   });
 });
