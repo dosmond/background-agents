@@ -192,6 +192,8 @@ interface AppFrameProps {
   titleBar: ReactNode;
   /** The column beside the rail: sessions in the app, categories in settings. */
   panel?: ReactNode;
+  /** Whether the panel is showing; it slides shut when false. Defaults to open. */
+  isPanelOpen?: boolean;
   /** Runs before a rail link leaves the page, so a page with unsaved edits can stay. */
   onNavigate?: RailNavigationGuard;
   children: ReactNode;
@@ -201,7 +203,14 @@ interface AppFrameProps {
  * The app window on wider screens: a frame holding the title bar, the section rail, an
  * optional panel and the page as a card, like desktop editors.
  */
-export function AppFrame({ titleBar, panel, onNavigate, children }: AppFrameProps) {
+export function AppFrame({
+  titleBar,
+  panel,
+  isPanelOpen = true,
+  onNavigate,
+  children,
+}: AppFrameProps) {
+  const showsPanel = Boolean(panel) && isPanelOpen;
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-shell-frame">
       {titleBar}
@@ -210,14 +219,20 @@ export function AppFrame({ titleBar, panel, onNavigate, children }: AppFrameProp
         {panel && (
           <div
             data-testid="app-frame-panel"
-            className="mb-1.5 w-64 shrink-0 overflow-hidden rounded-l-[10px] border-y border-l border-border-muted bg-shell-sidebar"
+            inert={!isPanelOpen}
+            aria-hidden={!isPanelOpen}
+            className={`mb-1.5 shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              isPanelOpen ? "w-64" : "w-0"
+            }`}
           >
-            {panel}
+            <div className="h-full w-64 overflow-hidden rounded-l-[10px] border-y border-l border-border-muted bg-shell-sidebar">
+              {panel}
+            </div>
           </div>
         )}
         <main
-          className={`mr-1.5 mb-1.5 min-w-0 flex-1 overflow-hidden rounded-[10px] border border-border-muted bg-background ${
-            panel ? "rounded-l-none" : ""
+          className={`mr-1.5 mb-1.5 min-w-0 flex-1 overflow-hidden rounded-[10px] border border-border-muted bg-background transition-[border-radius] duration-300 ${
+            showsPanel ? "rounded-l-none" : ""
           }`}
         >
           {children}

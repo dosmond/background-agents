@@ -191,15 +191,14 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
                 onNewSession={canCreateSession ? handleNewSession : undefined}
               />
             }
+            isPanelOpen={sidebar.isOpen}
             panel={
-              sidebar.isOpen && (
-                <SessionSidebar
-                  variant="panel"
-                  onNewSession={handleNewSession}
-                  onSearchSessions={handleSearchSessions}
-                  onToggle={sidebar.toggle}
-                />
-              )
+              <SessionSidebar
+                variant="panel"
+                onNewSession={handleNewSession}
+                onSearchSessions={handleSearchSessions}
+                onToggle={sidebar.toggle}
+              />
             }
           >
             {children}

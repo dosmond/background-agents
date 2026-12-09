@@ -22,7 +22,6 @@ import {
   SidebarIcon,
   PlusIcon,
   SearchIcon,
-  ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
   MoreIcon,
@@ -35,6 +34,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { PRIMARY_APP_DESTINATIONS, SETTINGS_DESTINATION } from "@/components/app-destinations";
 import { Button } from "@/components/ui/button";
+import { Collapse } from "@/components/ui/collapse";
 import { useEnvironments } from "@/hooks/use-environments";
 import { SessionWithChildren } from "@/components/session-with-children";
 import type { SessionFolderMenu } from "@/components/session-list-item";
@@ -419,11 +419,11 @@ export function SessionSidebar({
               }}
             >
               <span aria-hidden="true">
-                {expanded ? (
-                  <ChevronDownIcon className="h-3 w-3 shrink-0 text-muted-foreground" />
-                ) : (
-                  <ChevronRightIcon className="h-3 w-3 shrink-0 text-muted-foreground" />
-                )}
+                <ChevronRightIcon
+                  className={`h-3 w-3 shrink-0 text-muted-foreground transition-transform duration-150 ${
+                    expanded ? "rotate-90" : ""
+                  }`}
+                />
               </span>
               {icon}
               <span className="truncate">{title}</span>
@@ -433,8 +433,8 @@ export function SessionSidebar({
             <div className="absolute inset-y-0 right-2 flex items-center">{headerAction}</div>
           )}
         </div>
-        <div id={contentId}>
-          {expanded && (
+        <Collapse id={contentId} open={expanded}>
+          {
             <>
               {groupSessions.map((session) => (
                 <SessionWithChildren
@@ -479,8 +479,8 @@ export function SessionSidebar({
                 </Button>
               )}
             </>
-          )}
-        </div>
+          }
+        </Collapse>
       </section>
     );
   };
