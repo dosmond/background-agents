@@ -41,9 +41,13 @@
   --color-destructive-border: var(--destructive-border);
   --color-overlay: var(--overlay);
 
-  --radius-lg: calc(var(--radius) * 2);
-  --radius-md: var(--radius);
-  --radius-sm: calc(var(--radius) / 2);
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+
+  /* The platform's own interface font (SF Pro on a Mac), like native editors. */
+  --font-sans:
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
 }
 
 /*
@@ -100,9 +104,6 @@ pre code.hljs {
 
   /* Card/surface backgrounds */
   --card: #f8f8f6;
-
-  /* Sidebar surface, set apart from the content */
-  --sidebar: #f0efec;
   --card-foreground: #1a1a1a;
 
   /* Popover/dropdown backgrounds */
@@ -161,8 +162,11 @@ pre code.hljs {
   /* Overlay */
   --overlay: rgba(0, 0, 0, 0.5);
 
-  /* Border radius */
-  --radius: 0.375rem;
+  /* Sidebar surface. Matches the background unless a palette sets its own. */
+  --sidebar: var(--background);
+
+  /* Border radius: controls use md (8px), cards lg (10px) */
+  --radius: 0.625rem;
 
   /* Categorical chart series, in fixed order (validated for color-vision deficiency) */
   --chart-1: #257de0;
@@ -177,25 +181,23 @@ pre code.hljs {
 /* Dark mode via system preference (no-JS fallback) */
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #141211;
-    --foreground: #ebe7e4;
+    --background: #1a1a1a;
+    --foreground: #f8f8f6;
 
-    --card: rgba(255, 255, 255, 0.04);
-    --card-foreground: #ebe7e4;
+    --card: rgba(255, 255, 255, 0.05);
+    --card-foreground: #f8f8f6;
 
-    --sidebar: #1b1918;
+    --popover: #252525;
+    --popover-foreground: #f8f8f6;
 
-    --popover: #221f1e;
-    --popover-foreground: #ebe7e4;
-
-    --primary: #ebe7e4;
-    --primary-foreground: #141211;
+    --primary: #f8f8f6;
+    --primary-foreground: #1a1a1a;
 
     --secondary: rgba(255, 255, 255, 0.05);
 
-    --accent: #a2a5f8;
-    --accent-foreground: #141211;
-    --accent-muted: rgba(162, 165, 248, 0.14);
+    --accent: #a68b6a;
+    --accent-foreground: #ffffff;
+    --accent-muted: rgba(139, 115, 85, 0.2);
     --chart-1: #338ced;
     --chart-2: #e76624;
     --chart-3: #00a888;
@@ -204,22 +206,22 @@ pre code.hljs {
     --chart-6: #0aac23;
     --chart-7: #9887ef;
 
-    --muted: rgba(255, 255, 255, 0.06);
-    --muted-foreground: #a19b97;
-    --secondary-foreground: #75706c;
+    --muted: rgba(255, 255, 255, 0.05);
+    --muted-foreground: #9c9690;
+    --secondary-foreground: #6b655f;
 
-    --destructive: #ef6b6b;
+    --destructive: #d4695e;
     --destructive-foreground: #ffffff;
 
-    --border: rgba(255, 255, 255, 0.08);
+    --border: rgba(255, 255, 255, 0.1);
     --border-muted: rgba(255, 255, 255, 0.05);
 
-    --input: #191716;
+    --input: #1a1a1a;
 
-    --ring: #a2a5f8;
+    --ring: #a68b6a;
 
-    --success: #4fc27f;
-    --success-muted: rgba(79, 194, 127, 0.14);
+    --success: #6aad7a;
+    --success-muted: rgba(106, 173, 122, 0.15);
 
     /* Warning (warm amber) */
     --warning: #d4a54a;
@@ -252,25 +254,23 @@ pre code.hljs {
 .theme-onedark {
   color-scheme: dark;
 
-  --background: #141211;
-  --foreground: #ebe7e4;
+  --background: #1a1a1a;
+  --foreground: #f8f8f6;
 
-  --card: rgba(255, 255, 255, 0.04);
-  --card-foreground: #ebe7e4;
+  --card: rgba(255, 255, 255, 0.05);
+  --card-foreground: #f8f8f6;
 
-  --sidebar: #1b1918;
+  --popover: #252525;
+  --popover-foreground: #f8f8f6;
 
-  --popover: #221f1e;
-  --popover-foreground: #ebe7e4;
-
-  --primary: #ebe7e4;
-  --primary-foreground: #141211;
+  --primary: #f8f8f6;
+  --primary-foreground: #1a1a1a;
 
   --secondary: rgba(255, 255, 255, 0.05);
 
-  --accent: #a2a5f8;
-  --accent-foreground: #141211;
-  --accent-muted: rgba(162, 165, 248, 0.14);
+  --accent: #a68b6a;
+  --accent-foreground: #ffffff;
+  --accent-muted: rgba(139, 115, 85, 0.2);
   --chart-1: #338ced;
   --chart-2: #e76624;
   --chart-3: #00a888;
@@ -279,22 +279,22 @@ pre code.hljs {
   --chart-6: #0aac23;
   --chart-7: #9887ef;
 
-  --muted: rgba(255, 255, 255, 0.06);
-  --muted-foreground: #a19b97;
-  --secondary-foreground: #75706c;
+  --muted: rgba(255, 255, 255, 0.05);
+  --muted-foreground: #9c9690;
+  --secondary-foreground: #6b655f;
 
-  --destructive: #ef6b6b;
+  --destructive: #d4695e;
   --destructive-foreground: #ffffff;
 
-  --border: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.1);
   --border-muted: rgba(255, 255, 255, 0.05);
 
-  --input: #191716;
+  --input: #1a1a1a;
 
-  --ring: #a2a5f8;
+  --ring: #a68b6a;
 
-  --success: #4fc27f;
-  --success-muted: rgba(79, 194, 127, 0.14);
+  --success: #6aad7a;
+  --success-muted: rgba(106, 173, 122, 0.15);
 
   /* Warning (warm amber) */
   --warning: #d4a54a;
@@ -327,7 +327,6 @@ pre code.hljs {
   --background: #1a1b26;
   --foreground: #c0caf5;
   --card: #1f2335;
-  --sidebar: #1f2335;
   --card-foreground: #c0caf5;
   --popover: #1f2335;
   --popover-foreground: #c0caf5;
@@ -363,7 +362,6 @@ pre code.hljs {
   --background: #1e1e2e;
   --foreground: #cdd6f4;
   --card: #313244;
-  --sidebar: #313244;
   --card-foreground: #cdd6f4;
   --popover: #313244;
   --popover-foreground: #cdd6f4;
@@ -399,7 +397,6 @@ pre code.hljs {
   --background: #282828;
   --foreground: #ebdbb2;
   --card: #32302f;
-  --sidebar: #32302f;
   --card-foreground: #ebdbb2;
   --popover: #32302f;
   --popover-foreground: #ebdbb2;
@@ -435,7 +432,6 @@ pre code.hljs {
   --background: #1f1f28;
   --foreground: #dcd7ba;
   --card: #2a2a37;
-  --sidebar: #2a2a37;
   --card-foreground: #dcd7ba;
   --popover: #2a2a37;
   --popover-foreground: #dcd7ba;
@@ -471,7 +467,6 @@ pre code.hljs {
   --background: #282c34;
   --foreground: #abb2bf;
   --card: #2f333d;
-  --sidebar: #2f333d;
   --card-foreground: #abb2bf;
   --popover: #2f333d;
   --popover-foreground: #abb2bf;
@@ -515,21 +510,14 @@ pre code.hljs {
   body {
     color: var(--foreground);
     background: var(--background);
-    font-family:
-      var(--font-geist-sans),
-      system-ui,
-      -apple-system,
-      BlinkMacSystemFont,
-      "Segoe UI",
-      Roboto,
-      sans-serif;
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   ::selection {
     background-color: var(--accent);
-    color: var(--accent-foreground);
+    color: white;
   }
 
   *:focus-visible {

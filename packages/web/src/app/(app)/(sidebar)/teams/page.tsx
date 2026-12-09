@@ -9,7 +9,7 @@ export default function TeamsPage() {
     <div className="flex h-full flex-col">
       {!isOpen && (
         <header className="shrink-0 border-b border-border-muted">
-          <div className="px-4 py-3">
+          <div className="flex h-11 items-center px-3">
             <CollapsedSidebarControls />
           </div>
         </header>

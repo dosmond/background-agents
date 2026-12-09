@@ -386,13 +386,13 @@ export function SessionSidebar({
 
     return (
       <section aria-labelledby={headingId}>
-        <div className="group relative mx-2 mt-1 rounded-md transition-colors">
+        <div className="group relative mt-1">
           <h2 id={headingId}>
             <button
               type="button"
               aria-expanded={expanded}
               aria-controls={contentId}
-              className={`flex min-h-8 w-full items-center gap-1.5 px-2 text-left text-xs font-medium transition-colors hover:text-foreground ${
+              className={`flex h-7 w-full items-center gap-1.5 pl-4 pr-2 text-left text-[10px] font-semibold uppercase tracking-[0.075em] transition-colors hover:text-foreground ${
                 emphasize ? "text-foreground" : "text-secondary-foreground"
               } ${headerAction ? "pr-12" : ""}`}
               onClick={() => {
@@ -413,9 +413,9 @@ export function SessionSidebar({
             >
               <span aria-hidden="true">
                 {expanded ? (
-                  <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <ChevronDownIcon className="h-3 w-3 shrink-0 text-muted-foreground" />
                 ) : (
-                  <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <ChevronRightIcon className="h-3 w-3 shrink-0 text-muted-foreground" />
                 )}
               </span>
               {icon}
@@ -423,7 +423,7 @@ export function SessionSidebar({
             </button>
           </h2>
           {headerAction && (
-            <div className="absolute inset-y-0 right-1 flex items-center">{headerAction}</div>
+            <div className="absolute inset-y-0 right-2 flex items-center">{headerAction}</div>
           )}
         </div>
         <div id={contentId}>
@@ -481,13 +481,13 @@ export function SessionSidebar({
   return (
     <aside className="w-72 h-dvh flex flex-col border-r border-border-muted bg-sidebar">
       {/* Header. The desktop app draws its window controls here and lets the row drag the window. */}
-      <div data-window-drag className="flex h-12 shrink-0 items-center justify-between px-3">
+      <div data-window-drag className="flex h-11 shrink-0 items-center justify-between px-2">
         <Button
           variant="ghost"
           size="icon"
           onClick={onToggle}
           data-window-inset
-          className="h-7 w-7 text-muted-foreground hover:text-foreground"
+          className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
           title={`Toggle sidebar (${labels["toggle-sidebar"]})`}
           aria-label={`Toggle sidebar (${labels["toggle-sidebar"]})`}
         >
@@ -514,10 +514,10 @@ export function SessionSidebar({
             onClick={onNewSession}
             title={`New session (${labels["new-session"]})`}
             aria-label={`New session (${labels["new-session"]})`}
-            className="mb-1 flex h-8 items-center gap-2 rounded-md border border-border-muted bg-muted px-2 text-[13px] text-foreground transition hover:bg-foreground/10"
+            className="mb-1 flex h-7 items-center gap-2 rounded-md bg-muted px-1.5 text-[13px] font-medium text-muted-foreground transition hover:bg-foreground/10 hover:text-foreground"
           >
             <span className="flex h-5 w-5 items-center justify-center rounded-sm bg-foreground/10">
-              <PlusIcon className="h-3.5 w-3.5" />
+              <PlusIcon className="h-3 w-3" />
             </span>
             New session
             <ShortcutHint label={labels["new-session"]} />
@@ -528,9 +528,9 @@ export function SessionSidebar({
           onClick={onSearchSessions}
           title={`Quick search recent sessions (${labels["open-command-menu"]})`}
           aria-label={`Quick search recent sessions (${labels["open-command-menu"]})`}
-          className="flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted-foreground transition hover:bg-muted hover:text-foreground"
+          className="flex h-7 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground transition hover:bg-muted hover:text-foreground"
         >
-          <SearchIcon className="h-4 w-4" />
+          <SearchIcon className="h-3.5 w-3.5" />
           Search
           <ShortcutHint label={labels["open-command-menu"]} />
         </button>
@@ -544,13 +544,13 @@ export function SessionSidebar({
             aria-current={
               pathname === href || pathname?.startsWith(`${href}/`) ? "page" : undefined
             }
-            className={`flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] transition ${
+            className={`flex h-7 items-center gap-2 rounded-md px-2 text-[13px] transition ${
               pathname === href || pathname?.startsWith(`${href}/`)
                 ? "text-foreground bg-muted"
                 : "text-muted-foreground hover:text-foreground hover:bg-muted"
             }`}
           >
-            <Icon className="w-4 h-4" />
+            <Icon className="h-3.5 w-3.5" />
             {label}
           </Link>
         ))}
@@ -569,18 +569,18 @@ export function SessionSidebar({
               setSessionCreatorFilter(value);
             }
           }}
-          className="grid grid-cols-2 rounded-md bg-muted p-0.5"
+          className="grid grid-cols-2 rounded-md border border-border-muted bg-muted p-0.5"
           aria-label="Session owner filter"
         >
           <ToggleGroupItem
             value="all"
-            className="h-6 rounded-sm text-xs text-muted-foreground data-[state=on]:bg-foreground/10 data-[state=on]:text-foreground"
+            className="h-6 rounded-sm text-xs data-[state=on]:bg-background data-[state=on]:text-foreground"
           >
             All
           </ToggleGroupItem>
           <ToggleGroupItem
             value="mine"
-            className="h-6 rounded-sm text-xs text-muted-foreground data-[state=on]:bg-foreground/10 data-[state=on]:text-foreground"
+            className="h-6 rounded-sm text-xs data-[state=on]:bg-background data-[state=on]:text-foreground"
           >
             Mine
           </ToggleGroupItem>
@@ -675,18 +675,18 @@ export function SessionSidebar({
               <Link
                 href={buildSessionsHref({ ...teamQuery, lifecycle: "archived" })}
                 onClick={handleNavigationSelect}
-                className="mx-2 mt-2 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-secondary-foreground transition hover:bg-muted hover:text-foreground"
+                className="mt-1 flex h-7 items-center gap-1.5 pl-4 pr-2 text-[10px] font-semibold uppercase tracking-[0.075em] text-secondary-foreground transition hover:text-foreground"
               >
-                <ChevronRightIcon className="h-3.5 w-3.5" />
+                <ChevronRightIcon className="h-3 w-3" />
                 Archived
               </Link>
             )}
             <button
               type="button"
               onClick={() => setFolderDialog({ mode: "create" })}
-              className="mx-2 flex w-[calc(100%-1rem)] items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs font-medium text-secondary-foreground transition hover:bg-muted hover:text-foreground"
+              className="flex h-7 w-full items-center gap-1.5 pl-4 pr-2 text-left text-[10px] font-semibold uppercase tracking-[0.075em] text-secondary-foreground transition hover:text-foreground"
             >
-              <PlusIcon className="h-3.5 w-3.5" />
+              <PlusIcon className="h-3 w-3" />
               New folder
             </button>
           </>

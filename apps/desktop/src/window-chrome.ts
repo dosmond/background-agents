@@ -1,7 +1,7 @@
 import type { BrowserWindowConstructorOptions } from "electron";
 
-/** The window background while a page loads; matches the web app's dark background. */
-export const WINDOW_BACKGROUND = "#141211";
+/** The window background while a page loads. */
+export const WINDOW_BACKGROUND = "#0B0B0D";
 
 /** Width the macOS window controls take at the top left, plus breathing room. */
 const TRAFFIC_LIGHT_INSET_PX = 64;
@@ -12,8 +12,8 @@ const TRAFFIC_LIGHT_INSET_PX = 64;
  */
 export function windowChromeOptions(platform: NodeJS.Platform): BrowserWindowConstructorOptions {
   if (platform !== "darwin") return {};
-  // Centers the controls on the sidebar's 48px header row.
-  return { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 17 } };
+  // Centers the controls on the app's 44px header rows.
+  return { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 16 } };
 }
 
 /**

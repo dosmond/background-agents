@@ -440,8 +440,8 @@ function SessionContent({
     </div>
   );
 
-  return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-clip">
+  const sessionTopBars = (
+    <>
       <SessionHeader
         sessionState={sessionState}
         sandboxError={sandboxError}
@@ -493,11 +493,19 @@ function SessionContent({
           onRecover={capabilities.lifecycle && ready ? recoverShutdown : undefined}
         />
       )}
+    </>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-clip">
+      {/* Wide screens put these in the conversation column, beside a full-height details panel. */}
+      {isBelowLg && sessionTopBars}
 
       {/* Main content */}
       <main className="flex min-h-0 min-w-0 flex-1 overflow-clip">
         {!isBelowLg ? (
           <SessionDesktopLayout
+            header={sessionTopBars}
             workspace={sessionWorkspace}
             sidebar={
               <SessionRightSidebar

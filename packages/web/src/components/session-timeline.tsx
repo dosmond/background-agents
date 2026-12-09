@@ -324,7 +324,7 @@ function TimelineSkeleton() {
         <div className="h-3 w-full bg-muted rounded" />
         <div className="h-3 w-5/6 bg-muted rounded" />
       </div>
-      <div className="rounded-lg bg-muted p-3 space-y-2 sm:ml-8 sm:p-4">
+      <div className="rounded-lg bg-accent-muted p-3 space-y-2 sm:ml-8 sm:p-4">
         <div className="h-3 w-20 bg-muted rounded" />
         <div className="h-3 w-4/5 bg-muted rounded" />
       </div>
@@ -524,7 +524,7 @@ function UserMessageEvent({
       time={formatEventTime(event)}
       copied={copied}
       content={autofixFeedback ? formatGitHubAutofixFeedbackMarkdown(autofixFeedback) : rawContent}
-      className="group rounded-lg border border-border-muted bg-muted p-3 sm:ml-8 sm:p-4"
+      className="group rounded-lg bg-accent-muted p-3 sm:ml-8 sm:p-4"
       copyButtonClassName="p-1 text-secondary-foreground hover:text-foreground hover:bg-muted/60 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto transition-colors"
       onCopyContent={onCopyContent}
     >

@@ -529,7 +529,7 @@ function HomeContent({
       {/* Header with toggle when sidebar is closed */}
       {!isOpen && (
         <header className="border-b border-border-muted shrink-0">
-          <div className="px-4 py-3">
+          <div className="flex h-11 items-center px-3">
             <CollapsedSidebarControls />
           </div>
         </header>

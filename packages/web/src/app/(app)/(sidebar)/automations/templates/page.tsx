@@ -33,7 +33,7 @@ function AutomationTemplatesContent() {
     <div className="h-full flex flex-col">
       {!isOpen && (
         <header className="border-b border-border-muted shrink-0">
-          <div className="px-4 py-3 flex items-center gap-2">
+          <div className="flex h-11 items-center gap-2 px-3">
             <CollapsedSidebarControls />
             <Link
               href={navigation.list}

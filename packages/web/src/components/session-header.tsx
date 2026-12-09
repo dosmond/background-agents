@@ -236,10 +236,10 @@ export function SessionHeader({
 
   return (
     <header className="border-b border-border-muted shrink-0">
-      <div className="flex h-12 items-center justify-between gap-1 px-2 md:h-auto md:gap-4 md:px-4 md:py-3">
+      <div className="flex h-11 items-center justify-between gap-1 px-2 md:gap-3 md:px-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           {!isOpen && <CollapsedSidebarControls />}
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
             {isRenaming && capabilities.lifecycle ? (
               <input
                 autoFocus
@@ -257,10 +257,10 @@ export function SessionHeader({
                     setIsRenaming(false);
                   }
                 }}
-                className="w-full truncate bg-transparent text-center text-sm font-medium text-foreground outline-hidden focus:ring-inset focus:ring-ring md:text-left"
+                className="w-full truncate bg-transparent text-center text-[13px] font-medium text-foreground outline-hidden focus:ring-inset focus:ring-ring md:text-left"
               />
             ) : (
-              <h1 className="flex min-w-0 items-center justify-center text-sm font-medium text-foreground md:justify-start">
+              <h1 className="flex min-w-0 flex-1 items-center justify-center text-[13px] font-medium text-foreground md:flex-initial md:justify-start">
                 <button
                   type="button"
                   className={`min-w-0 truncate ${capabilities.lifecycle ? "cursor-text" : "cursor-default"}`}
@@ -272,7 +272,9 @@ export function SessionHeader({
                 </button>
               </h1>
             )}
-            <p className="hidden truncate text-sm text-muted-foreground md:block">{repoLabel}</p>
+            <p className="hidden min-w-0 shrink truncate text-xs text-muted-foreground md:block">
+              {repoLabel}
+            </p>
           </div>
         </div>
         <div className="flex items-center gap-1 md:gap-4">
@@ -280,7 +282,7 @@ export function SessionHeader({
             ref={detailsButtonRef}
             type="button"
             onClick={onToggleDetails}
-            className="hidden md:block lg:hidden px-3 py-1.5 text-sm text-muted-foreground border border-border-muted hover:text-foreground hover:bg-muted transition"
+            className="hidden md:block lg:hidden rounded-md px-2.5 py-1 text-xs text-muted-foreground border border-border-muted hover:text-foreground hover:bg-muted transition"
             aria-label="Toggle session details"
             aria-controls="session-details-dialog"
             aria-expanded={isDetailsOpen}
