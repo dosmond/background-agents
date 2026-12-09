@@ -70,5 +70,23 @@ Read `AGENTS.md` before changing Expo or React Native APIs: Expo changes them ev
 
 ## Building
 
-Use EAS: `npx eas-cli@latest build --platform ios` (or `android`). The bundle identifier and package
-are `me.danstack.agents` in `app.json`; change them for another deployment.
+Builds run on EAS (`eas.json`). The bundle identifier and package are `me.danstack.agents` in
+`app.json`; change them, and the EAS `owner` and `projectId`, for another deployment.
+
+```bash
+eas build --platform android --profile preview   # APK to install from the build page's link
+eas build --platform ios --profile production    # needs an Apple Developer account
+```
+
+### Over-the-air updates
+
+Builds check for updates when they start, using EAS Update. Changes to JavaScript and assets reach
+installed apps without a rebuild:
+
+```bash
+eas update --channel preview --message "what changed"
+```
+
+An update only reaches builds with the same `runtimeVersion`, which follows the app `version`. When
+a change touches native code (a new native module, the icon, permissions or other `app.json` native
+settings), raise `version` and make a new build.
