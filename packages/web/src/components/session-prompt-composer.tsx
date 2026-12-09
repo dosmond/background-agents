@@ -118,7 +118,7 @@ export function SessionPromptComposer({
 
         {/* Input container */}
         <div
-          className={`border bg-input ${isDraggingOver ? "border-accent" : "border-border"}`}
+          className={`rounded-lg border bg-input ${isDraggingOver ? "border-accent" : "border-border"}`}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}

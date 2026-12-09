@@ -244,8 +244,8 @@ export function SessionListItem({
   return (
     <>
       <div
-        className={`group relative block px-4 py-2.5 border-l-2 transition ${
-          isActive ? "border-l-accent bg-accent-muted" : "border-l-transparent hover:bg-muted"
+        className={`group relative mx-2 block rounded-md px-2.5 py-2 transition ${
+          isActive ? "bg-muted" : "hover:bg-muted"
         }`}
       >
         {isRenaming ? (
@@ -300,7 +300,7 @@ export function SessionListItem({
             onTouchCancel={handleTouchEnd}
             className="block pr-8"
           >
-            <div className="flex items-center gap-1.5 text-sm text-foreground">
+            <div className="flex items-center gap-1.5 text-[13px] text-foreground">
               {session.readState.unread && (
                 <>
                   <span
@@ -476,7 +476,7 @@ export function ChildSessionListItem({
   const relativeTime = formatRelativeTime(timestamp);
   const prDisplay = pullRequestSummaryDisplay(session.pullRequestSummary);
   const displayTitle = session.title || "Sub-task";
-  const paddingLeftRem = 1.75 + Math.max(depth - 1, 0) * 1;
+  const paddingLeftRem = 1.25 + Math.max(depth - 1, 0) * 1;
   const handleMarkLatestMessageRead = async () => {
     if (!canMarkRead || isMarkingLatestRead) return;
     setIsMarkingLatestRead(true);
@@ -495,8 +495,8 @@ export function ChildSessionListItem({
         onClick={() => {
           if (isMobile) onSessionSelect?.();
         }}
-        className={`block pr-9 py-1.5 border-l-2 transition ${
-          isActive ? "border-l-accent bg-accent-muted" : "border-l-transparent hover:bg-muted"
+        className={`mx-2 block rounded-md py-1.5 pr-9 transition ${
+          isActive ? "bg-muted" : "hover:bg-muted"
         }`}
         style={{ paddingLeft: `${paddingLeftRem}rem` }}
       >

@@ -73,7 +73,8 @@ export function CollapsedSidebarControls() {
   }
 
   return (
-    <div className="flex items-center gap-2">
+    // The desktop app draws its window controls at the top left and shifts this clear of them.
+    <div data-window-inset className="flex items-center gap-2">
       <SidebarToggleButton />
       {/* Search and new session are in the drawer this toggle opens, so on a
           phone they only crowd the title out of the header. */}

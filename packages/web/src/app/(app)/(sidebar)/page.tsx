@@ -579,7 +579,7 @@ function HomeContent({
               </div>
 
               <div
-                className={`border border-border bg-input ${isDraggingOver ? "ring-2 ring-accent" : ""}`}
+                className={`rounded-lg border border-border bg-input ${isDraggingOver ? "ring-2 ring-accent" : ""}`}
                 onPaste={handlePaste}
                 onDrop={handleDrop}
                 onDragOver={handleDragOver}

@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useMemo, useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  useMemo,
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import type { SessionFolder } from "@open-inspect/shared/types/session-folders";
 import { useAuthSession } from "@/lib/auth-session";
@@ -102,11 +109,11 @@ function SessionListSkeleton() {
       aria-label="Loading sessions"
       className="animate-pulse motion-reduce:animate-none"
     >
-      <div className="flex min-h-10 items-center px-4">
+      <div className="flex min-h-8 items-center px-4">
         <div className="h-3 w-24 rounded bg-muted" />
       </div>
       {SESSION_SKELETON_TITLE_WIDTHS.map((titleWidth, index) => (
-        <div key={index} className="border-l-2 border-l-transparent px-4 py-2.5">
+        <div key={index} className="mx-2 px-2.5 py-2">
           <div className="flex h-5 items-center">
             <div className={`h-3.5 rounded bg-muted ${titleWidth}`} />
           </div>
@@ -116,6 +123,35 @@ function SessionListSkeleton() {
         </div>
       ))}
     </div>
+  );
+}
+
+const MAC_MODIFIER_GLYPHS: Record<string, string> = { "Cmd/Ctrl": "⌘", Alt: "⌥", Shift: "⇧" };
+
+function subscribeToNothing() {
+  return () => {};
+}
+
+/** Whether the browser runs on a Mac. False while rendering on the server. */
+function useIsMacPlatform(): boolean {
+  return useSyncExternalStore(
+    subscribeToNothing,
+    () => /Mac|iPhone|iPad/.test(navigator.platform),
+    () => false
+  );
+}
+
+/** A shortcut label for a compact hint: "⌘⇧O" on a Mac, the full label elsewhere. */
+function ShortcutHint({ label }: { label: string }) {
+  const isMac = useIsMacPlatform();
+  const text = isMac
+    ? label
+        .split("+")
+        .map((part) => MAC_MODIFIER_GLYPHS[part] ?? part)
+        .join("")
+    : label;
+  return (
+    <kbd className="ml-auto truncate font-sans text-[11px] text-secondary-foreground">{text}</kbd>
   );
 }
 
@@ -350,13 +386,13 @@ export function SessionSidebar({
 
     return (
       <section aria-labelledby={headingId}>
-        <div className="group relative transition-colors hover:bg-muted">
+        <div className="group relative mx-2 mt-1 rounded-md transition-colors">
           <h2 id={headingId}>
             <button
               type="button"
               aria-expanded={expanded}
               aria-controls={contentId}
-              className={`flex min-h-10 w-full items-center gap-1.5 px-4 text-left text-xs font-medium uppercase tracking-wider transition-colors hover:text-foreground ${
+              className={`flex min-h-8 w-full items-center gap-1.5 px-2 text-left text-xs font-medium transition-colors hover:text-foreground ${
                 emphasize ? "text-foreground" : "text-secondary-foreground"
               } ${headerAction ? "pr-12" : ""}`}
               onClick={() => {
@@ -387,7 +423,7 @@ export function SessionSidebar({
             </button>
           </h2>
           {headerAction && (
-            <div className="absolute inset-y-0 right-3 flex items-center">{headerAction}</div>
+            <div className="absolute inset-y-0 right-1 flex items-center">{headerAction}</div>
           )}
         </div>
         <div id={contentId}>
@@ -443,45 +479,61 @@ export function SessionSidebar({
   };
 
   return (
-    <aside className="w-72 h-dvh flex flex-col border-r border-border-muted bg-background">
-      {/* Header */}
-      <div className="border-b border-border-muted">
-        <div className="flex items-center justify-between px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onToggle}
-              title={`Toggle sidebar (${labels["toggle-sidebar"]})`}
-              aria-label={`Toggle sidebar (${labels["toggle-sidebar"]})`}
-            >
-              <SidebarIcon className="w-4 h-4" />
-            </Button>
-            <SearchSessionsButton onClick={onSearchSessions} />
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {hasPermission("sessions.create") && <NewSessionButton onClick={onNewSession} />}
-            <Link
-              href={SETTINGS_DESTINATION.href}
-              onClick={handleNavigationSelect}
-              className={`p-1.5 transition ${
-                pathname === SETTINGS_DESTINATION.href
-                  ? "text-foreground bg-muted"
-                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
-              }`}
-              title={SETTINGS_DESTINATION.label}
-            >
-              <SettingsDestinationIcon className="w-4 h-4" />
-            </Link>
-          </div>
-        </div>
-        <div className="px-4 pb-2 empty:hidden">
-          <TeamSwitcher onNavigate={handleNavigationSelect} />
-        </div>
+    <aside className="w-72 h-dvh flex flex-col border-r border-border-muted bg-sidebar">
+      {/* Header. The desktop app draws its window controls here and lets the row drag the window. */}
+      <div data-window-drag className="flex h-12 shrink-0 items-center justify-between px-3">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onToggle}
+          data-window-inset
+          className="h-7 w-7 text-muted-foreground hover:text-foreground"
+          title={`Toggle sidebar (${labels["toggle-sidebar"]})`}
+          aria-label={`Toggle sidebar (${labels["toggle-sidebar"]})`}
+        >
+          <SidebarIcon className="w-4 h-4" />
+        </Button>
+        <Link
+          href={SETTINGS_DESTINATION.href}
+          onClick={handleNavigationSelect}
+          className={`flex h-7 w-7 items-center justify-center rounded-md transition ${
+            pathname === SETTINGS_DESTINATION.href
+              ? "text-foreground bg-muted"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted"
+          }`}
+          title={SETTINGS_DESTINATION.label}
+        >
+          <SettingsDestinationIcon className="w-4 h-4" />
+        </Link>
       </div>
 
-      {/* Nav links */}
-      <div className="px-3 pt-2 pb-1 flex flex-col gap-0.5">
+      <div className="flex flex-col gap-0.5 px-2 pb-2">
+        {hasPermission("sessions.create") && (
+          <button
+            type="button"
+            onClick={onNewSession}
+            title={`New session (${labels["new-session"]})`}
+            aria-label={`New session (${labels["new-session"]})`}
+            className="mb-1 flex h-8 items-center gap-2 rounded-md border border-border-muted bg-muted px-2 text-[13px] text-foreground transition hover:bg-foreground/10"
+          >
+            <span className="flex h-5 w-5 items-center justify-center rounded-sm bg-foreground/10">
+              <PlusIcon className="h-3.5 w-3.5" />
+            </span>
+            New session
+            <ShortcutHint label={labels["new-session"]} />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onSearchSessions}
+          title={`Quick search recent sessions (${labels["open-command-menu"]})`}
+          aria-label={`Quick search recent sessions (${labels["open-command-menu"]})`}
+          className="flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted-foreground transition hover:bg-muted hover:text-foreground"
+        >
+          <SearchIcon className="h-4 w-4" />
+          Search
+          <ShortcutHint label={labels["open-command-menu"]} />
+        </button>
         {PRIMARY_APP_DESTINATIONS.filter((destination) =>
           hasPermission(destination.requiredPermission)
         ).map(({ href, label, icon: Icon }) => (
@@ -492,7 +544,7 @@ export function SessionSidebar({
             aria-current={
               pathname === href || pathname?.startsWith(`${href}/`) ? "page" : undefined
             }
-            className={`flex items-center gap-2 px-3 py-1.5 text-sm rounded-md transition ${
+            className={`flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] transition ${
               pathname === href || pathname?.startsWith(`${href}/`)
                 ? "text-foreground bg-muted"
                 : "text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -504,7 +556,11 @@ export function SessionSidebar({
         ))}
       </div>
 
-      <div className="px-3 py-2">
+      <div className="px-3 pb-1 empty:hidden">
+        <TeamSwitcher onNavigate={handleNavigationSelect} />
+      </div>
+
+      <div className="px-2 py-2">
         <ToggleGroup
           type="single"
           value={sessionCreatorFilter ?? ""}
@@ -513,18 +569,18 @@ export function SessionSidebar({
               setSessionCreatorFilter(value);
             }
           }}
-          className="grid grid-cols-2 rounded-md border border-border-muted bg-muted p-0.5"
+          className="grid grid-cols-2 rounded-md bg-muted p-0.5"
           aria-label="Session owner filter"
         >
           <ToggleGroupItem
             value="all"
-            className="h-7 rounded-sm text-xs data-[state=on]:bg-background data-[state=on]:text-foreground"
+            className="h-6 rounded-sm text-xs text-muted-foreground data-[state=on]:bg-foreground/10 data-[state=on]:text-foreground"
           >
             All
           </ToggleGroupItem>
           <ToggleGroupItem
             value="mine"
-            className="h-7 rounded-sm text-xs data-[state=on]:bg-background data-[state=on]:text-foreground"
+            className="h-6 rounded-sm text-xs text-muted-foreground data-[state=on]:bg-foreground/10 data-[state=on]:text-foreground"
           >
             Mine
           </ToggleGroupItem>
@@ -619,7 +675,7 @@ export function SessionSidebar({
               <Link
                 href={buildSessionsHref({ ...teamQuery, lifecycle: "archived" })}
                 onClick={handleNavigationSelect}
-                className="mt-2 flex items-center gap-1 px-4 py-2 text-xs font-medium uppercase tracking-wider text-secondary-foreground transition hover:bg-muted hover:text-foreground"
+                className="mx-2 mt-2 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-secondary-foreground transition hover:bg-muted hover:text-foreground"
               >
                 <ChevronRightIcon className="h-3.5 w-3.5" />
                 Archived
@@ -628,7 +684,7 @@ export function SessionSidebar({
             <button
               type="button"
               onClick={() => setFolderDialog({ mode: "create" })}
-              className="flex w-full items-center gap-1 px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-secondary-foreground transition hover:bg-muted hover:text-foreground"
+              className="mx-2 flex w-[calc(100%-1rem)] items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs font-medium text-secondary-foreground transition hover:bg-muted hover:text-foreground"
             >
               <PlusIcon className="h-3.5 w-3.5" />
               New folder
@@ -637,7 +693,7 @@ export function SessionSidebar({
         )}
       </div>
 
-      <div className="border-t border-border-muted p-2">
+      <div className="border-t border-border-muted px-2 py-1.5">
         <UserMenu user={authSession?.user} />
       </div>
 
