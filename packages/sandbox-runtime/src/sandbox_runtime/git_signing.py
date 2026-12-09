@@ -28,7 +28,7 @@ SIGNING_CONFIG_KEYS = (
     "user.signingkey",
     "commit.gpgsign",
 )
-UNSIGNED_GIT_USER = GitUser(name="OpenInspect", email="open-inspect@noreply.github.com")
+UNSIGNED_GIT_USER = GitUser(name="Danstack AI", email="open-inspect@noreply.github.com")
 
 
 class GitSigningError(RuntimeError):

@@ -125,13 +125,13 @@ async def test_disabled_configuration_removes_signing_state_and_sets_unsigned_id
     runtime = create_runtime(tmp_path, manifest)
 
     await runtime.apply_configuration(
-        {"enabled": False}, GitUser(name="OpenInspect", email="open-inspect@noreply.github.com")
+        {"enabled": False}, GitUser(name="Danstack AI", email="open-inspect@noreply.github.com")
     )
 
     assert git(repo, "config", "--get", "user.signingkey", check=False).returncode == 1
     assert git(repo, "config", "--get", "gpg.ssh.program", check=False).returncode == 1
     assert git(repo, "config", "--get", "commit.gpgsign", check=False).returncode == 1
-    assert git(repo, "config", "user.name").stdout.strip() == "OpenInspect"
+    assert git(repo, "config", "user.name").stdout.strip() == "Danstack AI"
     assert git(repo, "config", "user.email").stdout.strip() == "open-inspect@noreply.github.com"
 
 
@@ -364,7 +364,7 @@ async def test_enabled_disabled_transition_reconciles_owned_config_only(tmp_path
     for key in OWNED_SIGNING_CONFIG_KEYS:
         assert git(repo, "config", "--get", key, check=False).returncode == 1
     assert git(repo, "config", unowned_key).stdout.strip() == unowned_value
-    assert git(repo, "config", "user.name").stdout.strip() == "OpenInspect"
+    assert git(repo, "config", "user.name").stdout.strip() == "Danstack AI"
     assert git(repo, "config", "user.email").stdout.strip() == "open-inspect@noreply.github.com"
 
     await runtime.apply_configuration(ENABLED_CONFIGURATION, None)

@@ -193,7 +193,7 @@ class CodexHarness:
                 {
                     "clientInfo": {
                         "name": "open_inspect",
-                        "title": "OpenInspect",
+                        "title": "Danstack AI",
                         "version": "1.0.0",
                     },
                     "capabilities": {"experimentalApi": True},

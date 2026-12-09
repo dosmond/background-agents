@@ -13,7 +13,7 @@ test("member creates, streams and reloads a persisted conversation", async ({ pa
       failedApis.push(`${response.status()} ${new URL(response.url()).pathname}`);
   });
   await page.goto(webOrigin);
-  await expect(page.getByRole("heading", { name: "Welcome to OpenInspect Preview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome to Danstack AI Preview" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Signed in as Preview member" })).toBeVisible();
   await expect(page.getByRole("button", { name: "preview-app", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Agent, model and effort/ })).toBeEnabled();
