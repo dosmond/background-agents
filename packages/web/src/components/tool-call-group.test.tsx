@@ -44,6 +44,8 @@ describe("ToolCallGroup", () => {
     const icons = button.querySelectorAll("svg");
 
     expect(icons).toHaveLength(2);
-    expect([...icons].every((icon) => icon.classList.contains("mt-[3px]"))).toBe(true);
+    expect([...icons].every((icon) => icon.parentElement?.classList.contains("mt-[3px]"))).toBe(
+      true
+    );
   });
 });

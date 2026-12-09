@@ -47,6 +47,7 @@ import {
   parseGitHubAutofixFeedback,
 } from "@/lib/github-autofix-feedback";
 import { getSafeExternalUrl } from "@/lib/urls";
+import { Shimmer } from "@/components/ui/shimmer";
 
 const EMPTY_PROMPT_QUEUE: PromptQueueItem[] = [];
 const EMPTY_EXPANDED_SECTIONS: ReadonlySet<string> = new Set();
@@ -279,7 +280,7 @@ export function SessionTimeline({
       // absolutely-positioned descendants (e.g. sr-only live-status spans in
       // task rows). Without it they anchor to the document, escape every
       // ancestor overflow clip, and grow the page itself.
-      className="relative h-full overflow-y-auto overflow-x-hidden p-3 [overflow-anchor:none] sm:p-4"
+      className="relative h-full overflow-y-auto overflow-x-hidden px-3 pt-4 pb-8 [overflow-anchor:none] sm:px-6"
     >
       <div className="relative w-full min-w-0 max-w-3xl mx-auto">
         {showSkeleton ? (
@@ -309,9 +310,8 @@ export function SessionTimeline({
 
 function ThinkingIndicator() {
   return (
-    <div className="rounded-lg bg-card p-4 flex items-center gap-2">
-      <span className="inline-block w-2 h-2 bg-accent rounded-full animate-pulse" />
-      <span className="text-sm text-muted-foreground">Thinking...</span>
+    <div className="py-1 text-sm" role="status">
+      <Shimmer>Thinking...</Shimmer>
     </div>
   );
 }
@@ -359,6 +359,9 @@ type MessageFrameProps = {
   children: ReactNode;
 };
 
+const MESSAGE_ACTION_CLASS_NAME =
+  "rounded p-1 transition-colors hover:bg-foreground/10 hover:text-foreground";
+
 function CopyButton({
   copied,
   className,
@@ -392,19 +395,17 @@ function MessageFrame({
   children,
 }: MessageFrameProps) {
   return (
-    <div className={`min-w-0 ${className}`}>
-      <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
-        {label}
-        <div className="flex shrink-0 items-center gap-1.5">
-          <CopyButton
-            copied={copied}
-            className={copyButtonClassName}
-            onClick={() => onCopyContent(content)}
-          />
-          <span className="text-xs text-secondary-foreground">{time}</span>
-        </div>
-      </div>
+    <div className={`group/message flex min-w-0 flex-col gap-1 ${className}`}>
       {children}
+      <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground/60 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100">
+        {label}
+        <span>{time}</span>
+        <CopyButton
+          copied={copied}
+          className={copyButtonClassName}
+          onClick={() => onCopyContent(content)}
+        />
+      </div>
     </div>
   );
 }
@@ -428,7 +429,7 @@ function StatusRow({
           : "bg-accent";
   const textClassName =
     tone === "success"
-      ? "text-success"
+      ? "text-foreground/50"
       : tone === "destructive"
         ? "text-destructive"
         : tone === "warning"
@@ -436,8 +437,8 @@ function StatusRow({
           : "text-muted-foreground";
 
   return (
-    <div className={`flex min-w-0 items-start gap-2 text-sm ${textClassName}`}>
-      <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dotClassName}`} />
+    <div className={`flex min-w-0 items-start gap-2 py-1 text-sm ${textClassName}`}>
+      <span className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${dotClassName}`} />
       <TimelineRowContent time={time}>{children}</TimelineRowContent>
     </div>
   );
@@ -514,68 +515,70 @@ function UserMessageEvent({
   return (
     <MessageFrame
       label={
-        <div className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 items-center gap-1.5">
           {!isCurrentUser && avatar && (
-            <img src={avatar} alt={authorName} className="w-5 h-5 rounded-full" />
+            <img src={avatar} alt={authorName} className="h-4 w-4 rounded-full" />
           )}
-          <span className="text-xs text-accent">{authorName}</span>
-        </div>
+          <span className="truncate">{authorName}</span>
+        </span>
       }
       time={formatEventTime(event)}
       copied={copied}
       content={autofixFeedback ? formatGitHubAutofixFeedbackMarkdown(autofixFeedback) : rawContent}
-      className="group rounded-lg bg-accent-muted p-3 sm:ml-8 sm:p-4"
-      copyButtonClassName="p-1 text-secondary-foreground hover:text-foreground hover:bg-muted/60 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto transition-colors"
+      className="items-end pl-10 pt-1.5"
+      copyButtonClassName={MESSAGE_ACTION_CLASS_NAME}
       onCopyContent={onCopyContent}
     >
-      {event.origin && (
-        <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border pb-2 text-xs">
-          <span className="font-medium text-accent">Resumed by PR feedback</span>
-          <span className="text-muted-foreground">
-            {event.origin.kind === "pr_comment" ? "PR comment" : "Review"} ·{" "}
-            {event.origin.authorType === "bot" ? "Bot" : "Human"}
-          </span>
-          {feedbackUrl && (
-            <a
-              href={feedbackUrl}
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-              className="text-accent hover:underline"
-            >
-              Open feedback
-            </a>
-          )}
-        </div>
-      )}
-      {autofixFeedback ? (
-        <GitHubAutofixFeedbackCard
-          feedback={autofixFeedback}
-          messageId={event.messageId}
-          expandedSections={expandedAutofixSections}
-          onToggleSection={(key) => onToggleAutofixSection(event.messageId, key)}
-        />
-      ) : event.content ? (
-        <div>
-          {rawContentTruncated && (
-            <p className="mb-2 text-xs font-medium text-warning">
-              This feedback could not be formatted. Showing a truncated raw prompt.
-            </p>
-          )}
-          <pre
-            tabIndex={boundedRawAutofix ? 0 : undefined}
-            className={cn(
-              "whitespace-pre-wrap text-sm text-foreground wrap-anywhere",
-              boundedRawAutofix &&
-                "max-h-96 overflow-auto focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      <div className="flex w-fit min-w-0 max-w-[min(100%,36rem)] flex-col rounded-xl bg-foreground/10 px-3 py-2">
+        {event.origin && (
+          <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border pb-2 text-xs">
+            <span className="font-medium text-accent">Resumed by PR feedback</span>
+            <span className="text-muted-foreground">
+              {event.origin.kind === "pr_comment" ? "PR comment" : "Review"} ·{" "}
+              {event.origin.authorType === "bot" ? "Bot" : "Human"}
+            </span>
+            {feedbackUrl && (
+              <a
+                href={feedbackUrl}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className="text-accent hover:underline"
+              >
+                Open feedback
+              </a>
             )}
-          >
-            {rawContent}
-          </pre>
-        </div>
-      ) : null}
-      {attachments.length > 0 && (
-        <UserMessageAttachments attachments={attachments} sessionId={sessionId} />
-      )}
+          </div>
+        )}
+        {autofixFeedback ? (
+          <GitHubAutofixFeedbackCard
+            feedback={autofixFeedback}
+            messageId={event.messageId}
+            expandedSections={expandedAutofixSections}
+            onToggleSection={(key) => onToggleAutofixSection(event.messageId, key)}
+          />
+        ) : event.content ? (
+          <div>
+            {rawContentTruncated && (
+              <p className="mb-2 text-xs font-medium text-warning">
+                This feedback could not be formatted. Showing a truncated raw prompt.
+              </p>
+            )}
+            <pre
+              tabIndex={boundedRawAutofix ? 0 : undefined}
+              className={cn(
+                "whitespace-pre-wrap font-sans text-sm leading-6 text-foreground wrap-anywhere",
+                boundedRawAutofix &&
+                  "max-h-96 overflow-auto focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              )}
+            >
+              {rawContent}
+            </pre>
+          </div>
+        ) : null}
+        {attachments.length > 0 && (
+          <UserMessageAttachments attachments={attachments} sessionId={sessionId} />
+        )}
+      </div>
     </MessageFrame>
   );
 }
@@ -585,17 +588,17 @@ function AssistantMessageEvent({ event, copied, onCopyContent }: EventRendererPr
 
   return (
     <MessageFrame
-      label={<span className="text-xs text-muted-foreground">Assistant</span>}
+      label={<span className="sr-only">Assistant</span>}
       time={formatEventTime(event)}
       copied={copied}
       content={event.content}
-      className="group rounded-lg bg-card p-3 sm:p-4"
-      copyButtonClassName="p-1 text-secondary-foreground hover:text-foreground hover:bg-muted opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto transition-colors"
+      className="pt-1"
+      copyButtonClassName={MESSAGE_ACTION_CLASS_NAME}
       onCopyContent={onCopyContent}
     >
       <SafeMarkdown
         content={event.content}
-        className="text-sm"
+        className="text-sm leading-6 [&>*]:animate-block-fade"
         linkMode="repositoryFiles"
         renderMermaid
       />
