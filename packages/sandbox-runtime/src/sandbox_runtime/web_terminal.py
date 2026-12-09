@@ -6,6 +6,7 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from .constants import TTYD_PORT, TTYD_PROXY_PORT, TTYD_PROXY_PORT_ENV_VAR
+from .paths import bundled_path
 from .process_output import iter_process_lines
 from .service_ports import port_from_env
 
@@ -53,7 +54,7 @@ class WebTerminal:
         self._proxy_process = await asyncio.create_subprocess_exec(
             "bun",
             "run",
-            "/app/sandbox_runtime/ttyd_proxy/server.ts",
+            str(bundled_path("ttyd_proxy") / "server.ts"),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             env=os.environ.copy(),

@@ -16,6 +16,7 @@ import httpx
 
 from .control_plane_fetch import ResponseTooLargeError, fetch_bounded
 from .durable_files import atomic_write_private, fsync_directory
+from .paths import bundled_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -372,7 +373,7 @@ class ManagedSkillsMaterializer:
         destination: Path,
         log: Any,
         *,
-        bundled_skills_path: Path = Path("/app/sandbox_runtime/skills"),
+        bundled_skills_path: Path = bundled_path("skills"),
     ) -> None:
         self.client = client
         self.destination = destination

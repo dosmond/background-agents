@@ -28,6 +28,7 @@ from .mcp_packages import McpPackageInstaller
 from .memories import memory_path
 from .noop_llm_server import NOOP_LLM_HOST, NOOP_MODEL_IDS, NOOP_REASONING_MODEL_ID
 from .opencode_auth import OPENCODE_PASSWORD_ENV_VAR, OPENCODE_USERNAME, ensure_server_password
+from .paths import bundled_path
 from .process_output import iter_process_lines
 from .sandbox_bin import install_bin_scripts
 from .vertex_provider import (
@@ -43,7 +44,8 @@ if TYPE_CHECKING:
     from .runtime_config import OpenCodeConfig
 
 _LOG_FORWARD_STREAM_LIMIT_BYTES = 1024 * 1024
-PLUGINS_DIR: Final = Path("/app/sandbox_runtime/plugins")
+PLUGINS_DIR: Final = bundled_path("plugins")
+SKILLS_DIR: Final = bundled_path("skills")
 RUNTIME_PLUGIN: Final = "opencode-runtime.js"
 PROVIDER_AUTH_PLUGIN: Final = "provider-auth.js"
 # Subscriptions whose rotating refresh tokens stay in the control plane:
@@ -183,7 +185,7 @@ class OpenCodeServer:
     def _install_skills(self, workdir: Path) -> set[str]:
         """Copy bundled Skills into the .opencode/skills directory."""
         installed: set[str] = set()
-        skills_dir = Path("/app/sandbox_runtime/skills")
+        skills_dir = SKILLS_DIR
         if not skills_dir.is_dir():
             return installed
 

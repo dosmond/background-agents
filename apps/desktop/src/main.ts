@@ -358,16 +358,17 @@ ipcMain.handle("desktop:connect", async (event, input: unknown) => {
 });
 
 /**
- * Development only (never in a packaged app): open DESKTOP_SMOKE_START_URL if set, wait for the
- * page to settle, save the window to DESKTOP_SMOKE_CAPTURE as a PNG, and quit. Lets a script
- * check the real window without driving the UI.
+ * Development only (never in a packaged app): open DESKTOP_SMOKE_START_URL if set. With
+ * DESKTOP_SMOKE_CAPTURE also set, wait for the page to settle, save the window there as a PNG,
+ * and quit. Lets a script check the real window without driving the UI.
  */
 function runSmokeCapture(): void {
-  const capturePath = process.env.DESKTOP_SMOKE_CAPTURE;
-  if (app.isPackaged || !capturePath || !mainWindow) return;
+  if (app.isPackaged || !mainWindow) return;
   const window = mainWindow;
   const startUrl = process.env.DESKTOP_SMOKE_START_URL;
   if (startUrl) void window.loadURL(startUrl);
+  const capturePath = process.env.DESKTOP_SMOKE_CAPTURE;
+  if (!capturePath) return;
   setTimeout(
     async () => {
       await pollSessions();
@@ -379,6 +380,12 @@ function runSmokeCapture(): void {
     },
     Number(process.env.DESKTOP_SMOKE_DELAY_MS ?? 6000)
   );
+}
+
+// Development only: DESKTOP_DEV_USER_DATA gives a run its own profile (connection, cookies and
+// single-instance lock), so trying a local preview never touches the installed app's.
+if (!app.isPackaged && process.env.DESKTOP_DEV_USER_DATA) {
+  app.setPath("userData", process.env.DESKTOP_DEV_USER_DATA);
 }
 
 // One instance: a second launch focuses the first.

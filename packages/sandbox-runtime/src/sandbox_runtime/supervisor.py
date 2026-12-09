@@ -20,6 +20,7 @@ from .constants import (
 from .docker_control import DockerControl
 from .harness.base import DETERMINISTIC_FAILURE_EXIT_CODE, HarnessId
 from .model_catalog import ensure_model_catalog
+from .paths import is_local_sandbox
 from .repo_image_callback import RepoImageBuildCallback
 from .runtime_config import BootMode, RuntimeConfig
 
@@ -208,6 +209,24 @@ class SandboxSupervisor:
                         await asyncio.sleep(delay_seconds)
         except Exception as error:
             self.log.error("supervisor.report_error_failed", exc=error)
+
+    async def _start_editor_and_terminal(self, workdir: Path) -> None:
+        # On a person's computer these would listen on its network, outside any sandbox
+        # boundary, and the person already has their own editor and terminal.
+        if is_local_sandbox():
+            self.log.info("code_server.skip", reason="local_sandbox")
+            self.log.info("web_terminal.skip", reason="local_sandbox")
+            return
+        try:
+            await self.code_server.start(workdir)
+        except Exception as error:
+            self.log.warn("code_server.start_failed", exc=error)
+            await self.code_server.stop()
+        try:
+            await self.web_terminal.start(workdir)
+        except Exception as error:
+            self.log.warn("web_terminal.start_failed", exc=error)
+            await self.web_terminal.stop()
 
     async def _start_desktop_with_retries(self) -> bool:
         attempt = 0
@@ -644,16 +663,7 @@ class SandboxSupervisor:
             self.boot_events, [self._materialize_skills(boot_result), self._materialize_memory()]
         )
 
-        try:
-            await self.code_server.start(boot_result.workdir)
-        except Exception as error:
-            self.log.warn("code_server.start_failed", exc=error)
-            await self.code_server.stop()
-        try:
-            await self.web_terminal.start(boot_result.workdir)
-        except Exception as error:
-            self.log.warn("web_terminal.start_failed", exc=error)
-            await self.web_terminal.stop()
+        await self._start_editor_and_terminal(boot_result.workdir)
 
         # The `harness completed` line is what tells an early-connected
         # bridge to attach its harness and report `ready`.
@@ -752,11 +762,14 @@ class SandboxSupervisor:
                 # start hooks may run containers.
                 await self._run_until_shutdown(self._start_docker)
 
-            try:
-                await self.browser_desktop.start()
-            except Exception as error:
-                self.log.warn("vnc.start_failed", exc=error)
-                await self.browser_desktop.stop()
+            if is_local_sandbox():
+                self.log.info("vnc.skip", reason="local_sandbox")
+            else:
+                try:
+                    await self.browser_desktop.start()
+                except Exception as error:
+                    self.log.warn("vnc.start_failed", exc=error)
+                    await self.browser_desktop.stop()
 
             boot_result = await self._run_until_shutdown(
                 lambda: self.repository_boot.boot(self.boot_mode, expected_tunnel_ports)

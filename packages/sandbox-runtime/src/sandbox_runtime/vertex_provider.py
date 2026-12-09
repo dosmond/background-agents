@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from .durable_files import atomic_write_private, remove_abandoned_staging
+from .paths import local_secrets_dir
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, MutableMapping, Sequence
@@ -137,7 +138,12 @@ def prepare_credentials(
     the environment has it.
     """
     if ephemeral_dirs is None:
-        ephemeral_dirs = (EPHEMERAL_CREDENTIALS_DIR, SHM_CREDENTIALS_DIR)
+        local_dir = local_secrets_dir()
+        # On a person's computer neither directory exists; the desktop app's private,
+        # session-scoped folder stands in for them.
+        ephemeral_dirs = (
+            (local_dir,) if local_dir else (EPHEMERAL_CREDENTIALS_DIR, SHM_CREDENTIALS_DIR)
+        )
     credentials = environ.pop(CREDENTIALS_JSON_ENV_VAR, None)
     pointed = environ.get(APPLICATION_CREDENTIALS_ENV_VAR)
     if not credentials and pointed:

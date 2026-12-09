@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .paths import workspace_root
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -50,7 +52,7 @@ VNC_PASSWORD_ENV_VAR = "VNC_PASSWORD"
 
 # Dotenv file containing `TUNNEL_<port>=<url>` per line, consumed by local
 # services via `--env-file` or direct read.
-TUNNEL_ENV_FILE_PATH = "/workspace/.tunnels.env"
+TUNNEL_ENV_FILE_PATH = str(workspace_root() / ".tunnels.env")
 
 # First line of the tunnel env file: names the sandbox the URLs were resolved
 # for. The manager's write can land before the entrypoint starts (it only

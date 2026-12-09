@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS session (
   max_cost_usd REAL,                                -- Mutable effective session cost limit; NULL = unlimited
   budget_exhausted INTEGER NOT NULL DEFAULT 0,      -- Pauses prompt admission and dispatch
   environment_id TEXT,                              -- Launch environment provenance; NULL for repo-launched/ad-hoc sessions
+  sandbox_backend TEXT NOT NULL DEFAULT 'cloud',    -- 'cloud' | 'local' (the owner's computer); fixed at create
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   CHECK (
@@ -843,6 +844,11 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
          ON CONFLICT (day_index) DO NOTHING`
       );
     },
+  },
+  {
+    id: 62,
+    description: "Record where the session's sandbox runs: cloud or the owner's computer",
+    run: `ALTER TABLE session ADD COLUMN sandbox_backend TEXT NOT NULL DEFAULT 'cloud'`,
   },
 ];
 

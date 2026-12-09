@@ -67,6 +67,7 @@ from .harness import (
     parse_harness_id,
 )
 from .log_config import configure_logging, get_logger
+from .paths import workspace_root
 from .prompt_budgets import resolve_prompt_limits
 from .push_operation import PushOperation, PushRejected, PushRequest
 from .reconnect_backoff import HEARTBEAT_INTERVAL_SECONDS, ReconnectBackoff
@@ -185,7 +186,7 @@ class AgentBridge:
         state_dir = runtime_state_dir(tempfile.gettempdir())
         self.session_id_file = state_dir / "agent-session-id"
         self.legacy_session_id_file = state_dir / "opencode-session-id"
-        self.repo_path = Path("/workspace")
+        self.repo_path = workspace_root()
         # Supervisor-written canonical repo manifest; push targeting resolves
         # member checkout paths through it rather than joining spec-supplied
         # names into the filesystem.

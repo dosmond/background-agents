@@ -33,7 +33,10 @@ def _patch_paths(
     bin_dest: Path | str = "/nonexistent",
 ):
     """Patch Path() calls to redirect the skills and bin paths."""
-    with patch("sandbox_runtime.opencode_server.Path") as MockPath:
+    with (
+        patch("sandbox_runtime.opencode_server.SKILLS_DIR", Path(skills)),
+        patch("sandbox_runtime.opencode_server.Path") as MockPath,
+    ):
         MockPath.side_effect = lambda p: Path(
             str(p)
             .replace("/app/sandbox_runtime/skills", str(skills))

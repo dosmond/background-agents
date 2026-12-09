@@ -1,4 +1,5 @@
 import type { HarnessId } from "@open-inspect/shared/harnesses";
+import type { SandboxBackend } from "@open-inspect/shared/types/session-api";
 import type { SessionMemoryPin } from "../memory/types";
 import type { Env } from "../types";
 import type { RequestContext } from "../routes/shared";
@@ -61,6 +62,8 @@ export interface SessionInitInput {
   codeServerEnabled?: boolean;
   vncEnabled?: boolean;
   sandboxSettings?: SandboxSettings;
+  /** Where the sandbox runs; the caller has checked the deployment allows "local". */
+  sandboxBackend?: SandboxBackend;
 
   // Identity
   /** Participant identity for the session creator — becomes the owner participant's user_id in the DO. */
@@ -244,6 +247,7 @@ export async function initializeSession(
           codeServerEnabled: input.codeServerEnabled,
           vncEnabled: input.vncEnabled,
           sandboxSettings,
+          sandboxBackend: input.sandboxBackend,
           parentSessionId: input.parentSessionId,
           spawnSource: input.spawnSource,
           spawnDepth: input.spawnDepth,

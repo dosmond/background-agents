@@ -214,6 +214,7 @@ export async function initSession(overrides?: {
   model?: string;
   reasoningEffort?: string;
   sandboxSettings?: SandboxSettings;
+  sandboxBackend?: "cloud" | "local";
   userId?: string;
   canonicalUserId?: string;
   scmLogin?: string;
