@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createSessionResponseSchema } from "@open-inspect/shared/types/session-api";
+import {
+  createSessionResponseSchema,
+  type SandboxBackend,
+} from "@open-inspect/shared/types/session-api";
 import type { HarnessId } from "@open-inspect/shared/harnesses";
 import type { ModelProviderSelections } from "@open-inspect/shared/types/provider-accounts";
 import type { SessionSkillSelection } from "@open-inspect/shared/types/skills";
@@ -20,6 +23,8 @@ export type WarmDraftSessionRequest = SessionTargetRequestFields & {
   providerSelections: ModelProviderSelections;
   teamId: string | null;
   visibility: SessionVisibility;
+  /** Omitted for the cloud, the default. */
+  sandboxBackend?: SandboxBackend;
 };
 
 /** Errors about model provider connections, with a message meant to be shown as is. */

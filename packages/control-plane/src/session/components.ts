@@ -1,4 +1,6 @@
 import { SessionMcpContext } from "./mcp-context";
+import { createLocalSandboxProvider } from "../sandbox/local/local-provider";
+import { SandboxBackendRoutingProvider } from "../sandbox/local/routing-provider";
 /**
  * Composition root for one session runtime.
  *
@@ -490,7 +492,21 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
 
   // Tier 5: access precedes shutdown and the lifecycle manager, so retirement has no manager cycle.
   const sandboxBackend = resolveSandboxBackendName(env.SANDBOX_PROVIDER);
-  const sandboxProvider = createSandboxProviderFromEnv(env, sandboxBackend, sandboxBootstrapStore);
+  const cloudSandboxProvider = createSandboxProviderFromEnv(
+    env,
+    sandboxBackend,
+    sandboxBootstrapStore
+  );
+  // A session may run its sandbox on its owner's computer instead (sandbox/local).
+  const sandboxProvider = new SandboxBackendRoutingProvider(
+    cloudSandboxProvider,
+    createLocalSandboxProvider(db, {
+      bootstrapStore: sandboxBootstrapStore,
+      scmProvider: scmProviderName,
+      supportsSandboxTimeout: cloudSandboxProvider.capabilities.supportsSandboxTimeout,
+    }),
+    () => sessionCoreRepository.getSession()?.sandbox_backend ?? "cloud"
+  );
   const lifecycleSockets = new LifecycleSocketAdapter(wsManager);
   const accessLog = createSessionScopedLogger(
     createLogger("lifecycle-manager"),

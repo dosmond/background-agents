@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sandboxBackendSchema } from "@open-inspect/shared/types/session-api";
 import type { Logger } from "../../../logger";
 import type { RepositoryRef } from "@open-inspect/shared/types/repositories";
 import { getValidHarnessOrDefault, harnessIdSchema } from "@open-inspect/shared/harnesses";
@@ -48,6 +49,7 @@ const initRequestSchema = z.object({
   repositories: z.array(repositoryRefSchema).optional(),
   /** Launch environment provenance; null for repo-launched/ad-hoc sessions. */
   environmentId: z.string().nullable().optional(),
+  sandboxBackend: sandboxBackendSchema.optional(),
   title: z.string().optional(),
   harness: harnessIdSchema.optional(),
   model: z.string().optional(),
@@ -206,6 +208,7 @@ export class SessionInitHandler {
           : null,
         maxCostUsd: normalizedSandboxSettings?.maxSessionCostUsd ?? null,
         environmentId: body.environmentId ?? null,
+        sandboxBackend: body.sandboxBackend ?? "cloud",
         createdAt: now,
         updatedAt: now,
       });

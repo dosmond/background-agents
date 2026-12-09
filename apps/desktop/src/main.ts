@@ -14,6 +14,7 @@ import {
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { setUpLocalHost } from "./local-host-app";
 import {
   displayTitle,
   finishedSince,
@@ -70,6 +71,7 @@ let pollTimer: NodeJS.Timeout | undefined;
 let previousStatuses: Map<string, string> | null = null;
 let sessions: SessionSummary[] = [];
 let quitting = false;
+let localHost: ReturnType<typeof setUpLocalHost> | undefined;
 
 function assetPath(name: string): string {
   return path.join(__dirname, "..", "assets", name);
@@ -259,6 +261,12 @@ function buildTrayMenu(working: SessionSummary[]): Menu {
     },
     { label: `Open ${app.getName()}`, accelerator: TOGGLE_SHORTCUT, click: () => showWindow() },
     { type: "separator" },
+    {
+      label: localHost?.state().enabled
+        ? `Sessions on This Mac: On${localHost.host.sessionIds.length ? ` (${localHost.host.sessionIds.length} running)` : ""}`
+        : "Sessions on This Mac…",
+      click: () => localHost?.openSettings(),
+    },
     { label: "Change server…", click: changeServer },
     { label: "Quit", role: "quit" },
   ];
@@ -270,6 +278,7 @@ function changeServer(): void {
   writeConfig(config);
   previousStatuses = null;
   sessions = [];
+  localHost?.reconnect();
   updateIndicators();
   showWindow();
   void mainWindow?.loadFile(path.join(__dirname, "setup.html"));
@@ -287,6 +296,7 @@ function buildAppMenu(): void {
           click: () => config.origin && showWindow(config.origin),
         },
         { label: "Change Server…", click: changeServer },
+        { label: "Sessions on This Mac…", click: () => localHost?.openSettings() },
         { type: "separator" },
         process.platform === "darwin" ? { role: "close" } : { role: "quit" },
       ],
@@ -363,22 +373,24 @@ ipcMain.handle("desktop:connect", async (event, input: unknown) => {
   config.origin = origin;
   writeConfig(config);
   previousStatuses = null;
+  localHost?.reconnect();
   void mainWindow?.loadURL(origin);
   startPolling();
   return { ok: true };
 });
 
 /**
- * Development only (never in a packaged app): open DESKTOP_SMOKE_START_URL if set, wait for the
- * page to settle, save the window to DESKTOP_SMOKE_CAPTURE as a PNG, and quit. Lets a script
- * check the real window without driving the UI.
+ * Development only (never in a packaged app): open DESKTOP_SMOKE_START_URL if set. With
+ * DESKTOP_SMOKE_CAPTURE also set, wait for the page to settle, save the window there as a PNG,
+ * and quit. Lets a script check the real window without driving the UI.
  */
 function runSmokeCapture(): void {
-  const capturePath = process.env.DESKTOP_SMOKE_CAPTURE;
-  if (app.isPackaged || !capturePath || !mainWindow) return;
+  if (app.isPackaged || !mainWindow) return;
   const window = mainWindow;
   const startUrl = process.env.DESKTOP_SMOKE_START_URL;
   if (startUrl) void window.loadURL(startUrl);
+  const capturePath = process.env.DESKTOP_SMOKE_CAPTURE;
+  if (!capturePath) return;
   setTimeout(
     async () => {
       await pollSessions();
@@ -392,6 +404,12 @@ function runSmokeCapture(): void {
   );
 }
 
+// Development only: DESKTOP_DEV_USER_DATA gives a run its own profile (connection, cookies and
+// single-instance lock), so trying a local preview never touches the installed app's.
+if (!app.isPackaged && process.env.DESKTOP_DEV_USER_DATA) {
+  app.setPath("userData", process.env.DESKTOP_DEV_USER_DATA);
+}
+
 // One instance: a second launch focuses the first.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -401,6 +419,11 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     config = readConfig();
+    localHost = setUpLocalHost({
+      origin: () => config.origin,
+      showUrl: (url) => showWindow(url),
+      onChange: () => updateIndicators(),
+    });
     buildAppMenu();
     createMainWindow();
     createTray();
@@ -413,8 +436,15 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("activate", () => showWindow());
-  app.on("before-quit", () => {
+  app.on("before-quit", (event) => {
     quitting = true;
+    // Stop the sessions running here before exiting, so no agent outlives the app.
+    if (localHost?.host.sessionIds.length) {
+      event.preventDefault();
+      const host = localHost;
+      localHost = undefined;
+      void host.shutdown().finally(() => app.quit());
+    }
   });
   app.on("will-quit", () => globalShortcut.unregisterAll());
   app.on("window-all-closed", () => {

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { localSandboxRefusal } from "../sandbox/local/admission";
 import { admit, dispatch } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import type { RepositoryRef, RepositoryPair } from "@open-inspect/shared/types/repositories";
@@ -230,6 +231,17 @@ export async function handleCreateSession(
   const resolution = requireAdmittedCanonicalUserId(ctx, enforced);
   if (resolution instanceof Response) return resolution;
   const resolvedUserId = resolution;
+  const sandboxBackend = body.sandboxBackend ?? "cloud";
+  if (sandboxBackend === "local") {
+    const refusal = localSandboxRefusal({
+      spawnSource,
+      ownerUserId: resolvedUserId,
+      harness: body.harness,
+      canAccessSandboxes:
+        ctx.authorization?.permissions.includes("sessions.sandbox_access") ?? false,
+    });
+    if (refusal) return Response.json({ error: refusal.message }, { status: refusal.status });
+  }
   const teamId = body.teamId ?? null;
   const team = await resolveCreationOwnerTeam(ctx, teamId);
   if (team instanceof Response) return team;
@@ -253,7 +265,11 @@ export async function handleCreateSession(
     })),
   });
   if (resolvedTargetAuthorizationError) return resolvedTargetAuthorizationError;
-  const visibility = body.visibility ?? team?.defaultVisibility ?? "workspace";
+  // A local session's agent reads its owner's computer, so it starts private; only its owner can
+  // prompt it whatever its visibility (see LocalSessionPromptRefusedError).
+  const visibility =
+    body.visibility ??
+    (sandboxBackend === "local" ? "private" : (team?.defaultVisibility ?? "workspace"));
   if (visibility === "team" && !teamId) return teamRequiredResponse();
   if (visibility === "private" && !resolvedUserId)
     return json({ error: "Session owner required", code: "owner_required" }, 400);
@@ -433,6 +449,7 @@ export async function handleCreateSession(
     codeServerEnabled,
     vncEnabled,
     sandboxSettings,
+    sandboxBackend,
     spawnSource,
     // Only the GitHub bot's own service principal can mark a review session.
     githubReview: spawnSource === "github-bot" && body.githubReview === true,

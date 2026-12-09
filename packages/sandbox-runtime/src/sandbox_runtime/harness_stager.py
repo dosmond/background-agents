@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
+from .paths import bundled_path
 from .sandbox_bin import install_bin_scripts
 
 if TYPE_CHECKING:
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
     from .repo_config import RepoEntry
     from .runtime_config import ClaudeStagerConfig, CodexStagerConfig
 
-BUNDLED_SKILLS_PATH = Path("/app/sandbox_runtime/skills")
+BUNDLED_SKILLS_PATH = bundled_path("skills")
 
 
 @dataclass(frozen=True)

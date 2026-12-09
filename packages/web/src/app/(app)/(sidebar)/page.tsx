@@ -38,6 +38,8 @@ import {
   type SessionTargetPickerProps,
 } from "@/hooks/use-session-target-picker";
 import { SessionTargetPicker } from "@/components/session-target-picker";
+import { SandboxBackendToggle } from "@/components/sandbox-backend-toggle";
+import { useSandboxBackendChoice } from "@/hooks/use-sandbox-backend-choice";
 import { ModelReasoningSelector } from "@/components/model-reasoning-selector";
 import { PaperclipIcon, SendIcon } from "@/components/ui/icons";
 import { SessionSkillSelector } from "@/components/session-skill-selector";
@@ -207,6 +209,7 @@ export default function Home() {
     suggestions: skillSuggestions,
   } = currentSkillPreviewTarget ? anticipatedSkillPreview : UNRESOLVED_SKILL_PREVIEW;
 
+  const sandboxBackendChoice = useSandboxBackendChoice();
   const launchContextReady = canCreateSession && teamCreationReady && preferences.providerReady;
   const warmRequest: WarmDraftSessionRequest | null =
     launchContextReady && session && preferences.ready && targetRequestFields
@@ -219,6 +222,8 @@ export default function Home() {
           providerSelections,
           teamId,
           visibility,
+          // Present only for this computer, so cloud drafts keep their identity.
+          ...(sandboxBackendChoice.backend === "local" ? { sandboxBackend: "local" as const } : {}),
         }
       : null;
   const warmRoutingIdentity = buildInteractiveProviderRoutingIdentity(
@@ -294,6 +299,7 @@ export default function Home() {
       isAuthenticated={!!session}
       canCreateSession={canCreateSession}
       picker={picker.pickerProps}
+      sandboxBackendChoice={sandboxBackendChoice}
       targetKind={sessionTarget?.kind}
       access={{
         teams,
@@ -376,6 +382,7 @@ function HomeContent({
   isAuthenticated,
   canCreateSession,
   picker,
+  sandboxBackendChoice,
   targetKind,
   access,
   teamId,
@@ -410,6 +417,7 @@ function HomeContent({
   isAuthenticated: boolean;
   canCreateSession: boolean;
   picker: SessionTargetPickerProps;
+  sandboxBackendChoice: ReturnType<typeof useSandboxBackendChoice>;
   targetKind: NonNullable<SessionTargetPickerProps["sessionTarget"]>["kind"] | undefined;
   access: {
     teams: TeamResponse[];
@@ -561,6 +569,13 @@ function HomeContent({
 
               <div className="mb-3 flex flex-wrap items-center gap-2 px-4 sm:gap-4">
                 <SessionTargetPicker {...picker} disabled={creating} />
+                {sandboxBackendChoice.available && (
+                  <SandboxBackendToggle
+                    value={sandboxBackendChoice.backend}
+                    onChange={sandboxBackendChoice.select}
+                    disabled={creating}
+                  />
+                )}
               </div>
 
               <div

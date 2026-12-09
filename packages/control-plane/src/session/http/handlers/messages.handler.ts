@@ -21,6 +21,7 @@ import {
   PromptModelRefusedError,
   PromptRequestConflictError,
   SessionNotPromptableError,
+  LocalSessionPromptRefusedError,
   SandboxPromptBlockedError,
 } from "../../message-queue";
 
@@ -56,6 +57,12 @@ export class MessagesHandler {
         return Response.json(
           { error: error.message, code: "SANDBOX_RECOVERY_REQUIRED" },
           { status: 409 }
+        );
+      }
+      if (error instanceof LocalSessionPromptRefusedError) {
+        return Response.json(
+          { error: error.message, code: "LOCAL_SESSION_OWNER_ONLY" },
+          { status: 403 }
         );
       }
       if (error instanceof BudgetExhaustedError) {

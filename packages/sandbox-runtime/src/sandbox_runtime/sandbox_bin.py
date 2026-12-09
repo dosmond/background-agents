@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from .constants import BIN_INSTALL_DIR_ENV_VAR, DEFAULT_BIN_INSTALL_DIR
+from .paths import bundled_path
 
-BUNDLED_BIN_DIR = Path("/app/sandbox_runtime/bin")
+BUNDLED_BIN_DIR = bundled_path("bin")
 
 
 def install_bin_scripts(log: Any, *, bin_dir: Path = BUNDLED_BIN_DIR) -> list[str]:

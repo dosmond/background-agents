@@ -236,6 +236,14 @@ function hasExclusiveSessionTarget(
   return activeModes <= 1;
 }
 
+/**
+ * Where a session's sandbox runs: the deployment's sandbox provider, or the session owner's own
+ * computer through the desktop app (see docs/LOCAL_SANDBOXES.md). Fixed at create.
+ */
+export const SANDBOX_BACKENDS = ["cloud", "local"] as const;
+export const sandboxBackendSchema = z.enum(SANDBOX_BACKENDS);
+export type SandboxBackend = z.infer<typeof sandboxBackendSchema>;
+
 const createSessionRequestBaseSchema = z.object({
   teamId: z.string().min(1).nullable().optional(),
   visibility: sessionVisibilitySchema.optional(),
@@ -244,6 +252,8 @@ const createSessionRequestBaseSchema = z.object({
   title: z.string().optional(),
   /** Agent harness; fixed at create like base_branch. Omission means the built-in harness. */
   harness: harnessIdSchema.optional(),
+  /** Where the sandbox runs; omission means "cloud". */
+  sandboxBackend: sandboxBackendSchema.optional(),
   model: z.string().optional(),
   reasoningEffort: z.string().optional(),
   branch: z.string().optional(),

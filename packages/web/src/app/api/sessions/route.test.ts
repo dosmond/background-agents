@@ -169,6 +169,16 @@ describe("sessions API route (POST)", () => {
     expect(sent.repoName).toBeUndefined();
   });
 
+  it("forwards where the session runs, for the control plane to admit", async () => {
+    vi.mocked(controlPlaneUserFetch).mockResolvedValue(
+      Response.json({ id: "sess4" }, { status: 201 })
+    );
+
+    await POST(postRequest({ repoOwner: "acme", repoName: "web", sandboxBackend: "local" }));
+
+    expect(controlPlaneBody().sandboxBackend).toBe("local");
+  });
+
   it("forwards team and visibility while stripping adjacent client-controlled fields", async () => {
     vi.mocked(controlPlaneUserFetch).mockResolvedValue(
       Response.json({ error: "Team archived", code: "team_archived" }, { status: 409 })

@@ -1,0 +1,55 @@
+/**
+ * The desktop app's check-in for running sessions on its owner's computer (sandbox/local).
+ *
+ * The control plane cannot open a connection to the computer, so the app calls this every few
+ * seconds with a personal access token: the call marks the computer online and hands it the launch
+ * and stop requests queued for its owner. A request is delivered at most once. Everything is keyed
+ * by the caller's own user id, so a computer only ever receives its owner's sessions.
+ */
+
+import { Hono } from "hono";
+import { z } from "zod";
+import { LocalSandboxHostStore } from "../sandbox/local/host-store";
+import { admit, dispatch } from "../routing/admit";
+import type { ControlPlaneHonoEnv } from "../routing/hono-env";
+import type { Env } from "../types";
+import { parseBody } from "./body";
+import {
+  json,
+  requirePermission,
+  SCM_AGNOSTIC_HUMAN_USER_ROUTE,
+  type UserRouteContext,
+} from "./shared";
+
+const checkInSchema = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  runnerVersion: z.string().trim().min(1).max(64),
+});
+
+async function handleCheckIn(
+  request: Request,
+  _env: Env,
+  _params: object,
+  // A signed-in person or their access token; either way the computer belongs to principal.userId.
+  ctx: Pick<UserRouteContext, "db"> & { principal: { userId: string } }
+): Promise<Response> {
+  const parsed = await parseBody(request, checkInSchema);
+  if (parsed instanceof Response) return parsed;
+  const commands = await new LocalSandboxHostStore(ctx.db).checkIn(ctx.principal.userId, parsed);
+  return json({ commands });
+}
+
+export const localHostRoutes = new Hono<ControlPlaneHonoEnv>();
+
+localHostRoutes.post(
+  "/local-host/check-in",
+  admit({
+    ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
+    // Receiving a launch hands the computer the session's environment, which sandbox access
+    // already exposes through a cloud sandbox's terminal.
+    authorization: requirePermission("sessions.sandbox_access", { service: "deny" }),
+    personalAccessTokens: "accept",
+    cacheControl: "private, no-store",
+  }),
+  (c) => dispatch(c, handleCheckIn)
+);

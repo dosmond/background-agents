@@ -1,4 +1,5 @@
 import type { ManagedMcpExecution } from "@open-inspect/shared/types/integrations";
+import { sandboxBackendSchema } from "@open-inspect/shared/types/session-api";
 /**
  * Session-specific type definitions.
  */
@@ -61,6 +62,8 @@ export const sessionRowSchema = z.object({
   max_cost_usd: z.number().nullable(), // Mutable effective session cost limit; NULL = unlimited
   budget_exhausted: z.number(), // 0 = promptable by budget, 1 = paused
   environment_id: z.string().nullable(), // Launch environment provenance; NULL for repo-launched/ad-hoc sessions
+  // Where the sandbox runs; absent on rows read before migration 62 ran, which means "cloud".
+  sandbox_backend: sandboxBackendSchema.optional(),
   created_at: z.number(),
   updated_at: z.number(),
 });

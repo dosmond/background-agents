@@ -1,0 +1,245 @@
+/**
+ * Runs sessions on this computer: checks in with the control plane, starts the sandbox runtime
+ * for each launch it collects, and stops it on request or at the end of its lifetime.
+ * See docs/LOCAL_SANDBOXES.md for the protocol.
+ */
+
+import {
+  CHECK_IN_INTERVAL_MS,
+  CHECK_IN_TIMEOUT_MS,
+  isOwnBootstrapUrl,
+  lifetimeMs,
+  parseCheckIn,
+  parseSessionEnvironment,
+  REFUSED_CHECK_IN_INTERVAL_MS,
+  runtimeEnvironment,
+  sessionFolders,
+  type HostCommand,
+  type SessionFolders,
+  type SessionPorts,
+} from "./local-protocol";
+
+/** More launches than this at once are refused; each runtime is an agent plus its tools. */
+export const MAX_LOCAL_SESSIONS = 4;
+/** A runtime asked to stop gets this long to exit before it is killed. */
+export const STOP_GRACE_MS = 10_000;
+
+export interface RunningRuntime {
+  /** Ask the runtime to stop (SIGTERM). */
+  terminate(): void;
+  /** Stop it now (SIGKILL). */
+  kill(): void;
+  /** Resolves when the process has exited. */
+  exited: Promise<void>;
+}
+
+export interface LocalHostDeps {
+  /** The control plane, from the deployment's public configuration. */
+  controlPlaneUrl: () => Promise<string>;
+  /** The access token the person gave this computer, if any. */
+  token: () => string | null;
+  computerName: string;
+  runnerVersion: string;
+  sessionsDir: string;
+  /** Install the runtime if needed; resolves to its virtualenv's bin directory. */
+  ensureRuntime: () => Promise<string>;
+  prepareFolders: (folders: SessionFolders) => Promise<void>;
+  /** Free local ports for the session's services, so concurrent sessions don't collide. */
+  allocatePorts: () => Promise<SessionPorts>;
+  /** Remove what must not outlive the runtime (its secrets). */
+  cleanUp: (folders: SessionFolders) => Promise<void>;
+  start: (venvBin: string, env: Record<string, string>, folders: SessionFolders) => RunningRuntime;
+  fetch: typeof fetch;
+  log: (message: string) => void;
+  onChange: () => void;
+}
+
+export type HostStatus =
+  { kind: "off" } | { kind: "online"; at: number } | { kind: "refused" } | { kind: "unreachable" };
+
+interface Running {
+  sandboxId: string;
+  runtime: RunningRuntime;
+  lifetimeTimer?: NodeJS.Timeout;
+  folders: SessionFolders;
+}
+
+export class LocalHost {
+  private timer: NodeJS.Timeout | undefined;
+  private enabled = false;
+  private checking = false;
+  private readonly running = new Map<string, Running>();
+  /** Each session's commands run in order; different sessions' run side by side. */
+  private readonly queues = new Map<string, Promise<void>>();
+  /** Launches between collection and start, which count toward the cap. */
+  private launching = 0;
+  status: HostStatus = { kind: "off" };
+
+  constructor(private readonly deps: LocalHostDeps) {}
+
+  /** Sessions running here now, by session id. */
+  get sessionIds(): string[] {
+    return [...this.running.keys()];
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    if (enabled) {
+      // Install the runtime now, not on the first launch, so that launch doesn't wait for it.
+      void this.deps.ensureRuntime().catch((error: unknown) => {
+        this.deps.log(`runtime install failed: ${error instanceof Error ? error.message : error}`);
+      });
+      void this.checkIn();
+    } else {
+      this.status = { kind: "off" };
+      this.deps.onChange();
+    }
+  }
+
+  /** Check in now, then on schedule; one check-in runs at a time. */
+  async checkIn(): Promise<void> {
+    if (!this.enabled || this.checking) return;
+    this.checking = true;
+    let next = CHECK_IN_INTERVAL_MS;
+    try {
+      const token = this.deps.token();
+      if (!token) {
+        this.status = { kind: "refused" };
+        next = REFUSED_CHECK_IN_INTERVAL_MS;
+        return;
+      }
+      const controlPlaneUrl = await this.deps.controlPlaneUrl();
+      const response = await this.deps.fetch(`${controlPlaneUrl}/local-host/check-in`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: this.deps.computerName,
+          runnerVersion: this.deps.runnerVersion,
+        }),
+        signal: AbortSignal.timeout(CHECK_IN_TIMEOUT_MS),
+      });
+      if (response.status === 401 || response.status === 403) {
+        this.status = { kind: "refused" };
+        next = REFUSED_CHECK_IN_INTERVAL_MS;
+        return;
+      }
+      if (!response.ok) {
+        this.status = { kind: "unreachable" };
+        return;
+      }
+      this.status = { kind: "online", at: Date.now() };
+      // Never wait on a launch here: checking in is what keeps this computer online.
+      for (const command of parseCheckIn(await response.json())) {
+        this.enqueue(command, controlPlaneUrl);
+      }
+    } catch (error) {
+      this.deps.log(`check-in failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.status = { kind: "unreachable" };
+    } finally {
+      this.checking = false;
+      this.deps.onChange();
+      if (this.enabled) this.timer = setTimeout(() => void this.checkIn(), next);
+    }
+  }
+
+  private enqueue(command: HostCommand, controlPlaneUrl: string): void {
+    const previous = this.queues.get(command.sessionId) ?? Promise.resolve();
+    const next = previous.then(() => this.handle(command, controlPlaneUrl));
+    this.queues.set(command.sessionId, next);
+    void next.finally(() => {
+      if (this.queues.get(command.sessionId) === next) this.queues.delete(command.sessionId);
+    });
+  }
+
+  /** Resolves when every collected command has been handled (for tests and shutdown). */
+  async idle(): Promise<void> {
+    while (this.queues.size) await Promise.all(this.queues.values());
+  }
+
+  private async handle(command: HostCommand, controlPlaneUrl: string): Promise<void> {
+    if (command.kind === "stop") {
+      const current = this.running.get(command.sessionId);
+      if (current?.sandboxId === command.sandboxId) await this.stop(command.sessionId);
+      return;
+    }
+    if (!isOwnBootstrapUrl(command.bootstrapUrl, controlPlaneUrl, command.sessionId)) {
+      this.deps.log(`refused a launch for ${command.sessionId}: unexpected bootstrap URL`);
+      return;
+    }
+    // A new sandbox for a session replaces the one running for it.
+    if (this.running.has(command.sessionId)) await this.stop(command.sessionId);
+    if (this.running.size + this.launching >= MAX_LOCAL_SESSIONS) {
+      // Left unredeemed, the launch times out and the session reports it.
+      this.deps.log(`refused a launch for ${command.sessionId}: ${MAX_LOCAL_SESSIONS} running`);
+      return;
+    }
+    this.launching += 1;
+    try {
+      await this.launch(command);
+    } catch (error) {
+      this.deps.log(
+        `launch for ${command.sessionId} failed: ${error instanceof Error ? error.message : String(error)}`
+      );
+    } finally {
+      this.launching -= 1;
+    }
+  }
+
+  private async launch(command: Extract<HostCommand, { kind: "launch" }>): Promise<void> {
+    const venvBin = await this.deps.ensureRuntime();
+    const response = await this.deps.fetch(command.bootstrapUrl, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${command.bootstrapToken}` },
+      signal: AbortSignal.timeout(CHECK_IN_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error(`bootstrap refused (HTTP ${response.status})`);
+    const session = parseSessionEnvironment(await response.json());
+    if (!session || session.sandboxId !== command.sandboxId)
+      throw new Error("bootstrap response is not this sandbox's environment");
+    const lifetime = lifetimeMs(session.env);
+    if (lifetime === null) throw new Error("bootstrap response has no lifetime");
+
+    const folders = sessionFolders(this.deps.sessionsDir, command.sessionId);
+    await this.deps.prepareFolders(folders);
+    const runtime = this.deps.start(
+      venvBin,
+      runtimeEnvironment(session.env, folders, venvBin, await this.deps.allocatePorts()),
+      folders
+    );
+    const entry: Running = { sandboxId: command.sandboxId, runtime, folders };
+    entry.lifetimeTimer = setTimeout(() => void this.stop(command.sessionId), lifetime);
+    this.running.set(command.sessionId, entry);
+    this.deps.log(`started ${command.sessionId}`);
+    void runtime.exited.then(async () => {
+      if (entry.lifetimeTimer) clearTimeout(entry.lifetimeTimer);
+      if (this.running.get(command.sessionId) === entry) this.running.delete(command.sessionId);
+      await this.deps.cleanUp(folders).catch(() => {});
+      this.deps.log(`${command.sessionId} exited`);
+      this.deps.onChange();
+    });
+    this.deps.onChange();
+  }
+
+  /** Stop one session's runtime and wait for it to exit. */
+  async stop(sessionId: string): Promise<void> {
+    const entry = this.running.get(sessionId);
+    if (!entry) return;
+    this.running.delete(sessionId);
+    if (entry.lifetimeTimer) clearTimeout(entry.lifetimeTimer);
+    entry.runtime.terminate();
+    const killTimer = setTimeout(() => entry.runtime.kill(), STOP_GRACE_MS);
+    await entry.runtime.exited;
+    clearTimeout(killTimer);
+    this.deps.onChange();
+  }
+
+  /** Stop checking in and stop every runtime (the app is quitting). */
+  async shutdown(): Promise<void> {
+    this.enabled = false;
+    if (this.timer) clearTimeout(this.timer);
+    await this.idle();
+    await Promise.all(this.sessionIds.map((id) => this.stop(id)));
+  }
+}

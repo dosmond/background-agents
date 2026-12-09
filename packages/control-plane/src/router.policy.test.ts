@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(283);
+    expect(routes).toHaveLength(284);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(217);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(283);
+    expect(new Set(paths).size).toBe(218);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(284);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -1036,6 +1036,7 @@ describe("personal access token reach", () => {
         "POST /automations",
         "POST /automations/:id/trigger",
         "PATCH /sessions/:id/title",
+        "POST /local-host/check-in",
         "POST /sessions",
         "POST /sessions/:id/archive",
         "POST /sessions/:id/prompt",
@@ -1047,6 +1048,18 @@ describe("personal access token reach", () => {
         "POST /skills/import/preview",
       ].sort()
     );
+  });
+
+  it("admits a computer's check-in only with sandbox access, for people and their tokens", () => {
+    // A check-in collects launches, which hand the computer a session's environment; the same
+    // permission already exposes that environment through a cloud sandbox's terminal.
+    const route = routeFor("POST", "/local-host/check-in");
+    expect(route?.personalAccessTokens).toBe("accept");
+    expect(route?.authentication).toEqual({ kind: "user" });
+    expect(route?.authorization).toMatchObject({
+      kind: "active-user",
+      allOf: [{ kind: "permission", permission: "sessions.sandbox_access" }],
+    });
   });
 
   it("admits tokens to the discovery reads every browser user has only for creating sessions", () => {

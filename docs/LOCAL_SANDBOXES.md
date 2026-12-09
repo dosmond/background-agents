@@ -1,0 +1,52 @@
+# Sessions on your own computer
+
+A session can run its sandbox on its owner's computer instead of the deployment's sandbox provider.
+It is otherwise an ordinary session: it shows up on the web, the phone and the desktop app, and
+prompts, events and changes flow through the control plane as usual. Only where the agent runs
+differs.
+
+## How it works
+
+1. **Choosing it.** `POST /sessions` accepts `sandboxBackend: "local"` (default `"cloud"`). The
+   session's Durable Object records it in `session.sandbox_backend`; it never changes afterward.
+2. **Who may.** The caller needs `sessions.sandbox_access`, the permission that already reaches a
+   cloud sandbox's terminal and environment. Only sessions a person starts themselves qualify (not
+   automations or bots), the session must have an owner, and the agent must be Claude or OpenCode.
+   See `packages/control-plane/src/sandbox/local/admission.ts`.
+3. **Launching.** When the session needs a sandbox, `LocalSandboxProvider` checks that the owner's
+   computer checked in within `LOCAL_HOST_ONLINE_WINDOW_MS`. If it did not, the launch fails at once
+   with a message asking the owner to open the desktop app. Otherwise it stores the sandbox
+   environment behind a single-use bootstrap token (as the EC2 provider does) and queues a launch
+   request in D1 (`local_sandbox_commands`) for that owner.
+4. **Collecting.** The desktop app calls `POST /local-host/check-in` every few seconds with the
+   owner's personal access token. Each call marks the computer online (`local_sandbox_hosts`) and
+   atomically takes the owner's queued requests, oldest first. A request is delivered at most once
+   and expires after `LOCAL_COMMAND_TTL_MS`.
+5. **Running.** For a launch, the desktop app redeems the bootstrap token at
+   `POST /sessions/:id/sandbox-bootstrap` and starts the sandbox runtime with that environment plus
+   `OPENINSPECT_LOCAL_SANDBOX=true`, `OPENINSPECT_WORKSPACE_DIR` and `OPENINSPECT_SECRETS_DIR`
+   pointing at folders it owns for that session, and its own `HOME`. The runtime then connects to
+   the control plane exactly as in the cloud. A stop request ends the runtime.
+
+## What differs from a cloud sandbox
+
+- **No snapshots, restore or resume.** A stopped local session starts again from a fresh checkout.
+- **No editor, web terminal or browser desktop.** These would listen on the computer's network,
+  outside any sandbox boundary; the owner has their own.
+- **No isolation from the computer.** The agent runs as the owner's user account. It cannot see the
+  owner's home folder through `HOME`, but nothing stops a process from reading other files the
+  account can read. Use it only on repositories and prompts you trust.
+- **Only the owner can prompt it.** Because the agent acts as the owner on their computer, the
+  session's Durable Object refuses prompts from anyone else (`LOCAL_SESSION_OWNER_ONLY`), whatever
+  the session's visibility. A local session also starts private unless its creator picks otherwise.
+- **Contained to the session's folders.** The runtime's handoff files live in the session's state
+  folder rather than `/tmp`, OpenCode listens only on `127.0.0.1` at a port chosen per session, and
+  git ignores the computer's system config so the session's token never reaches the login Keychain.
+  If the app is killed, it stops runtimes it left behind and removes their secrets on next start.
+- **The access token is tied to one deployment.** Changing the desktop app's server forgets it, and
+  it is only ever sent over https (or to this computer).
+
+## Deploying
+
+Apply D1 migration `0116_local_sandbox_hosts.sql`. There is no setting to turn on: the feature is
+gated by `sessions.sandbox_access` and by the owner running the desktop app.

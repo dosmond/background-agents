@@ -6,13 +6,16 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from .constants import DOCKER_ENABLED_ENV_VAR
 from .harness.base import HarnessId, parse_harness_id
+from .paths import workspace_root
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class BootMode(StrEnum):
@@ -127,8 +130,10 @@ class RuntimeConfig:
         cls,
         environment: Mapping[str, str],
         *,
-        workspace_path: Path = Path("/workspace"),
+        workspace_path: Path | None = None,
     ) -> RuntimeConfig:
+        if workspace_path is None:
+            workspace_path = workspace_root()
         repo_owner = environment.get("REPO_OWNER", "")
         repo_name = environment.get("REPO_NAME", "")
         parsed_session_config = json.loads(environment.get("SESSION_CONFIG", "{}"))
