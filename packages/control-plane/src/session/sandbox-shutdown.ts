@@ -612,10 +612,9 @@ export class SandboxShutdownCoordinator {
    * do not extend.
    */
   private canRetryShutdown(state: ShutdownRecord): boolean {
-    const provider = this.deps.provider;
     const canCapture =
-      (provider.capabilities.supportsPersistentResume === true && this.canStopSource()) ||
-      (provider.capabilities.supportsSnapshots === true && !!provider.takeSnapshot);
+      (this.deps.provider.capabilities.supportsPersistentResume === true && this.canStopSource()) ||
+      this.canSnapshot();
     const now = this.now();
     return (
       !state.discarding &&
@@ -630,6 +629,19 @@ export class SandboxShutdownCoordinator {
       canCapture &&
       this.emergencyWindow(state, now).captureByMs > now + MARGIN_MS
     );
+  }
+
+  /** Whether this provider can save a sandbox at all: by snapshot or by preserve-stop. */
+  private providerCanCapture(): boolean {
+    const { capabilities } = this.deps.provider;
+    return (
+      capabilities.supportsPersistentResume === true || capabilities.supportsSnapshots === true
+    );
+  }
+
+  private canSnapshot(): boolean {
+    const provider = this.deps.provider;
+    return provider.capabilities.supportsSnapshots === true && !!provider.takeSnapshot;
   }
 
   private canAutomaticallyRetryCapture(state: ShutdownRecord): boolean {
@@ -1003,6 +1015,10 @@ export class SandboxShutdownCoordinator {
     const row = this.deps.sandbox.getSandbox();
     let state = this.deps.store.read();
     if (state && (!this.current(state) || !this.providerMatches(state))) return "held";
+    // A provider that can neither snapshot nor preserve-stop (a session on its owner's computer)
+    // has nothing to save: the caller's plain stop applies, and the next prompt starts fresh.
+    if (!this.providerCanCapture())
+      return state && state.phase !== "running" ? "held" : "unmanaged";
     // A checkpoint flag written before operations were recorded gets its
     // operation before the shutdown claims it, so the drain can hand it off.
     if (state?.phase === "running" && state.checkpointInFlight && this.openCheckpointOp(state))

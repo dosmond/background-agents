@@ -440,6 +440,36 @@ describe("SandboxShutdownCoordinator", () => {
     expect(f.store.value).toMatchObject({ phase: "running", generation: GENERATION });
   });
 
+  it("leaves a sandbox that cannot be saved to the caller's plain stop", async () => {
+    const stopSandbox = vi.fn(async () => ({ success: true }));
+    const f = fixture(
+      provider({
+        name: "local",
+        capabilities: {
+          supportsSandboxTimeout: true,
+          supportsSnapshots: false,
+          supportsRestore: false,
+          supportsPersistentResume: false,
+          supportsExplicitStop: true,
+        },
+        stopSandbox,
+      })
+    );
+    await readyFinite(f);
+
+    await expect(f.shutdown.requestShutdown("sandbox_lifetime_expiring")).resolves.toBe(
+      "unmanaged"
+    );
+    await expect(f.shutdown.requestShutdown("heartbeat_timeout", "emergency")).resolves.toBe(
+      "unmanaged"
+    );
+    await f.shutdown.handleAlarm();
+
+    // Never a save that cannot be confirmed, which would block prompts until recovered.
+    expect(f.store.value?.phase).toBe("running");
+    expect(stopSandbox).not.toHaveBeenCalled();
+  });
+
   it("keeps a reconstructed legacy generation usable but checkpoint-gated", async () => {
     const f = fixture();
     reserveGeneration(f, GENERATION, "legacy");
