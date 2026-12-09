@@ -82,14 +82,14 @@ export function commitStatusForRun(
     case "starting":
     case "running":
     case "retrying":
-      return { state: "pending", description: "Open-Inspect run in progress" };
+      return { state: "pending", description: "Danstack AI run in progress" };
     case "completed":
-      return { state: "success", description: "Open-Inspect run completed" };
+      return { state: "success", description: "Danstack AI run completed" };
     case "failed": {
       const reason = run.failure_reason ? `: ${run.failure_reason}` : "";
       return {
         state: "failure",
-        description: truncate(`Open-Inspect run failed${reason}`),
+        description: truncate(`Danstack AI run failed${reason}`),
       };
     }
     default:

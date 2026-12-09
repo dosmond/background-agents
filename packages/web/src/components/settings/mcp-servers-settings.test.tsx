@@ -568,8 +568,8 @@ describe("McpServersSettings", () => {
     await user.click(screen.getByRole("combobox", { name: "Authentication" }));
     await user.click(screen.getByRole("option", { name: /Each user/ }));
     expect(screen.queryByPlaceholderText("Header-Name")).not.toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Route through Open Inspect" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Route through Open Inspect" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Route through Danstack AI" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Route through Danstack AI" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Save Changes" }));
     expect(mocks.updateMcpServer).toHaveBeenCalledWith(
       "server-a",

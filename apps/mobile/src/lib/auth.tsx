@@ -56,7 +56,7 @@ async function loadConnection(): Promise<Connection | null> {
         webOrigin: parsed.webOrigin,
         controlPlaneUrl: parsed.controlPlaneUrl,
         token: parsed.token,
-        appName: parsed.appName ?? "Open-Inspect",
+        appName: parsed.appName ?? "Danstack AI",
       };
     }
   } catch {

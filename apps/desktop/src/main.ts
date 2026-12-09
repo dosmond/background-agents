@@ -38,6 +38,17 @@ interface Config {
   bounds?: { x?: number; y?: number; width: number; height: number };
 }
 
+/**
+ * The app was called "Agents" before it was renamed, and Electron names the userData folder after
+ * the product. Keep using that folder so existing installs keep their saved server and sign-in.
+ * Runs before anything reads userData, including requestSingleInstanceLock. An explicit
+ * --user-data-dir still wins.
+ */
+const LEGACY_USER_DATA_FOLDER_NAME = "Agents";
+if (!app.commandLine.hasSwitch("user-data-dir")) {
+  app.setPath("userData", path.join(app.getPath("appData"), LEGACY_USER_DATA_FOLDER_NAME));
+}
+
 const configPath = () => path.join(app.getPath("userData"), "config.json");
 
 function readConfig(): Config {
@@ -386,7 +397,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => showWindow());
-  app.setName("Agents");
+  app.setName("Danstack AI");
 
   void app.whenReady().then(() => {
     config = readConfig();

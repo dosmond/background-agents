@@ -118,7 +118,7 @@ describe("GitHubSourceControlProvider", () => {
       sha: "abc123",
       state: "pending" as const,
       context: "open-inspect",
-      description: "Open-Inspect run in progress",
+      description: "Danstack AI run in progress",
       targetUrl: "https://inspect.example.com/session/s1",
     };
 
@@ -148,7 +148,7 @@ describe("GitHubSourceControlProvider", () => {
       expect(JSON.parse(init!.body as string)).toEqual({
         state: "pending",
         context: "open-inspect",
-        description: "Open-Inspect run in progress",
+        description: "Danstack AI run in progress",
         target_url: "https://inspect.example.com/session/s1",
       });
     });
@@ -540,7 +540,7 @@ describe("GitHubSourceControlProvider", () => {
         fakeAppConfig,
         "acme",
         "web",
-        expect.objectContaining({ userAgent: "Open-Inspect" })
+        expect.objectContaining({ userAgent: "Danstack AI" })
       );
     });
   });

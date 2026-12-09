@@ -1,4 +1,4 @@
-export const DEFAULT_APP_NAME = "Open-Inspect";
+export const DEFAULT_APP_NAME = "Danstack AI";
 
 export interface AppNameEnv {
   APP_NAME?: string;

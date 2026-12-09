@@ -7,6 +7,7 @@ import type { McpPersonalConnection } from "@open-inspect/shared/types/integrati
 import { browserApiFetch } from "@/lib/browser-api-fetch";
 import { describeMcpConnectionFailure } from "@/lib/mcp-connection-errors";
 import { Button } from "@/components/ui/button";
+import { APP_NAME } from "@/lib/site-config";
 
 const labels = {
   connected: "Connected",
@@ -111,7 +112,7 @@ export function McpConnectionsSettings() {
         </div>
       ))}
       <p className="text-xs text-muted-foreground">
-        Disconnecting prevents new use through Open Inspect. It does not undo actions already
+        Disconnecting prevents new use through {APP_NAME}. It does not undo actions already
         submitted or revoke the account at the external service.
       </p>
     </section>
