@@ -41,6 +41,20 @@ function AuthGate() {
 export default function RootLayout() {
   return (
     <AuthProvider>
+      <RootStack />
+    </AuthProvider>
+  );
+}
+
+/**
+ * Screens that need a signed-in API are guarded, so they are unmounted the moment someone signs
+ * out instead of rendering once more without a token (AuthGate's redirect runs after render).
+ */
+function RootStack() {
+  const { state } = useAuth();
+  const signedIn = state.status === "signed-in";
+  return (
+    <>
       <ThemeProvider value={theme}>
         <StatusBar style="light" />
         <AuthGate />
@@ -55,19 +69,21 @@ export default function RootLayout() {
         >
           <Stack.Screen name="index" options={{ headerShown: false }} />
           <Stack.Screen name="connect" options={{ headerShown: false, gestureEnabled: false }} />
-          <Stack.Screen
-            name="sessions/index"
-            options={{ title: "Sessions", headerLargeTitle: true }}
-          />
-          <Stack.Screen name="sessions/[id]/index" options={{ title: "" }} />
-          <Stack.Screen
-            name="sessions/[id]/diff"
-            options={{ title: "Changes", presentation: "modal" }}
-          />
-          <Stack.Screen name="new" options={{ title: "New session", presentation: "modal" }} />
-          <Stack.Screen name="settings" options={{ title: "Settings", presentation: "modal" }} />
+          <Stack.Protected guard={signedIn}>
+            <Stack.Screen
+              name="sessions/index"
+              options={{ title: "Sessions", headerLargeTitle: true }}
+            />
+            <Stack.Screen name="sessions/[id]/index" options={{ title: "" }} />
+            <Stack.Screen
+              name="sessions/[id]/diff"
+              options={{ title: "Changes", presentation: "modal" }}
+            />
+            <Stack.Screen name="new" options={{ title: "New session", presentation: "modal" }} />
+            <Stack.Screen name="settings" options={{ title: "Settings", presentation: "modal" }} />
+          </Stack.Protected>
         </Stack>
       </ThemeProvider>
-    </AuthProvider>
+    </>
   );
 }
