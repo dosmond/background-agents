@@ -84,7 +84,7 @@ Builds check for updates when they start, using EAS Update. Changes to JavaScrip
 installed apps without a rebuild:
 
 ```bash
-eas update --channel preview --message "what changed"
+eas update --channel preview --environment preview --message "what changed"
 ```
 
 An update only reaches builds with the same `runtimeVersion`, which follows the app `version`. When
