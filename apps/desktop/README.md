@@ -21,7 +21,30 @@ The main process polls the web app's own `GET /api/sessions` every 15 seconds wi
 there is no separate token. It notifies only for sessions it saw working that are now completed or
 failed, and never for child sessions.
 
-The page gets one preload bridge, `desktop.connect`, which only the bundled setup screen may call.
+The page gets one preload bridge. Only the bundled screens may call `desktop.connect` and
+`desktop.localHost`; the deployment's page may call only `desktop.localSessions`, which says whether
+this computer can run a new session.
+
+## Sessions on this computer
+
+**Sessions on This Mac…** (File menu or tray) lets the app run sessions' agents here instead of in
+the cloud; [docs/LOCAL_SANDBOXES.md](../../docs/LOCAL_SANDBOXES.md) has the protocol. Paste an
+access token that has only the **Sandbox access** permission (the app stores it encrypted with the
+keychain) and turn it on. The new-session composer then offers **Cloud / This computer**, in this
+app only. Sessions started here still show up on the web and phone like any other.
+
+While it is on, the app checks in with the control plane every few seconds. For each launch it:
+
+- installs the sandbox runtime (`packages/sandbox-runtime`, bundled in the app) into a private
+  virtualenv under the app's data folder, once per app version. It needs Python 3.12 or newer
+  (`brew install python`), plus `git`;
+- gives the session its own folders under `local-sessions/<session id>/` (workspace, home, bin,
+  state, secrets) and starts the runtime there, logging to `runtime.log`;
+- stops the runtime when the session stops, at the end of its lifetime, or when the app quits, then
+  deletes its secrets and home folders.
+
+At most four sessions run at once. Agents run as your user account: see the caveats in
+docs/LOCAL_SANDBOXES.md.
 
 ## Development
 
@@ -39,7 +62,10 @@ For a scripted check, an unpackaged build saves the window to a PNG and quits wh
 `DESKTOP_SMOKE_CAPTURE=/path/out.png` is set (optionally with `DESKTOP_SMOKE_START_URL`, e.g. a
 sign-in link from the
 [authenticated local preview](../../docs/verification/authenticated-preview.md), and
-`--user-data-dir=<dir>` to keep it away from your real profile).
+`DESKTOP_DEV_USER_DATA=<dir>` to keep it away from your real profile). Without
+`DESKTOP_SMOKE_CAPTURE`, `DESKTOP_SMOKE_START_URL` just opens that page, so
+`DESKTOP_DEV_USER_DATA=/tmp/p DESKTOP_SMOKE_START_URL=<sign-in link> npx electron .` runs the app
+signed in to a local preview.
 
 ## Packaging
 
