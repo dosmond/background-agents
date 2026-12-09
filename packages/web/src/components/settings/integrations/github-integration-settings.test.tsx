@@ -388,7 +388,7 @@ describe("GitHubIntegrationSettings", () => {
       "true"
     );
     expect(
-      screen.getByText(/reviews from the configured Open Inspect App, regardless of workflow/i)
+      screen.getByText(/reviews from the configured Danstack AI App, regardless of workflow/i)
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("switch", { name: "Enable Autofix" }));

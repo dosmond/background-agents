@@ -1,6 +1,6 @@
 # Desktop app
 
-A macOS, Windows and Linux app for Open-Inspect, built with Electron. It runs your deployment's web
+A macOS, Windows and Linux app for Danstack AI, built with Electron. It runs your deployment's web
 app in its own window and adds what a browser tab can't:
 
 - **Notifications** when an agent finishes or fails; click one to open the session.
@@ -45,6 +45,10 @@ While it is on, the app checks in with the control plane every few seconds. For 
 
 At most four sessions run at once. Agents run as your user account: see the caveats in
 docs/LOCAL_SANDBOXES.md.
+
+Settings live in the `Agents` folder under the OS app-data directory (for example
+`~/Library/Application Support/Agents` on macOS), the app's name before it became Danstack AI, so
+existing installs keep their saved server and sign-in.
 
 ## Development
 

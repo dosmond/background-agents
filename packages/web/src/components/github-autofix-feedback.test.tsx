@@ -305,7 +305,7 @@ describe("GitHubAutofixFeedbackCard", () => {
     });
     await user.click(button);
     expect(button).toHaveAttribute("aria-controls");
-    expect(screen.getByText("Diff context truncated by Open Inspect")).toBeInTheDocument();
+    expect(screen.getByText("Diff context truncated by Danstack AI")).toBeInTheDocument();
   });
 
   it("renders large comment collections in bounded batches", async () => {

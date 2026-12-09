@@ -1,7 +1,7 @@
 # Mobile app
 
-An iOS and Android client for Open-Inspect, built with Expo (SDK 58) and Expo Router. Watch
-sessions, steer agents, review changes, and start new work from your phone.
+An iOS and Android client for Danstack AI, built with Expo (SDK 58) and Expo Router. Watch sessions,
+steer agents, review changes, and start new work from your phone.
 
 ## Features
 

@@ -48,7 +48,7 @@ describe("LoginPage", () => {
   it("renders the request-time provider choices in the React application", async () => {
     render(await LoginPage(noSearchParams()));
 
-    expect(screen.getByRole("heading", { name: "Sign in to Open-Inspect" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in to Danstack AI" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in with GitHub" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
   });

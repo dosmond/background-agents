@@ -819,7 +819,7 @@ describe("handlePullRequestOpened", () => {
       "test-installation-token",
       "https://api.github.com/repos/acme/widgets/issues/42/reactions",
       "eyes",
-      "Open-Inspect"
+      "Danstack AI"
     );
 
     const cpFetch = getControlPlaneFetch(env);
@@ -1135,14 +1135,14 @@ describe("handleReviewRequested", () => {
       appId: "12345",
       privateKey: "test-key",
       installationId: "67890",
-      userAgent: "Open-Inspect",
+      userAgent: "Danstack AI",
     });
 
     expect(postReaction).toHaveBeenCalledWith(
       "test-installation-token",
       "https://api.github.com/repos/acme/widgets/issues/42/reactions",
       "eyes",
-      "Open-Inspect"
+      "Danstack AI"
     );
 
     const cpFetch = getControlPlaneFetch(env);
@@ -1265,7 +1265,7 @@ describe("handleReviewRequested", () => {
       "test-installation-token",
       "https://api.github.com/repos/group%2Fplatform/widgets/issues/42/reactions",
       "eyes",
-      "Open-Inspect"
+      "Danstack AI"
     );
   });
 
@@ -1511,7 +1511,7 @@ describe("handleIssueComment", () => {
       "test-installation-token",
       "https://api.github.com/repos/acme/widgets/issues/comments/100/reactions",
       "eyes",
-      "Open-Inspect"
+      "Danstack AI"
     );
 
     const cpFetch = getControlPlaneFetch(env);
@@ -1623,7 +1623,7 @@ describe("handleIssueComment on a plain issue", () => {
       "test-installation-token",
       "https://api.github.com/repos/acme/widgets/issues/comments/300/reactions",
       "eyes",
-      "Open-Inspect"
+      "Danstack AI"
     );
 
     const cpFetch = getControlPlaneFetch(env);
@@ -1730,7 +1730,7 @@ describe("handleIssueComment on a plain issue", () => {
       "acme",
       "widgets",
       "bob",
-      "Open-Inspect"
+      "Danstack AI"
     );
     expect(sessionFlowCalls(env)).toHaveLength(0);
   });
@@ -1803,13 +1803,13 @@ describe("review command", () => {
       "acme",
       "widgets",
       42,
-      "Open-Inspect"
+      "Danstack AI"
     );
     expect(postReaction).toHaveBeenCalledWith(
       "test-installation-token",
       "https://api.github.com/repos/acme/widgets/issues/comments/101/reactions",
       "eyes",
-      "Open-Inspect"
+      "Danstack AI"
     );
     const cpFetch = getControlPlaneFetch(env);
     expect(sessionCreateBody(cpFetch).title).toContain("Review PR #42");
@@ -1821,7 +1821,7 @@ describe("review command", () => {
     expect(postCommitStatus).toHaveBeenCalledWith(
       "test-installation-token",
       expect.objectContaining({ sha: headSha, state: "pending" }),
-      "Open-Inspect"
+      "Danstack AI"
     );
     expect(cpFetch.mock.calls.some(([url]) => url === SUPERSEDE_URL)).toBe(true);
   });
@@ -1928,7 +1928,7 @@ describe("handleReviewComment", () => {
       "test-installation-token",
       "https://api.github.com/repos/acme/widgets/pulls/comments/200/reactions",
       "eyes",
-      "Open-Inspect"
+      "Danstack AI"
     );
 
     const cpFetch = getControlPlaneFetch(env);
@@ -1963,7 +1963,7 @@ describe("handleReviewComment", () => {
       "test-installation-token",
       "https://api.github.com/repos/acme/widgets/pulls/comments/201/reactions",
       "eyes",
-      "Open-Inspect"
+      "Danstack AI"
     );
     const content = promptSendBody(getControlPlaneFetch(env)).content;
     expect(content).toContain("comments/200/replies");
@@ -3016,7 +3016,7 @@ describe("review commit status", () => {
         description: "Review in progress",
         targetUrl: SESSION_URL,
       },
-      "Open-Inspect"
+      "Danstack AI"
     );
     expect(supersededBeforePending).toBe(false);
     const promptBody = findCallBody(cpFetch, /\/sessions\/session-123\/prompt$/);

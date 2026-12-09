@@ -2,7 +2,7 @@
   "name": "@open-inspect/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "Desktop app for Open-Inspect: the web app in a native window, with session notifications and a menu bar list of running agents.",
+  "description": "Desktop app for Danstack AI: the web app in a native window, with session notifications and a menu bar list of running agents.",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-static.mjs",
@@ -15,7 +15,7 @@
   },
   "build": {
     "appId": "me.danstack.agents.desktop",
-    "productName": "Agents",
+    "productName": "Danstack AI",
     "files": [
       "dist/**",
       "assets/**",

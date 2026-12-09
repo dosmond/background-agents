@@ -161,7 +161,7 @@ describe("POST /events", () => {
           expect.objectContaining({
             type: "section",
             text: expect.objectContaining({
-              text: "Configure your Open-Inspect preferences below.",
+              text: "Configure your Danstack AI preferences below.",
             }),
           }),
           expect.objectContaining({

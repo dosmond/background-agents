@@ -20,9 +20,9 @@ const FAILURE_COPY: Record<FailedOutcome, string> = {
   email_required:
     "Cannot link your Linear account because its email is unavailable. Ask an administrator to check that the bot can read your Linear email.",
   admission_denied:
-    "Your account is not authorized to join this Open-Inspect workspace. Sign in on the web with your Linear email, or ask an administrator to check the admission allowlists.",
+    "Your account is not authorized to join this Danstack AI workspace. Sign in on the web with your Linear email, or ask an administrator to check the admission allowlists.",
   unavailable:
-    "Cannot verify your Open-Inspect account right now. Please retry or ask an administrator to check your workspace access.",
+    "Cannot verify your Danstack AI account right now. Please retry or ask an administrator to check your workspace access.",
 };
 
 interface ControlPlaneRequest {

@@ -113,7 +113,7 @@ describe("SlackNotifyEvent", () => {
 
     expect(screen.getByText(/slack notify failed/i)).toBeInTheDocument();
     expect(screen.getByText(/channel not found or bot is not in the channel/i)).toBeInTheDocument();
-    expect(screen.getByText(/invite the open-inspect bot/i)).toBeInTheDocument();
+    expect(screen.getByText(/invite the danstack ai bot/i)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /view in slack/i })).not.toBeInTheDocument();
   });
 

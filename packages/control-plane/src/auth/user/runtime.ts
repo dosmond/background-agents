@@ -9,6 +9,7 @@ import {
   SIGN_IN_PROVIDER_ISSUERS,
   type SignInProvider,
 } from "@open-inspect/shared/sign-in-provider";
+import { resolveAppName } from "@open-inspect/shared/app-name";
 import { createUserAuth, type SocialProviderAuthConfig } from "./better-auth";
 import { GitHubProviderIdentityResolver } from "./providers/github-identity";
 import { GitHubSignInProfileResolver } from "./providers/github-profile";
@@ -118,7 +119,7 @@ function normalizeUserAuthConfig(env: Env): NormalizedUserAuthConfig {
   return {
     publicWebOrigin: parsePublicWebOrigin(env.WEB_APP_URL),
     secret,
-    appName: env.APP_NAME?.trim() || "Open-Inspect",
+    appName: resolveAppName(env),
     admission: admissionPolicyConfigFromEnv(env),
     providers,
   };
