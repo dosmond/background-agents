@@ -3,6 +3,7 @@
  * that queued launches reach only their owner, once.
  */
 
+import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -169,6 +170,79 @@ describe("a session that runs on its owner's computer", () => {
     await expect(
       queryDO<{ sandbox_backend: string }>(cloud.stub, "SELECT sandbox_backend FROM session")
     ).resolves.toEqual([{ sandbox_backend: "cloud" }]);
+  });
+
+  async function promptAs(
+    stub: DurableObjectStub,
+    authorId: string,
+    canonicalUserId: string | null = authorId
+  ) {
+    return stub.fetch("http://internal/internal/prompt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: "Hi", authorId, canonicalUserId, source: "web" }),
+    });
+  }
+
+  it("takes prompts only from its owner, since its agent runs as the owner", async () => {
+    const { stub } = await initSession({
+      sandboxBackend: "local",
+      userId: OWNER,
+      canonicalUserId: OWNER,
+    });
+
+    const other = await promptAs(stub, OTHER);
+    expect(other.status).toBe(403);
+    await expect(other.json()).resolves.toMatchObject({ code: "LOCAL_SESSION_OWNER_ONLY" });
+    // A refused author does not join the session.
+    await expect(
+      queryDO<{ n: number }>(
+        stub,
+        "SELECT COUNT(*) AS n FROM participants WHERE user_id = ?",
+        OTHER
+      )
+    ).resolves.toEqual([{ n: 0 }]);
+
+    expect((await promptAs(stub, OWNER)).status).toBe(200);
+  });
+
+  it("recognizes the owner by account when they prompt from another identity", async () => {
+    const { stub } = await initSession({
+      sandboxBackend: "local",
+      userId: OWNER,
+      canonicalUserId: OWNER,
+    });
+
+    expect((await promptAs(stub, "slack:U123", OWNER)).status).toBe(200);
+    expect((await promptAs(stub, "slack:U999", OTHER)).status).toBe(403);
+  });
+
+  it("starts private unless its creator chooses otherwise", async () => {
+    const token = await issueToken(OWNER, ["sessions.create", "sessions.sandbox_access"]);
+    const visibilityOf = async (body: Record<string, unknown>) => {
+      const response = await withToken(token, "/sessions", {
+        method: "POST",
+        body: { title: "Local", harness: "opencode", model: TEST_MODELS.default, ...body },
+      });
+      if (response.status !== 201) throw new Error(`${response.status} ${await response.text()}`);
+      const { sessionId } = await response.json<{ sessionId: string }>();
+      const row = await env.DB.prepare("SELECT visibility FROM sessions WHERE id = ?")
+        .bind(sessionId)
+        .first<{ visibility: string }>();
+      return row?.visibility;
+    };
+
+    await expect(visibilityOf({ sandboxBackend: "local" })).resolves.toBe("private");
+    await expect(visibilityOf({ sandboxBackend: "local", visibility: "workspace" })).resolves.toBe(
+      "workspace"
+    );
+    await expect(visibilityOf({})).resolves.toBe("workspace");
+  });
+
+  it("leaves cloud sessions open to every admitted author", async () => {
+    const { stub } = await initSession({ userId: OWNER, canonicalUserId: OWNER });
+
+    expect((await promptAs(stub, OTHER)).status).toBe(200);
   });
 
   it("queues its launch for the owner's computer when that computer is online", async () => {

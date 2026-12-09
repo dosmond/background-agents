@@ -1,6 +1,7 @@
 """The runtime on a person's computer: its folders, and the services it leaves off."""
 
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -96,3 +97,47 @@ def test_local_sandboxes_keep_the_credential_shim_in_the_session(local, monkeypa
 
     assert path == local / "bin" / "oi-git-credentials"
     assert shlex.quote(sys.executable) in body
+
+
+async def test_local_sessions_ignore_the_computers_own_git_credential_helpers(local, monkeypatch):
+    # A Mac's git ships a system config naming the login Keychain as a credential helper.
+    system_config = local / "system-gitconfig"
+    system_config.write_text("[credential]\n\thelper = osxkeychain\n")
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(system_config))
+    monkeypatch.setenv("HOME", str(local / "home"))
+    (local / "home").mkdir()
+    monkeypatch.setenv(BIN_INSTALL_DIR_ENV_VAR, str(local / "bin"))
+    (local / "bin").mkdir()
+    supervisor = _supervisor()
+    synchronizer = supervisor.repository_boot.synchronizer
+    synchronizer._install_gh_wrapper = lambda: None
+
+    await synchronizer.ensure_credentials_configured()
+
+    helpers = subprocess.run(
+        ["git", "config", "--get-all", "credential.helper"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    # The empty entry resets the list, so only the session's own helper is consulted.
+    assert helpers == ["osxkeychain", "", str(local / "bin" / "oi-git-credentials")]
+
+
+def test_image_sandboxes_keep_their_handoff_files_and_ports(monkeypatch):
+    monkeypatch.delenv(paths.LOCAL_SANDBOX_ENV_VAR, raising=False)
+    monkeypatch.setenv(paths.OPENCODE_PORT_ENV_VAR, "5000")
+
+    assert paths.scratch_dir() == Path("/tmp")
+    assert paths.service_port(paths.OPENCODE_PORT_ENV_VAR, 4096) == 4096
+    assert paths.service_bind_host() == "0.0.0.0"
+
+
+def test_local_sandboxes_keep_handoff_files_private_and_listen_only_locally(local, monkeypatch):
+    monkeypatch.setenv(paths.STATE_DIR_ENV_VAR, str(local / "state"))
+    monkeypatch.setenv(paths.OPENCODE_PORT_ENV_VAR, "5000")
+
+    assert paths.scratch_dir() == local / "state"
+    assert paths.service_port(paths.OPENCODE_PORT_ENV_VAR, 4096) == 5000
+    assert paths.service_port(paths.NOOP_LLM_PORT_ENV_VAR, 4097) == 4097
+    assert paths.service_bind_host() == "127.0.0.1"

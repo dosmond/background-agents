@@ -6,7 +6,14 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .paths import workspace_root
+from .paths import (
+    NOOP_LLM_PORT_ENV_VAR,
+    OPENCODE_PORT_ENV_VAR,
+    STATE_DIR_ENV_VAR,
+    scratch_dir,
+    service_port,
+    workspace_root,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -31,9 +38,9 @@ SNAPSHOT_RESERVE_FRACTION = 0.25
 # proxy fall back to these defaults. TTYD_PORT and VNC_PORT are localhost-only
 # and fixed; they are never exposed and have no env override.
 CODE_SERVER_PORT = 8080
-OPENCODE_PORT = 4096
+OPENCODE_PORT = service_port(OPENCODE_PORT_ENV_VAR, 4096)
 # Localhost-only stub LLM behind the ``noop`` provider; never exposed.
-NOOP_LLM_PORT = 4097
+NOOP_LLM_PORT = service_port(NOOP_LLM_PORT_ENV_VAR, 4097)
 TTYD_PORT = 7681
 TTYD_PROXY_PORT = 7680
 NOVNC_PORT = 6080
@@ -81,19 +88,18 @@ BOOT_COMPLETE_MARKER_ENV_VAR = "OI_BOOT_COMPLETE_MARKER"
 # channel) and relayed by the bridge: phase lines become `boot_progress`
 # sandbox events, warning lines become `warning` events. JSONL, one object per
 # line with a per-boot monotonic `seq`; truncated by the supervisor at start.
-BOOT_EVENTS_FILE_PATH = "/tmp/oi-boot-events.jsonl"
+BOOT_EVENTS_FILE_PATH = str(scratch_dir() / "oi-boot-events.jsonl")
 # Written by the bridge before it exits with DETERMINISTIC_FAILURE_EXIT_CODE;
 # the supervisor reports its contents instead of restarting the bridge.
-BRIDGE_FATAL_ERROR_FILE_PATH = "/tmp/oi-bridge-fatal-error.txt"
+BRIDGE_FATAL_ERROR_FILE_PATH = str(scratch_dir() / "oi-bridge-fatal-error.txt")
 # Supervisor → bridge handoff for the Claude harness (workdir, config dir, MCP servers).
-CLAUDE_HARNESS_FILE_PATH = "/tmp/oi-claude-harness.json"
+CLAUDE_HARNESS_FILE_PATH = str(scratch_dir() / "oi-claude-harness.json")
 
 # Runtime state that must outlive a boot of the same disk: the harness session
 # id and the repository manifest, which carries the session-start commits the
 # first boot discovered. By default it lives in the temp directory, which every
 # provider that restores a filesystem snapshot keeps. A provider that drops
 # /tmp between boots (Boat) points this at a persisted directory instead.
-STATE_DIR_ENV_VAR = "OPENINSPECT_STATE_DIR"
 REPO_MANIFEST_FILE_NAME = "oi-repo-manifest.json"
 
 
@@ -112,4 +118,4 @@ def runtime_state_dir(default: str | Path, environment: Mapping[str, str] | None
 REPO_MANIFEST_FILE_PATH = str(runtime_state_dir("/tmp") / REPO_MANIFEST_FILE_NAME)
 
 # Supervisor-to-bridge decisions only; no credentials.
-CODEX_HARNESS_FILE_PATH = "/tmp/codex-harness.json"
+CODEX_HARNESS_FILE_PATH = str(scratch_dir() / "codex-harness.json")

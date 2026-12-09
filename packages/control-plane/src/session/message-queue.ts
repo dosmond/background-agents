@@ -92,6 +92,17 @@ export class SandboxPromptBlockedError extends Error {
   }
 }
 
+/**
+ * A prompt from anyone but the owner, to a session that runs on the owner's computer. Its agent
+ * runs as the owner's account there, outside any sandbox, so only the owner may direct it.
+ */
+export class LocalSessionPromptRefusedError extends Error {
+  constructor() {
+    super("Only the session's owner can prompt a session that runs on their computer");
+    this.name = "LocalSessionPromptRefusedError";
+  }
+}
+
 export class BudgetExhaustedError extends Error {
   constructor() {
     super(
@@ -291,6 +302,11 @@ export class SessionMessageQueue {
       this.assertSandboxAcceptingPrompts();
       let participant = this.participantRepository.getParticipantById(client.participantId);
       participant ??= this.participantService.getByUserId(client.userId);
+      this.assertLocalSessionAuthor({
+        userId: client.userId,
+        participantId: participant?.id,
+        canonicalUserId: participant?.canonical_user_id,
+      });
       if (!participant) {
         this.assertBudgetAvailable();
         this.assertQueueCapacity();
@@ -331,6 +347,15 @@ export class SessionMessageQueue {
         this.wsManager.send(ws, {
           type: "error",
           code: "SANDBOX_RECOVERY_REQUIRED",
+          message: error.message,
+          clientRequestId: data.clientRequestId,
+        });
+        return;
+      }
+      if (error instanceof LocalSessionPromptRefusedError) {
+        this.wsManager.send(ws, {
+          type: "error",
+          code: "LOCAL_SESSION_OWNER_ONLY",
           message: error.message,
           clientRequestId: data.clientRequestId,
         });
@@ -825,6 +850,7 @@ export class SessionMessageQueue {
   ): Promise<{ messageId: string; status: "queued"; deduplicated: boolean }> {
     this.assertPromptableSession();
     this.assertSandboxAcceptingPrompts();
+    this.assertLocalSessionAuthor({ userId: data.authorId, canonicalUserId: data.canonicalUserId });
     // A request id naming a prompt already queued is answered by enqueuePromptCore's
     // idempotency lookup, whatever the budget or capacity is now. New work is refused
     // here, before any participant changes.
@@ -958,6 +984,11 @@ export class SessionMessageQueue {
     // session is read after it, not before.
     this.assertPromptableSession();
     this.assertSandboxAcceptingPrompts();
+    this.assertLocalSessionAuthor({
+      userId: data.participant.user_id,
+      participantId: data.participant.id,
+      canonicalUserId: data.participant.canonical_user_id,
+    });
     const queueDepthBefore = this.messageRepository.getPendingOrProcessingCount();
     // Also rechecked after the policy await: a concurrent identical request may
     // have been inserted while this one was suspended.
@@ -1128,6 +1159,26 @@ export class SessionMessageQueue {
     if (session && !isSessionPromptable(session.status)) {
       throw new SessionNotPromptableError(session.status);
     }
+  }
+
+  /** See `LocalSessionPromptRefusedError`. Cloud sessions accept any admitted author. */
+  private assertLocalSessionAuthor(author: {
+    userId: string;
+    participantId?: string;
+    canonicalUserId?: string | null;
+  }): void {
+    if (this.repository.getSession()?.sandbox_backend !== "local") return;
+    const owner = this.participantRepository
+      .listParticipants()
+      .find((participant) => participant.role === "owner");
+    const isOwner =
+      owner !== undefined &&
+      (author.participantId === owner.id ||
+        author.userId === owner.user_id ||
+        (owner.canonical_user_id !== null &&
+          owner.canonical_user_id !== undefined &&
+          author.canonicalUserId === owner.canonical_user_id));
+    if (!isOwner) throw new LocalSessionPromptRefusedError();
   }
 
   private assertSandboxAcceptingPrompts(): void {

@@ -12,7 +12,9 @@ export interface LocalSandboxRequest {
   /**
    * Whether the creator holds `sessions.sandbox_access`. A local sandbox hands its environment,
    * secrets included, to the owner's computer, which that permission already exposes through a
-   * cloud sandbox's terminal; so it is the gate, and local mode grants nothing beyond it.
+   * cloud sandbox's terminal; so it is the gate for the owner. Its agent also runs as the owner's
+   * account outside any sandbox, so no one else may prompt it: see
+   * `LocalSessionPromptRefusedError` in session/message-queue.ts.
    */
   canAccessSandboxes: boolean;
 }

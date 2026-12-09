@@ -265,7 +265,11 @@ export async function handleCreateSession(
     })),
   });
   if (resolvedTargetAuthorizationError) return resolvedTargetAuthorizationError;
-  const visibility = body.visibility ?? team?.defaultVisibility ?? "workspace";
+  // A local session's agent reads its owner's computer, so it starts private; only its owner can
+  // prompt it whatever its visibility (see LocalSessionPromptRefusedError).
+  const visibility =
+    body.visibility ??
+    (sandboxBackend === "local" ? "private" : (team?.defaultVisibility ?? "workspace"));
   if (visibility === "team" && !teamId) return teamRequiredResponse();
   if (visibility === "private" && !resolvedUserId)
     return json({ error: "Session owner required", code: "owner_required" }, 400);

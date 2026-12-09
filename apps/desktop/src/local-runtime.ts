@@ -5,12 +5,36 @@
 
 import { execFile, spawn } from "node:child_process";
 import { createWriteStream, existsSync } from "node:fs";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { createServer } from "node:net";
 import { promisify } from "node:util";
 
 import type { RunningRuntime } from "./local-host";
-import type { SessionFolders } from "./local-protocol";
+import type { SessionFolders, SessionPorts } from "./local-protocol";
+
+/** A port free on 127.0.0.1 right now (the OS picks it). */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() =>
+        typeof address === "object" && address
+          ? resolve(address.port)
+          : reject(new Error("no port"))
+      );
+    });
+  });
+}
+
+export async function allocatePorts(): Promise<SessionPorts> {
+  const opencode = await freePort();
+  let noopLlm = await freePort();
+  while (noopLlm === opencode) noopLlm = await freePort();
+  return { opencode, noopLlm };
+}
 
 const run = promisify(execFile);
 
@@ -94,6 +118,50 @@ export async function ensureRuntimeInstalled(
   return bin;
 }
 
+/** Records a running runtime's process, so a crashed app can stop it on its next start. */
+const PID_FILE = "runtime.pid";
+
+/** Whether `pid` is still a sandbox runtime (pids are reused, so never trust the file alone). */
+async function isRuntimeProcess(pid: number): Promise<boolean> {
+  try {
+    const { stdout } = await run("ps", ["-p", String(pid), "-o", "command="]);
+    return stdout.includes("sandbox_runtime.entrypoint");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * After the app crashed or was killed: stop runtimes it left running and remove every session's
+ * secrets and home, which the runtime's normal exit would have removed.
+ */
+export async function reapAbandonedSessions(
+  sessionsDir: string,
+  log: (message: string) => void
+): Promise<void> {
+  let entries: string[];
+  try {
+    entries = await readdir(sessionsDir);
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const root = path.join(sessionsDir, entry);
+    const pid = Number(await readFile(path.join(root, PID_FILE), "utf8").catch(() => ""));
+    if (Number.isInteger(pid) && pid > 0 && (await isRuntimeProcess(pid))) {
+      log(`stopping a runtime left running for ${entry}`);
+      try {
+        process.kill(pid, "SIGTERM");
+      } catch {
+        // Already gone.
+      }
+    }
+    await rm(path.join(root, PID_FILE), { force: true });
+    await rm(path.join(root, "secrets"), { recursive: true, force: true });
+    await rm(path.join(root, "home"), { recursive: true, force: true });
+  }
+}
+
 export async function prepareFolders(folders: SessionFolders): Promise<void> {
   // A fresh start each launch: local sessions have no snapshots to resume from.
   await rm(folders.root, { recursive: true, force: true });
@@ -134,7 +202,12 @@ export function startRuntime(
     child.once("exit", () => resolve());
     child.once("error", () => resolve());
   });
-  void exited.then(() => logFile.end());
+  const pidFile = path.join(folders.root, PID_FILE);
+  if (child.pid) void writeFile(pidFile, String(child.pid), { mode: 0o600 }).catch(() => {});
+  void exited.then(async () => {
+    logFile.end();
+    await rm(pidFile, { force: true });
+  });
   return {
     terminate: () => child.kill("SIGTERM"),
     kill: () => child.kill("SIGKILL"),

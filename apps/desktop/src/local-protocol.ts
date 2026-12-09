@@ -51,6 +51,19 @@ export function parseCheckIn(body: unknown): HostCommand[] {
   return commands;
 }
 
+/** https, or plain http only to this machine (a local preview). */
+export function isSafeControlPlaneUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" ||
+      (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether a launch's bootstrap URL is this deployment's own redemption endpoint for that session.
  * The token goes nowhere else, even if a response were tampered with.
@@ -133,13 +146,22 @@ const SYSTEM_PATH = [
  * The runtime's environment: the session's own, with the image-only locations replaced by the
  * session's folders. Mirrors what packages/ec2-infra/exec-runtime.py sets on a cloud machine.
  */
+/** Ports this session's agent services listen on, on 127.0.0.1, chosen free per session. */
+export interface SessionPorts {
+  opencode: number;
+  noopLlm: number;
+}
+
 export function runtimeEnvironment(
   session: Record<string, string>,
   folders: SessionFolders,
-  venvBin: string
+  venvBin: string,
+  ports: SessionPorts
 ): Record<string, string> {
   return {
     ...session,
+    OPENINSPECT_OPENCODE_PORT: String(ports.opencode),
+    OPENINSPECT_NOOP_LLM_PORT: String(ports.noopLlm),
     OPENINSPECT_LOCAL_SANDBOX: "true",
     OPENINSPECT_WORKSPACE_DIR: folders.workspace,
     OPENINSPECT_SECRETS_DIR: folders.secrets,
@@ -148,6 +170,9 @@ export function runtimeEnvironment(
     OI_BOOT_COMPLETE_MARKER: path.join(folders.state, "boot-complete"),
     OI_SCM_CRED_CACHE_DIR: path.join(folders.secrets, "scm"),
     RESTORED_FROM_SNAPSHOT: "false",
+    // git on a Mac ships a system config that adds the login Keychain as a credential helper;
+    // without this, session tokens would be read from and stored into the owner's Keychain.
+    GIT_CONFIG_NOSYSTEM: "1",
     HOME: folders.home,
     PATH: [folders.bin, venvBin, ...SYSTEM_PATH].join(":"),
   };

@@ -28,7 +28,7 @@ from .mcp_packages import McpPackageInstaller
 from .memories import memory_path
 from .noop_llm_server import NOOP_LLM_HOST, NOOP_MODEL_IDS, NOOP_REASONING_MODEL_ID
 from .opencode_auth import OPENCODE_PASSWORD_ENV_VAR, OPENCODE_USERNAME, ensure_server_password
-from .paths import bundled_path
+from .paths import bundled_path, service_bind_host
 from .process_output import iter_process_lines
 from .sandbox_bin import install_bin_scripts
 from .vertex_provider import (
@@ -528,7 +528,7 @@ class OpenCodeServer:
             "--port",
             str(OPENCODE_PORT),
             "--hostname",
-            "0.0.0.0",
+            service_bind_host(),
             "--print-logs",
             cwd=workdir,
             env=env,

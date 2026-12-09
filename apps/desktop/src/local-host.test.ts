@@ -57,6 +57,7 @@ function setup(options: { checkIns?: unknown[]; status?: number; token?: string 
     sessionsDir: "/data/sessions",
     ensureRuntime: vi.fn(async () => "/venv/bin"),
     prepareFolders: vi.fn(async () => {}),
+    allocatePorts: vi.fn(async () => ({ opencode: 51000, noopLlm: 51001 })),
     cleanUp: vi.fn(async () => {}),
     start: vi.fn(() => {
       const runtime = fakeRuntime();
@@ -133,9 +134,11 @@ describe("LocalHost", () => {
     host.setEnabled(true);
     await vi.waitFor(() => expect(host.sessionIds).toEqual(["s1"]));
     await host.checkIn();
+    await host.idle();
     expect(runtimes[0].terminate).not.toHaveBeenCalled();
 
     await host.checkIn();
+    await host.idle();
     expect(runtimes[0].terminate).toHaveBeenCalledOnce();
     expect(host.sessionIds).toEqual([]);
     await host.shutdown();
@@ -158,8 +161,29 @@ describe("LocalHost", () => {
 
     host.setEnabled(true);
     await vi.waitFor(() => expect(host.status.kind).toBe("online"));
+    await host.idle();
 
     expect(deps.start).toHaveBeenCalledTimes(MAX_LOCAL_SESSIONS);
+    await host.shutdown();
+  });
+
+  it("keeps checking in while a launch waits on the runtime install", async () => {
+    const { host, deps, requests } = setup({ checkIns: [{ commands: [launch("s1")] }] });
+    let finishInstall!: (bin: string) => void;
+    vi.mocked(deps.ensureRuntime).mockImplementation(
+      () => new Promise((resolve) => (finishInstall = resolve))
+    );
+
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.status.kind).toBe("online"));
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    const checkIns = requests.filter((request) => request.url.endsWith("/local-host/check-in"));
+    expect(checkIns.length).toBeGreaterThan(3);
+    expect(deps.start).not.toHaveBeenCalled();
+
+    finishInstall("/venv/bin");
+    await vi.waitFor(() => expect(host.sessionIds).toEqual(["s1"]));
     await host.shutdown();
   });
 

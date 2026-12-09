@@ -16,6 +16,7 @@ import {
   sessionFolders,
   type HostCommand,
   type SessionFolders,
+  type SessionPorts,
 } from "./local-protocol";
 
 /** More launches than this at once are refused; each runtime is an agent plus its tools. */
@@ -43,6 +44,8 @@ export interface LocalHostDeps {
   /** Install the runtime if needed; resolves to its virtualenv's bin directory. */
   ensureRuntime: () => Promise<string>;
   prepareFolders: (folders: SessionFolders) => Promise<void>;
+  /** Free local ports for the session's services, so concurrent sessions don't collide. */
+  allocatePorts: () => Promise<SessionPorts>;
   /** Remove what must not outlive the runtime (its secrets). */
   cleanUp: (folders: SessionFolders) => Promise<void>;
   start: (venvBin: string, env: Record<string, string>, folders: SessionFolders) => RunningRuntime;
@@ -66,6 +69,10 @@ export class LocalHost {
   private enabled = false;
   private checking = false;
   private readonly running = new Map<string, Running>();
+  /** Each session's commands run in order; different sessions' run side by side. */
+  private readonly queues = new Map<string, Promise<void>>();
+  /** Launches between collection and start, which count toward the cap. */
+  private launching = 0;
   status: HostStatus = { kind: "off" };
 
   constructor(private readonly deps: LocalHostDeps) {}
@@ -80,6 +87,10 @@ export class LocalHost {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     if (enabled) {
+      // Install the runtime now, not on the first launch, so that launch doesn't wait for it.
+      void this.deps.ensureRuntime().catch((error: unknown) => {
+        this.deps.log(`runtime install failed: ${error instanceof Error ? error.message : error}`);
+      });
       void this.checkIn();
     } else {
       this.status = { kind: "off" };
@@ -119,8 +130,9 @@ export class LocalHost {
         return;
       }
       this.status = { kind: "online", at: Date.now() };
+      // Never wait on a launch here: checking in is what keeps this computer online.
       for (const command of parseCheckIn(await response.json())) {
-        await this.handle(command, controlPlaneUrl);
+        this.enqueue(command, controlPlaneUrl);
       }
     } catch (error) {
       this.deps.log(`check-in failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -130,6 +142,20 @@ export class LocalHost {
       this.deps.onChange();
       if (this.enabled) this.timer = setTimeout(() => void this.checkIn(), next);
     }
+  }
+
+  private enqueue(command: HostCommand, controlPlaneUrl: string): void {
+    const previous = this.queues.get(command.sessionId) ?? Promise.resolve();
+    const next = previous.then(() => this.handle(command, controlPlaneUrl));
+    this.queues.set(command.sessionId, next);
+    void next.finally(() => {
+      if (this.queues.get(command.sessionId) === next) this.queues.delete(command.sessionId);
+    });
+  }
+
+  /** Resolves when every collected command has been handled (for tests and shutdown). */
+  async idle(): Promise<void> {
+    while (this.queues.size) await Promise.all(this.queues.values());
   }
 
   private async handle(command: HostCommand, controlPlaneUrl: string): Promise<void> {
@@ -144,17 +170,20 @@ export class LocalHost {
     }
     // A new sandbox for a session replaces the one running for it.
     if (this.running.has(command.sessionId)) await this.stop(command.sessionId);
-    if (this.running.size >= MAX_LOCAL_SESSIONS) {
+    if (this.running.size + this.launching >= MAX_LOCAL_SESSIONS) {
       // Left unredeemed, the launch times out and the session reports it.
       this.deps.log(`refused a launch for ${command.sessionId}: ${MAX_LOCAL_SESSIONS} running`);
       return;
     }
+    this.launching += 1;
     try {
       await this.launch(command);
     } catch (error) {
       this.deps.log(
         `launch for ${command.sessionId} failed: ${error instanceof Error ? error.message : String(error)}`
       );
+    } finally {
+      this.launching -= 1;
     }
   }
 
@@ -176,7 +205,7 @@ export class LocalHost {
     await this.deps.prepareFolders(folders);
     const runtime = this.deps.start(
       venvBin,
-      runtimeEnvironment(session.env, folders, venvBin),
+      runtimeEnvironment(session.env, folders, venvBin, await this.deps.allocatePorts()),
       folders
     );
     const entry: Running = { sandboxId: command.sandboxId, runtime, folders };
@@ -210,6 +239,7 @@ export class LocalHost {
   async shutdown(): Promise<void> {
     this.enabled = false;
     if (this.timer) clearTimeout(this.timer);
+    await this.idle();
     await Promise.all(this.sessionIds.map((id) => this.stop(id)));
   }
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   isOwnBootstrapUrl,
+  isSafeControlPlaneUrl,
   lifetimeMs,
   parseCheckIn,
   parseSessionEnvironment,
@@ -89,13 +90,17 @@ describe("runtimeEnvironment", () => {
     const env = runtimeEnvironment(
       { CONTROL_PLANE_URL: CONTROL_PLANE, HOME: "/root", PATH: "/usr/bin" },
       folders,
-      "/data/venv/bin"
+      "/data/venv/bin",
+      { opencode: 51000, noopLlm: 51001 }
     );
 
     expect(env.CONTROL_PLANE_URL).toBe(CONTROL_PLANE);
     expect(env.OPENINSPECT_LOCAL_SANDBOX).toBe("true");
     expect(env.OPENINSPECT_WORKSPACE_DIR).toBe("/data/sessions/s1/workspace");
     expect(env.HOME).toBe("/data/sessions/s1/home");
+    expect(env.GIT_CONFIG_NOSYSTEM).toBe("1");
+    expect(env.OPENINSPECT_OPENCODE_PORT).toBe("51000");
+    expect(env.OPENINSPECT_NOOP_LLM_PORT).toBe("51001");
     expect(env.PATH.split(":").slice(0, 2)).toEqual(["/data/sessions/s1/bin", "/data/venv/bin"]);
     for (const key of [
       "OPENINSPECT_SECRETS_DIR",
@@ -108,5 +113,16 @@ describe("runtimeEnvironment", () => {
 
   it("keeps a session's folders inside the sessions directory", () => {
     expect(sessionFolders("/data/sessions", "../../etc").root).toBe("/data/sessions/______etc");
+  });
+});
+
+describe("isSafeControlPlaneUrl", () => {
+  it("sends the token only over https, or to this machine", () => {
+    expect(isSafeControlPlaneUrl("https://cp.example.com")).toBe(true);
+    expect(isSafeControlPlaneUrl("http://127.0.0.1:8787")).toBe(true);
+    expect(isSafeControlPlaneUrl("http://localhost:8787")).toBe(true);
+    expect(isSafeControlPlaneUrl("http://cp.example.com")).toBe(false);
+    expect(isSafeControlPlaneUrl("file:///etc/passwd")).toBe(false);
+    expect(isSafeControlPlaneUrl("nonsense")).toBe(false);
   });
 });

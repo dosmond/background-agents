@@ -36,6 +36,15 @@ differs.
 - **No isolation from the computer.** The agent runs as the owner's user account. It cannot see the
   owner's home folder through `HOME`, but nothing stops a process from reading other files the
   account can read. Use it only on repositories and prompts you trust.
+- **Only the owner can prompt it.** Because the agent acts as the owner on their computer, the
+  session's Durable Object refuses prompts from anyone else (`LOCAL_SESSION_OWNER_ONLY`), whatever
+  the session's visibility. A local session also starts private unless its creator picks otherwise.
+- **Contained to the session's folders.** The runtime's handoff files live in the session's state
+  folder rather than `/tmp`, OpenCode listens only on `127.0.0.1` at a port chosen per session, and
+  git ignores the computer's system config so the session's token never reaches the login Keychain.
+  If the app is killed, it stops runtimes it left behind and removes their secrets on next start.
+- **The access token is tied to one deployment.** Changing the desktop app's server forgets it, and
+  it is only ever sent over https (or to this computer).
 
 ## Deploying
 

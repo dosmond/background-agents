@@ -9,7 +9,10 @@ import os from "node:os";
 import path from "node:path";
 
 import { LocalHost, type HostStatus } from "./local-host";
+import { isSafeControlPlaneUrl } from "./local-protocol";
 import {
+  allocatePorts,
+  reapAbandonedSessions,
   cleanUpFolders,
   ensureRuntimeInstalled,
   prepareFolders,
@@ -20,6 +23,8 @@ interface SavedSettings {
   enabled?: boolean;
   /** The access token, encrypted with the OS keychain (safeStorage). */
   token?: string;
+  /** The deployment the token was entered for; it is never sent anywhere else. */
+  origin?: string;
 }
 
 export interface LocalHostState {
@@ -71,7 +76,8 @@ export function setUpLocalHost(options: {
   const save = () => writeFileSync(settingsPath, JSON.stringify(settings), { mode: 0o600 });
   // Decrypted once and kept in memory; the file holds only the keychain-encrypted form.
   let cachedToken: string | null = null;
-  const token = (): string | null => cachedToken;
+  const token = (): string | null =>
+    settings.origin !== undefined && settings.origin === options.origin() ? cachedToken : null;
   const loadToken = async (): Promise<void> => {
     cachedToken = null;
     if (!settings.token || !(await safeStorage.isAsyncEncryptionAvailable())) return;
@@ -80,14 +86,22 @@ export function setUpLocalHost(options: {
         Buffer.from(settings.token, "base64")
       );
       cachedToken = result;
-      if (shouldReEncrypt) await storeToken(result);
+      if (shouldReEncrypt && settings.origin) await storeToken(result, settings.origin);
     } catch {
       // Unreadable (another machine's keychain): the person pastes it again.
     }
   };
-  const storeToken = async (value: string): Promise<void> => {
+  const storeToken = async (value: string, origin: string): Promise<void> => {
     settings.token = (await safeStorage.encryptStringAsync(value)).toString("base64");
+    settings.origin = origin;
     cachedToken = value;
+    save();
+  };
+  const forgetToken = (): void => {
+    delete settings.token;
+    delete settings.origin;
+    settings.enabled = false;
+    cachedToken = null;
     save();
   };
 
@@ -100,14 +114,15 @@ export function setUpLocalHost(options: {
       signal: AbortSignal.timeout(15_000),
     });
     const body = (await response.json()) as { controlPlaneUrl?: unknown };
-    if (typeof body.controlPlaneUrl !== "string")
-      throw new Error("server has no control plane URL");
+    if (typeof body.controlPlaneUrl !== "string" || !isSafeControlPlaneUrl(body.controlPlaneUrl))
+      throw new Error("server has no usable control plane URL");
     controlPlane = { origin, url: body.controlPlaneUrl.replace(/\/+$/, "") };
     return controlPlane.url;
   };
 
   const log = (message: string) => console.log(`[local-host] ${message}`);
   let window: BrowserWindow | null = null;
+  const sessionsDir = path.join(app.getPath("userData"), "local-sessions");
 
   // A packaged app installs the runtime once per version; a development run once per start, so
   // runtime edits are picked up. Launches that arrive together share one install.
@@ -132,9 +147,10 @@ export function setUpLocalHost(options: {
         .replace(/\.local$/, "")
         .slice(0, 120) || "Mac",
     runnerVersion: app.getVersion(),
-    sessionsDir: path.join(app.getPath("userData"), "local-sessions"),
+    sessionsDir,
     ensureRuntime,
     prepareFolders,
+    allocatePorts,
     cleanUp: cleanUpFolders,
     start: startRuntime,
     fetch,
@@ -163,8 +179,9 @@ export function setUpLocalHost(options: {
     if (!fromSettingsPage(event) || !patch || typeof patch !== "object") return null;
     const { token: newToken, enabled } = patch as { token?: unknown; enabled?: unknown };
     if (typeof newToken === "string" && newToken.trim()) {
-      if (!(await safeStorage.isAsyncEncryptionAvailable())) return state();
-      await storeToken(newToken.trim());
+      const origin = options.origin();
+      if (!origin || !(await safeStorage.isAsyncEncryptionAvailable())) return state();
+      await storeToken(newToken.trim(), origin);
     }
     if (typeof enabled === "boolean") settings.enabled = enabled;
     save();
@@ -183,9 +200,12 @@ export function setUpLocalHost(options: {
     return { available: fromDeployment && host.status.kind === "online" && state().enabled };
   });
 
-  void loadToken().then(() => {
-    if (state().enabled) host.setEnabled(true);
-  });
+  // Nothing runs here yet in this process, so anything found running was left by a crash.
+  void reapAbandonedSessions(sessionsDir, log)
+    .then(loadToken)
+    .then(() => {
+      if (state().enabled) host.setEnabled(true);
+    });
 
   return {
     host,
@@ -193,6 +213,8 @@ export function setUpLocalHost(options: {
     /** The deployment changed: forget its control plane and check in against the new one. */
     reconnect() {
       controlPlane = undefined;
+      // The token belongs to the old deployment: forget it rather than send it to the new one.
+      if (settings.origin !== options.origin()) forgetToken();
       host.setEnabled(state().enabled);
     },
     openSettings() {

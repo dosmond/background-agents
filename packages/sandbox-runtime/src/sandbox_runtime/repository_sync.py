@@ -176,15 +176,22 @@ class RepositorySynchronizer:
                 shim_available = True
         except OSError as error:
             self.log.warn("credential_helper.shim_write_failed", error=str(error))
-        configs = [("credential.useHttpPath", "true")]
+        configs: list[tuple[str, str, str]] = []
         if shim_available:
-            configs.insert(0, ("credential.helper", str(shim_path)))
-        for key, value in configs:
+            if is_local_sandbox():
+                # An empty helper resets the list, so the computer's own helpers (the login
+                # Keychain, set in git's system config on a Mac) neither see nor keep the token.
+                configs.append(("--replace-all", "credential.helper", ""))
+                configs.append(("--add", "credential.helper", str(shim_path)))
+            else:
+                configs.append(("--replace-all", "credential.helper", str(shim_path)))
+        configs.append(("--replace-all", "credential.useHttpPath", "true"))
+        for mode, key, value in configs:
             process = await asyncio.create_subprocess_exec(
                 "git",
                 "config",
                 "--global",
-                "--replace-all",
+                mode,
                 key,
                 value,
                 stdout=asyncio.subprocess.PIPE,
