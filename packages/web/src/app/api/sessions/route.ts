@@ -58,6 +58,7 @@ export async function POST(request: NextRequest) {
       providerSelections: body.providerSelections,
       teamId: body.teamId,
       visibility: body.visibility,
+      sandboxBackend: body.sandboxBackend,
     };
 
     const response = await controlPlaneUserFetch("/sessions", {

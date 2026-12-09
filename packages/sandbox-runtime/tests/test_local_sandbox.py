@@ -1,11 +1,15 @@
 """The runtime on a person's computer: its folders, and the services it leaves off."""
 
+import shlex
+import sys
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 
 from sandbox_runtime import paths
+from sandbox_runtime.constants import BIN_INSTALL_DIR_ENV_VAR
+from sandbox_runtime.repository_sync import _credential_shim
 from tests.runtime_helpers import make_supervisor
 
 
@@ -71,3 +75,24 @@ async def test_an_image_sandbox_serves_its_editor_and_terminal(monkeypatch, tmp_
 
     supervisor.code_server.start.assert_awaited_once_with(tmp_path)
     supervisor.web_terminal.start.assert_awaited_once_with(tmp_path)
+
+
+def test_image_sandboxes_install_the_credential_shim_as_before(monkeypatch):
+    monkeypatch.delenv(paths.LOCAL_SANDBOX_ENV_VAR, raising=False)
+
+    path, body = _credential_shim()
+
+    assert path == Path("/usr/local/bin/oi-git-credentials")
+    assert body == (
+        "#!/bin/sh\nexec /opt/openinspect/python/bin/python"
+        ' -m sandbox_runtime.credentials.git_credential_helper "$@"\n'
+    )
+
+
+def test_local_sandboxes_keep_the_credential_shim_in_the_session(local, monkeypatch):
+    monkeypatch.setenv(BIN_INSTALL_DIR_ENV_VAR, str(local / "bin"))
+
+    path, body = _credential_shim()
+
+    assert path == local / "bin" / "oi-git-credentials"
+    assert shlex.quote(sys.executable) in body

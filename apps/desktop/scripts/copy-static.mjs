@@ -1,7 +1,9 @@
 // Copies the non-TypeScript files the main process loads next to the compiled output.
 import { copyFileSync } from "node:fs";
 
-copyFileSync(
-  new URL("../src/setup.html", import.meta.url),
-  new URL("../dist/setup.html", import.meta.url)
-);
+for (const page of ["setup.html", "local-host.html"]) {
+  copyFileSync(
+    new URL(`../src/${page}`, import.meta.url),
+    new URL(`../dist/${page}`, import.meta.url)
+  );
+}

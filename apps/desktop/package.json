@@ -41,7 +41,20 @@
     "directories": {
       "output": "release"
     },
-    "icon": "assets/icon.png"
+    "icon": "assets/icon.png",
+    "extraResources": [
+      {
+        "from": "../../packages/sandbox-runtime",
+        "to": "sandbox-runtime",
+        "filter": [
+          "pyproject.toml",
+          "src/**",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/node_modules/**"
+        ]
+      }
+    ]
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

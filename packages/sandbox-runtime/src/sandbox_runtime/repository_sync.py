@@ -3,23 +3,46 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import shlex
+import sys
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .constants import BIN_INSTALL_DIR_ENV_VAR
 from .diff_baseline import resolve_session_diff_baselines
+from .paths import is_local_sandbox
 from .process_output import communicate_owned_subprocess, terminate_owned_subprocess
 from .runtime_config import BootMode
 
 if TYPE_CHECKING:
     from .repo_config import RepoEntry
 
+IMAGE_CREDENTIAL_SHIM_PATH = Path("/usr/local/bin/oi-git-credentials")
+IMAGE_PYTHON = "/opt/openinspect/python/bin/python"
 GH_WRAPPER_REAL_PATH = "/usr/bin/gh"
 GH_WRAPPER_INSTALL_PATH = Path("/usr/local/bin/gh")
 GH_WRAPPER_BODY = Path(__file__).with_name("gh-wrapper.sh").read_text()
 DEFAULT_GIT_CLONE_TIMEOUT_SECONDS = 300.0
 DEFAULT_GIT_FETCH_TIMEOUT_SECONDS = 120.0
+
+
+def _credential_shim() -> tuple[Path, str]:
+    """Where git's credential helper shim goes, and what it runs.
+
+    On a person's computer it goes in the session's own bin directory and runs this
+    runtime's interpreter, leaving the computer's /usr/local/bin alone.
+    """
+    if is_local_sandbox():
+        install_dir = Path(os.environ[BIN_INSTALL_DIR_ENV_VAR])
+        python = sys.executable
+        path = install_dir / "oi-git-credentials"
+    else:
+        python = IMAGE_PYTHON
+        path = IMAGE_CREDENTIAL_SHIM_PATH
+    module = "sandbox_runtime.credentials.git_credential_helper"
+    return path, f'#!/bin/sh\nexec {shlex.quote(python)} -m {module} "$@"\n'
 
 
 class RepositorySyncTimeout(TimeoutError):
@@ -142,8 +165,7 @@ class RepositorySynchronizer:
         return True
 
     async def ensure_credentials_configured(self) -> None:
-        shim_path = Path("/usr/local/bin/oi-git-credentials")
-        shim_body = '#!/bin/sh\nexec /opt/openinspect/python/bin/python -m sandbox_runtime.credentials.git_credential_helper "$@"\n'
+        shim_path, shim_body = _credential_shim()
         shim_available = False
         try:
             if shim_path.exists() and shim_path.read_text() == shim_body:

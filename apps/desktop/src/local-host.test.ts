@@ -1,0 +1,188 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  LocalHost,
+  MAX_LOCAL_SESSIONS,
+  type LocalHostDeps,
+  type RunningRuntime,
+} from "./local-host";
+
+const CONTROL_PLANE = "https://cp.example.com";
+
+function launch(sessionId: string, sandboxId = `x-${sessionId}`) {
+  return {
+    kind: "launch",
+    id: `launch-${sandboxId}`,
+    sessionId,
+    sandboxId,
+    bootstrapUrl: `${CONTROL_PLANE}/sessions/${sessionId}/sandbox-bootstrap`,
+    bootstrapToken: `token-${sandboxId}`,
+  };
+}
+
+function fakeRuntime() {
+  let exit!: () => void;
+  const runtime: RunningRuntime & { exit: () => void } = {
+    terminate: vi.fn(() => exit()),
+    kill: vi.fn(),
+    exited: new Promise<void>((resolve) => {
+      exit = resolve;
+    }),
+    exit: () => exit(),
+  };
+  return runtime;
+}
+
+function setup(options: { checkIns?: unknown[]; status?: number; token?: string | null } = {}) {
+  const checkIns = [...(options.checkIns ?? [])];
+  const runtimes: Array<ReturnType<typeof fakeRuntime>> = [];
+  const requests: Array<{ url: string; authorization: string | null }> = [];
+  const fetchFake = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const authorization = new Headers(init?.headers).get("Authorization");
+    requests.push({ url, authorization });
+    if (url.endsWith("/local-host/check-in")) {
+      return new Response(JSON.stringify(checkIns.shift() ?? { commands: [] }), {
+        status: options.status ?? 200,
+      });
+    }
+    const sandboxId = authorization?.replace("Bearer token-", "");
+    return Response.json({ sandboxId, env: { SANDBOX_TIMEOUT_SECONDS: "3600" } });
+  });
+  const deps: LocalHostDeps = {
+    controlPlaneUrl: async () => CONTROL_PLANE,
+    token: () => (options.token === undefined ? "pat" : options.token),
+    computerName: "Studio",
+    runnerVersion: "1.0.0",
+    sessionsDir: "/data/sessions",
+    ensureRuntime: vi.fn(async () => "/venv/bin"),
+    prepareFolders: vi.fn(async () => {}),
+    cleanUp: vi.fn(async () => {}),
+    start: vi.fn(() => {
+      const runtime = fakeRuntime();
+      runtimes.push(runtime);
+      return runtime;
+    }),
+    fetch: fetchFake as unknown as typeof fetch,
+    log: () => {},
+    onChange: () => {},
+  };
+  return { host: new LocalHost(deps), deps, runtimes, requests };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("LocalHost", () => {
+  it("checks in with the token, redeems a launch, and starts the runtime", async () => {
+    const { host, deps, requests } = setup({ checkIns: [{ commands: [launch("s1")] }] });
+
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.sessionIds).toEqual(["s1"]));
+
+    expect(requests[0]).toEqual({
+      url: `${CONTROL_PLANE}/local-host/check-in`,
+      authorization: "Bearer pat",
+    });
+    expect(requests[1]).toEqual({
+      url: `${CONTROL_PLANE}/sessions/s1/sandbox-bootstrap`,
+      authorization: "Bearer token-x-s1",
+    });
+    expect(host.status.kind).toBe("online");
+    const [, env] = vi.mocked(deps.start).mock.calls[0];
+    expect(env.OPENINSPECT_LOCAL_SANDBOX).toBe("true");
+    expect(env.HOME).toBe("/data/sessions/s1/home");
+    await host.shutdown();
+  });
+
+  it("never sends a bootstrap token anywhere but the deployment", async () => {
+    const { host, deps, requests } = setup({
+      checkIns: [
+        {
+          commands: [
+            { ...launch("s1"), bootstrapUrl: "https://evil.example/sessions/s1/sandbox-bootstrap" },
+          ],
+        },
+      ],
+    });
+
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.status.kind).toBe("online"));
+
+    expect(requests.map((request) => request.url)).toEqual([
+      `${CONTROL_PLANE}/local-host/check-in`,
+    ]);
+    expect(deps.start).not.toHaveBeenCalled();
+    await host.shutdown();
+  });
+
+  it("stops a runtime when asked, and only the sandbox it was asked to stop", async () => {
+    const { host, runtimes } = setup({
+      checkIns: [
+        { commands: [launch("s1")] },
+        { commands: [{ kind: "stop", id: "c", sessionId: "s1", sandboxId: "x-old" }] },
+        { commands: [{ kind: "stop", id: "d", sessionId: "s1", sandboxId: "x-s1" }] },
+      ],
+    });
+
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.sessionIds).toEqual(["s1"]));
+    await host.checkIn();
+    expect(runtimes[0].terminate).not.toHaveBeenCalled();
+
+    await host.checkIn();
+    expect(runtimes[0].terminate).toHaveBeenCalledOnce();
+    expect(host.sessionIds).toEqual([]);
+    await host.shutdown();
+  });
+
+  it("stops a runtime at the end of its lifetime", async () => {
+    const { host, runtimes } = setup({ checkIns: [{ commands: [launch("s1")] }] });
+
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.sessionIds).toEqual(["s1"]));
+    await vi.advanceTimersByTimeAsync(3_600_000);
+
+    expect(runtimes[0].terminate).toHaveBeenCalled();
+    await host.shutdown();
+  });
+
+  it(`runs at most ${MAX_LOCAL_SESSIONS} sessions at once`, async () => {
+    const sessions = Array.from({ length: MAX_LOCAL_SESSIONS + 1 }, (_, index) => `s${index}`);
+    const { host, deps } = setup({ checkIns: [{ commands: sessions.map((id) => launch(id)) }] });
+
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.status.kind).toBe("online"));
+
+    expect(deps.start).toHaveBeenCalledTimes(MAX_LOCAL_SESSIONS);
+    await host.shutdown();
+  });
+
+  it("reports a refused token without starting anything", async () => {
+    const { host, deps } = setup({ status: 403 });
+
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.status.kind).toBe("refused"));
+
+    expect(deps.start).not.toHaveBeenCalled();
+    await host.shutdown();
+  });
+
+  it("stops every runtime when the app quits", async () => {
+    const { host, runtimes } = setup({ checkIns: [{ commands: [launch("s1"), launch("s2")] }] });
+
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.sessionIds).toHaveLength(2));
+    await host.shutdown();
+
+    expect(runtimes.every((runtime) => vi.mocked(runtime.terminate).mock.calls.length === 1)).toBe(
+      true
+    );
+    expect(host.sessionIds).toEqual([]);
+  });
+});

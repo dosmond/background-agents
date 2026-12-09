@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <title>Sessions on This Mac</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0b0d;
+        --surface: #141417;
+        --raised: #1c1c21;
+        --border: #26262d;
+        --text: #ededef;
+        --muted: #9a9aa3;
+        --accent: #d7b47a;
+        --accent-text: #16130d;
+        --danger: #ff8e92;
+        --ok: #8fd19e;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+      }
+      main {
+        padding: 24px;
+        display: grid;
+        gap: 16px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 18px;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 14px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+      }
+      label {
+        display: grid;
+        gap: 6px;
+      }
+      input[type="password"] {
+        width: 100%;
+        padding: 9px 11px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--raised);
+        color: var(--text);
+        font: inherit;
+      }
+      button {
+        padding: 8px 14px;
+        border-radius: 8px;
+        border: 0;
+        background: var(--accent);
+        color: var(--accent-text);
+        font: 600 13px/1.2 inherit;
+        cursor: pointer;
+      }
+      button.link {
+        padding: 0;
+        background: none;
+        color: var(--accent);
+        font-weight: 500;
+      }
+      .status {
+        font-size: 13px;
+      }
+      .status.ok {
+        color: var(--ok);
+      }
+      .status.bad {
+        color: var(--danger);
+      }
+      .note {
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Run sessions on this Mac</h1>
+      <p>
+        Sessions you start in this app can run their agent here instead of in the cloud. You can
+        still follow and continue them from the web and your phone. Agents run as your user account,
+        so use this only with repositories you trust.
+      </p>
+
+      <label>
+        <span>Access token</span>
+        <input id="token" type="password" autocomplete="off" placeholder="Paste a token" />
+        <span class="note"
+          >Create one with only the <strong>Sandbox access</strong> permission.
+          <button id="create-token" class="link" type="button">Create a token…</button></span
+        >
+      </label>
+      <div>
+        <button id="save" type="button">Save token</button>
+      </div>
+
+      <div class="row">
+        <div>
+          <div>Run sessions on this Mac</div>
+          <div id="status" class="status">Off</div>
+        </div>
+        <input id="enabled" type="checkbox" aria-label="Run sessions on this Mac" />
+      </div>
+      <p id="running" class="note"></p>
+    </main>
+    <script>
+      const token = document.getElementById("token");
+      const enabled = document.getElementById("enabled");
+      const status = document.getElementById("status");
+      const running = document.getElementById("running");
+
+      function render(state) {
+        enabled.checked = state.enabled;
+        enabled.disabled = !state.hasToken;
+        token.placeholder = state.hasToken
+          ? "Saved. Paste a new token to replace it"
+          : "Paste a token";
+        status.textContent = state.statusText;
+        status.className =
+          "status " + (state.status === "online" ? "ok" : state.status === "off" ? "" : "bad");
+        running.textContent = state.running
+          ? state.running +
+            (state.running === 1 ? " session running here" : " sessions running here")
+          : "";
+      }
+
+      document.getElementById("save").addEventListener("click", async () => {
+        if (!token.value.trim()) return;
+        render(await window.desktop.localHost.update({ token: token.value.trim(), enabled: true }));
+        token.value = "";
+      });
+      enabled.addEventListener("change", async () => {
+        render(await window.desktop.localHost.update({ enabled: enabled.checked }));
+      });
+      document.getElementById("create-token").addEventListener("click", () => {
+        window.desktop.localHost.openTokenSettings();
+      });
+
+      window.desktop.localHost.state().then(render);
+      setInterval(() => window.desktop.localHost.state().then(render), 3000);
+    </script>
+  </body>
+</html>

@@ -14,6 +14,7 @@ import {
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { setUpLocalHost } from "./local-host-app";
 import {
   displayTitle,
   finishedSince,
@@ -59,6 +60,7 @@ let pollTimer: NodeJS.Timeout | undefined;
 let previousStatuses: Map<string, string> | null = null;
 let sessions: SessionSummary[] = [];
 let quitting = false;
+let localHost: ReturnType<typeof setUpLocalHost> | undefined;
 
 function assetPath(name: string): string {
   return path.join(__dirname, "..", "assets", name);
@@ -248,6 +250,12 @@ function buildTrayMenu(working: SessionSummary[]): Menu {
     },
     { label: `Open ${app.getName()}`, accelerator: TOGGLE_SHORTCUT, click: () => showWindow() },
     { type: "separator" },
+    {
+      label: localHost?.state().enabled
+        ? `Sessions on This Mac: On${localHost.host.sessionIds.length ? ` (${localHost.host.sessionIds.length} running)` : ""}`
+        : "Sessions on This Mac…",
+      click: () => localHost?.openSettings(),
+    },
     { label: "Change server…", click: changeServer },
     { label: "Quit", role: "quit" },
   ];
@@ -259,6 +267,7 @@ function changeServer(): void {
   writeConfig(config);
   previousStatuses = null;
   sessions = [];
+  localHost?.reconnect();
   updateIndicators();
   showWindow();
   void mainWindow?.loadFile(path.join(__dirname, "setup.html"));
@@ -276,6 +285,7 @@ function buildAppMenu(): void {
           click: () => config.origin && showWindow(config.origin),
         },
         { label: "Change Server…", click: changeServer },
+        { label: "Sessions on This Mac…", click: () => localHost?.openSettings() },
         { type: "separator" },
         process.platform === "darwin" ? { role: "close" } : { role: "quit" },
       ],
@@ -352,6 +362,7 @@ ipcMain.handle("desktop:connect", async (event, input: unknown) => {
   config.origin = origin;
   writeConfig(config);
   previousStatuses = null;
+  localHost?.reconnect();
   void mainWindow?.loadURL(origin);
   startPolling();
   return { ok: true };
@@ -397,6 +408,11 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     config = readConfig();
+    localHost = setUpLocalHost({
+      origin: () => config.origin,
+      showUrl: (url) => showWindow(url),
+      onChange: () => updateIndicators(),
+    });
     buildAppMenu();
     createMainWindow();
     createTray();
@@ -409,8 +425,15 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("activate", () => showWindow());
-  app.on("before-quit", () => {
+  app.on("before-quit", (event) => {
     quitting = true;
+    // Stop the sessions running here before exiting, so no agent outlives the app.
+    if (localHost?.host.sessionIds.length) {
+      event.preventDefault();
+      const host = localHost;
+      localHost = undefined;
+      void host.shutdown().finally(() => app.quit());
+    }
   });
   app.on("will-quit", () => globalShortcut.unregisterAll());
   app.on("window-all-closed", () => {

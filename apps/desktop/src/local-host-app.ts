@@ -1,0 +1,224 @@
+/**
+ * The app side of running sessions on this computer: the saved token and switch, the settings
+ * window, and the IPC the setup page and the deployment's web app use.
+ */
+
+import { app, BrowserWindow, ipcMain, safeStorage } from "electron";
+import { readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { LocalHost, type HostStatus } from "./local-host";
+import {
+  cleanUpFolders,
+  ensureRuntimeInstalled,
+  prepareFolders,
+  startRuntime,
+} from "./local-runtime";
+
+interface SavedSettings {
+  enabled?: boolean;
+  /** The access token, encrypted with the OS keychain (safeStorage). */
+  token?: string;
+}
+
+export interface LocalHostState {
+  enabled: boolean;
+  hasToken: boolean;
+  status: HostStatus["kind"];
+  statusText: string;
+  running: number;
+}
+
+/** Where packages/sandbox-runtime is: bundled in a packaged app, the checkout in development. */
+function runtimeSource(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "sandbox-runtime")
+    : path.join(app.getAppPath(), "..", "..", "packages", "sandbox-runtime");
+}
+
+function statusText(host: LocalHost, enabled: boolean, hasToken: boolean): string {
+  if (!hasToken) return "Add an access token to turn this on";
+  if (!enabled) return "Off";
+  switch (host.status.kind) {
+    case "online":
+      return "On. This Mac can run sessions";
+    case "refused":
+      return "The server refused the token. Check it has Sandbox access";
+    case "unreachable":
+      return "Can't reach the server. Retrying";
+    default:
+      return "Starting…";
+  }
+}
+
+export function setUpLocalHost(options: {
+  /** The deployment's web origin, if connected. */
+  origin: () => string | undefined;
+  /** Open a page of the deployment in the main window. */
+  showUrl: (url: string) => void;
+  onChange: () => void;
+}) {
+  const settingsPath = path.join(app.getPath("userData"), "local-host.json");
+  const read = (): SavedSettings => {
+    try {
+      return JSON.parse(readFileSync(settingsPath, "utf8")) as SavedSettings;
+    } catch {
+      return {};
+    }
+  };
+  const settings = read();
+  const save = () => writeFileSync(settingsPath, JSON.stringify(settings), { mode: 0o600 });
+  // Decrypted once and kept in memory; the file holds only the keychain-encrypted form.
+  let cachedToken: string | null = null;
+  const token = (): string | null => cachedToken;
+  const loadToken = async (): Promise<void> => {
+    cachedToken = null;
+    if (!settings.token || !(await safeStorage.isAsyncEncryptionAvailable())) return;
+    try {
+      const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(
+        Buffer.from(settings.token, "base64")
+      );
+      cachedToken = result;
+      if (shouldReEncrypt) await storeToken(result);
+    } catch {
+      // Unreadable (another machine's keychain): the person pastes it again.
+    }
+  };
+  const storeToken = async (value: string): Promise<void> => {
+    settings.token = (await safeStorage.encryptStringAsync(value)).toString("base64");
+    cachedToken = value;
+    save();
+  };
+
+  let controlPlane: { origin: string; url: string } | undefined;
+  const controlPlaneUrl = async (): Promise<string> => {
+    const origin = options.origin();
+    if (!origin) throw new Error("not connected to a server");
+    if (controlPlane?.origin === origin) return controlPlane.url;
+    const response = await fetch(`${origin}/native-auth/mobile/config`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = (await response.json()) as { controlPlaneUrl?: unknown };
+    if (typeof body.controlPlaneUrl !== "string")
+      throw new Error("server has no control plane URL");
+    controlPlane = { origin, url: body.controlPlaneUrl.replace(/\/+$/, "") };
+    return controlPlane.url;
+  };
+
+  const log = (message: string) => console.log(`[local-host] ${message}`);
+  let window: BrowserWindow | null = null;
+
+  // A packaged app installs the runtime once per version; a development run once per start, so
+  // runtime edits are picked up. Launches that arrive together share one install.
+  const runtimeStamp = app.isPackaged ? app.getVersion() : `dev-${Date.now()}`;
+  let installing: Promise<string> | undefined;
+  const ensureRuntime = () =>
+    (installing ??= ensureRuntimeInstalled(
+      path.join(app.getPath("userData"), "local-runtime"),
+      runtimeSource(),
+      runtimeStamp,
+      log
+    ).finally(() => {
+      installing = undefined;
+    }));
+
+  const host = new LocalHost({
+    controlPlaneUrl,
+    token,
+    computerName:
+      os
+        .hostname()
+        .replace(/\.local$/, "")
+        .slice(0, 120) || "Mac",
+    runnerVersion: app.getVersion(),
+    sessionsDir: path.join(app.getPath("userData"), "local-sessions"),
+    ensureRuntime,
+    prepareFolders,
+    cleanUp: cleanUpFolders,
+    start: startRuntime,
+    fetch,
+    log,
+    onChange: options.onChange,
+  });
+
+  const state = (): LocalHostState => {
+    const hasToken = Boolean(token());
+    const enabled = Boolean(settings.enabled && hasToken);
+    return {
+      enabled,
+      hasToken,
+      status: enabled ? host.status.kind : "off",
+      statusText: statusText(host, enabled, hasToken),
+      running: host.sessionIds.length,
+    };
+  };
+
+  const fromSettingsPage = (event: Electron.IpcMainInvokeEvent) =>
+    event.senderFrame?.url.startsWith("file:") === true &&
+    event.senderFrame.url.endsWith("/local-host.html");
+
+  ipcMain.handle("local-host:state", (event) => (fromSettingsPage(event) ? state() : null));
+  ipcMain.handle("local-host:update", async (event, patch: unknown) => {
+    if (!fromSettingsPage(event) || !patch || typeof patch !== "object") return null;
+    const { token: newToken, enabled } = patch as { token?: unknown; enabled?: unknown };
+    if (typeof newToken === "string" && newToken.trim()) {
+      if (!(await safeStorage.isAsyncEncryptionAvailable())) return state();
+      await storeToken(newToken.trim());
+    }
+    if (typeof enabled === "boolean") settings.enabled = enabled;
+    save();
+    host.setEnabled(state().enabled);
+    return state();
+  });
+  ipcMain.handle("local-host:open-token-settings", (event) => {
+    const origin = options.origin();
+    if (fromSettingsPage(event) && origin) options.showUrl(`${origin}/settings?tab=access-tokens`);
+  });
+  // The deployment's page asks only this, to offer running a new session here.
+  ipcMain.handle("desktop:local-sessions", (event) => {
+    const origin = options.origin();
+    const fromDeployment =
+      origin !== undefined && event.senderFrame?.url.startsWith(`${origin}/`) === true;
+    return { available: fromDeployment && host.status.kind === "online" && state().enabled };
+  });
+
+  void loadToken().then(() => {
+    if (state().enabled) host.setEnabled(true);
+  });
+
+  return {
+    host,
+    state,
+    /** The deployment changed: forget its control plane and check in against the new one. */
+    reconnect() {
+      controlPlane = undefined;
+      host.setEnabled(state().enabled);
+    },
+    openSettings() {
+      if (window) {
+        window.show();
+        window.focus();
+        return;
+      }
+      window = new BrowserWindow({
+        width: 520,
+        height: 520,
+        resizable: false,
+        title: "Sessions on This Mac",
+        backgroundColor: "#0B0B0D",
+        webPreferences: {
+          preload: path.join(__dirname, "preload.js"),
+          contextIsolation: true,
+          sandbox: true,
+          nodeIntegration: false,
+        },
+      });
+      void window.loadFile(path.join(__dirname, "local-host.html"));
+      window.on("closed", () => {
+        window = null;
+      });
+    },
+    shutdown: () => host.shutdown(),
+  };
+}
