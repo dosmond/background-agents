@@ -29,7 +29,7 @@ export function previewConfig(options: {
   });
   return {
     DEPLOYMENT_NAME: "authenticated-preview",
-    APP_NAME: "OpenInspect Preview",
+    APP_NAME: "Danstack AI Preview",
     GITHUB_BOT_USERNAME: "preview-bot[bot]",
     SCM_PROVIDER: "github",
     TOKEN_ENCRYPTION_KEY: randomSecret(),

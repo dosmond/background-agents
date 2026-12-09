@@ -53,7 +53,7 @@ export function webEnvironment(
     CONTROL_PLANE_URL: config.WORKER_URL!,
     SERVICE_AUTH_SECRET: config.SERVICE_AUTH_SECRET_WEB!,
     NEXT_PUBLIC_WS_URL: config.WORKER_URL!.replace(/^http/, "ws"),
-    NEXT_PUBLIC_APP_NAME: "OpenInspect Preview",
+    NEXT_PUBLIC_APP_NAME: "Danstack AI Preview",
     NEXT_PUBLIC_APP_ICON_URL: "",
     NEXT_PUBLIC_SCM_PROVIDER: "github",
     NEXT_PUBLIC_SANDBOX_PROVIDER: "modal",

@@ -13,7 +13,7 @@ import type { UserStore } from "../db/user-store";
 import type { SourceControlProviderName } from "../source-control";
 
 const FALLBACK_GIT_AUTHOR = {
-  name: "OpenInspect",
+  name: "Danstack AI",
   email: "open-inspect@noreply.github.com",
 } as const;
 
