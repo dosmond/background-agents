@@ -215,13 +215,13 @@ describe("SessionSidebar", () => {
       "aria-controls",
       "session-group-needs-attention-content"
     );
-    expect(attentionToggle.querySelector('path[d="M19 9l-7 7-7-7"]')).toBeInTheDocument();
+    expect(attentionToggle.querySelector("svg")).toHaveClass("rotate-90");
     expect(attentionToggle.querySelector("[aria-hidden='true']")).toBeInTheDocument();
 
     fireEvent.click(attentionToggle);
 
     expect(attentionToggle).toHaveAttribute("aria-expanded", "false");
-    expect(attentionToggle.querySelector('path[d="M9 5l7 7-7 7"]')).toBeInTheDocument();
+    expect(attentionToggle.querySelector("svg")).not.toHaveClass("rotate-90");
     expect(screen.queryByText("Needs review")).not.toBeInTheDocument();
     expect(screen.getByText("Implementing inbox")).toBeInTheDocument();
     expect(recentToggle).toHaveAttribute("aria-expanded", "true");
@@ -396,12 +396,12 @@ describe("SessionSidebar", () => {
     expect(screen.getByText("Finished work")).toBeInTheDocument();
   });
 
-  it("collapses a folder and remembers it", () => {
+  it("collapses a folder and remembers it", async () => {
     withFolders();
     render(<SessionSidebar />);
 
     fireEvent.click(screen.getByRole("button", { name: "Backlog" }));
-    expect(screen.queryByText("Implementing inbox")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Implementing inbox")).not.toBeInTheDocument());
     expect(localStorage.getItem("open-inspect-session-sidebar-expanded:folder:folder-1")).toBe(
       "false"
     );
