@@ -583,18 +583,18 @@ export function SessionSidebar({
               setSessionCreatorFilter(value);
             }
           }}
-          className="grid grid-cols-2 rounded-md border border-border-muted bg-muted p-0.5"
+          className="flex justify-start gap-0.5"
           aria-label="Session owner filter"
         >
           <ToggleGroupItem
             value="all"
-            className="h-6 rounded-sm text-xs data-[state=on]:bg-background data-[state=on]:text-foreground"
+            className="h-6 rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground data-[state=on]:bg-foreground/10 data-[state=on]:text-foreground"
           >
             All
           </ToggleGroupItem>
           <ToggleGroupItem
             value="mine"
-            className="h-6 rounded-sm text-xs data-[state=on]:bg-background data-[state=on]:text-foreground"
+            className="h-6 rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground data-[state=on]:bg-foreground/10 data-[state=on]:text-foreground"
           >
             Mine
           </ToggleGroupItem>
