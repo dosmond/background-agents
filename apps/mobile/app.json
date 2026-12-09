@@ -42,6 +42,23 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
-    "backgroundColor": "#0B0B0D"
+    "backgroundColor": "#0B0B0D",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "e4b8e370-f7a1-485f-a624-165bd0ddba57"
+      }
+    },
+    "owner": "danstack",
+    "updates": {
+      "url": "https://u.expo.dev/e4b8e370-f7a1-485f-a624-165bd0ddba57"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    }
   }
 }
