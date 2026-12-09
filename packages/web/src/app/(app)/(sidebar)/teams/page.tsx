@@ -4,12 +4,12 @@ import { CollapsedSidebarControls, useSidebarContext } from "@/components/sideba
 import { TeamsIndex } from "@/components/teams/teams-index";
 
 export default function TeamsPage() {
-  const { isOpen } = useSidebarContext();
+  const { showsPageSidebarControls } = useSidebarContext();
   return (
     <div className="flex h-full flex-col">
-      {!isOpen && (
+      {showsPageSidebarControls && (
         <header className="shrink-0 border-b border-border-muted">
-          <div className="px-4 py-3">
+          <div className="flex h-11 items-center px-3">
             <CollapsedSidebarControls />
           </div>
         </header>

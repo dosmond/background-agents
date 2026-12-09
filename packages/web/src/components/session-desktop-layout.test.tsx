@@ -22,6 +22,21 @@ describe("SessionDesktopLayout", () => {
     expect(screen.getByText("timeline and terminal")).not.toBeVisible();
   });
 
+  it("puts the header above the main column, leaving the sidebar its full height", () => {
+    render(
+      <SessionDesktopLayout
+        header={<header>session title</header>}
+        workspace={<main>timeline and terminal</main>}
+        sidebar={<aside>details</aside>}
+        changes={null}
+      />
+    );
+
+    const column = screen.getByText("session title").parentElement;
+    expect(column).toContainElement(screen.getByText("timeline and terminal"));
+    expect(column).not.toContainElement(screen.getByText("details"));
+  });
+
   it("shows the session workspace when no diff is open", () => {
     render(
       <SessionDesktopLayout

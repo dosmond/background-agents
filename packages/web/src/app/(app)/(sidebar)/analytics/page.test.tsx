@@ -36,7 +36,7 @@ vi.mock("@/hooks/use-analytics", () => ({
 
 vi.mock("@/components/sidebar-layout", () => ({
   CollapsedSidebarControls: () => null,
-  useSidebarContext: () => ({ isOpen: true }),
+  useSidebarContext: () => ({ isOpen: true, showsPageSidebarControls: false }),
 }));
 
 // Charts need layout jsdom does not have; the panels around them are what is under test.

@@ -78,7 +78,7 @@ export default function SessionsPage() {
 }
 
 function SessionsContent() {
-  const { isOpen } = useSidebarContext();
+  const { showsPageSidebarControls } = useSidebarContext();
   const router = useRouter();
   const searchParams = useSearchParams();
   const {
@@ -274,9 +274,9 @@ function SessionsContent() {
 
   return (
     <div className="h-full flex flex-col">
-      {!isOpen && (
+      {showsPageSidebarControls && (
         <header className="border-b border-border-muted shrink-0">
-          <div className="px-4 py-3">
+          <div className="flex h-11 items-center px-3">
             <CollapsedSidebarControls />
           </div>
         </header>

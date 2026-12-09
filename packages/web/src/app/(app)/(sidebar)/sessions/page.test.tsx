@@ -105,7 +105,7 @@ vi.mock("next/link", () => ({
 
 vi.mock("@/components/sidebar-layout", () => ({
   CollapsedSidebarControls: () => <div data-testid="collapsed-controls" />,
-  useSidebarContext: () => ({ isOpen: true }),
+  useSidebarContext: () => ({ isOpen: true, showsPageSidebarControls: false }),
 }));
 
 vi.mock("@/hooks/use-session-discovery", () => ({

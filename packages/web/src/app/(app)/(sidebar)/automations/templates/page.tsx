@@ -18,7 +18,7 @@ export default function AutomationTemplatesPage() {
 }
 
 function AutomationTemplatesContent() {
-  const { isOpen } = useSidebarContext();
+  const { showsPageSidebarControls } = useSidebarContext();
   const router = useRouter();
   const { teamId, navigation } = useAutomationScope();
   const { canCreate, loading } = useCanCreateAutomation(teamId);
@@ -31,9 +31,9 @@ function AutomationTemplatesContent() {
 
   return (
     <div className="h-full flex flex-col">
-      {!isOpen && (
+      {showsPageSidebarControls && (
         <header className="border-b border-border-muted shrink-0">
-          <div className="px-4 py-3 flex items-center gap-2">
+          <div className="flex h-11 items-center gap-2 px-3">
             <CollapsedSidebarControls />
             <Link
               href={navigation.list}

@@ -34,7 +34,7 @@ vi.mock("@/hooks/use-current-user-authorization", () => ({
 
 vi.mock("@/components/sidebar-layout", () => ({
   CollapsedSidebarControls: () => null,
-  useSidebarContext: () => ({ isOpen: false }),
+  useSidebarContext: () => ({ isOpen: false, showsPageSidebarControls: true }),
 }));
 
 beforeEach(() => {

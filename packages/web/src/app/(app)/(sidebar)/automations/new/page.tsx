@@ -30,7 +30,7 @@ function PrefillNotice({ children }: { children: React.ReactNode }) {
 }
 
 function NewAutomationContent() {
-  const { isOpen } = useSidebarContext();
+  const { showsPageSidebarControls } = useSidebarContext();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { teamId, navigation } = useAutomationScope();
@@ -59,9 +59,9 @@ function NewAutomationContent() {
 
   if (authorizationLoading || !canCreate) return null;
 
-  const collapsedHeader = !isOpen && (
+  const collapsedHeader = showsPageSidebarControls && (
     <header className="border-b border-border-muted shrink-0">
-      <div className="px-4 py-3 flex items-center gap-2">
+      <div className="flex h-11 items-center gap-2 px-3">
         <CollapsedSidebarControls />
         <Link
           href={navigation.list}
@@ -150,9 +150,9 @@ function NewAutomationContent() {
   if (webhookResult) {
     return (
       <div className="h-full flex flex-col">
-        {!isOpen && (
+        {showsPageSidebarControls && (
           <header className="border-b border-border-muted shrink-0">
-            <div className="px-4 py-3 flex items-center gap-2">
+            <div className="flex h-11 items-center gap-2 px-3">
               <CollapsedSidebarControls />
             </div>
           </header>
@@ -259,14 +259,14 @@ function NewAutomationContent() {
 // Search params are what suspended, so the scope-preserving back link can't be
 // built yet; keep the sidebar controls so the layout doesn't shift on load.
 function NewAutomationFallback() {
-  const { isOpen } = useSidebarContext();
+  const { showsPageSidebarControls } = useSidebarContext();
   return (
     <AutomationFormSkeleton
       mode="create"
       header={
-        !isOpen && (
+        showsPageSidebarControls && (
           <header className="border-b border-border-muted shrink-0">
-            <div className="px-4 py-3 flex items-center gap-2">
+            <div className="flex h-11 items-center gap-2 px-3">
               <CollapsedSidebarControls />
             </div>
           </header>

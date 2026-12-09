@@ -104,6 +104,10 @@ function InspectorPanel({
   );
 }
 
+/** Compact pill tabs in a 44px bar, matching the page header beside them. */
+const INSPECTOR_TAB_CLASS_NAME =
+  "min-h-0 h-7 flex-none rounded-md border-b-0 px-2.5 data-[state=active]:bg-muted data-[state=inactive]:hover:bg-muted";
+
 export function SessionRightSidebarContent({
   sessionId,
   sessionState,
@@ -218,9 +222,13 @@ export function SessionRightSidebarContent({
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <TabsList aria-label="Session inspector" className="shrink-0 bg-background px-2">
+      <TabsList
+        data-window-drag
+        aria-label="Session inspector"
+        className="h-11 shrink-0 items-center gap-0.5 border-border-muted bg-background px-2"
+      >
         {SESSION_INSPECTOR_TABS.map((tab) => (
-          <TabsTrigger key={tab} value={tab}>
+          <TabsTrigger key={tab} value={tab} className={INSPECTOR_TAB_CLASS_NAME}>
             {INSPECTOR_TAB_LABELS[tab]}{" "}
             {tab === "changes" && files.length > 0 && (
               <span className="font-mono text-[10px] text-muted-foreground">{files.length}</span>

@@ -10,6 +10,8 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-shell-frame: var(--shell-frame);
+  --color-shell-sidebar: var(--shell-sidebar);
   --color-card-foreground: var(--card-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
@@ -40,9 +42,13 @@
   --color-destructive-border: var(--destructive-border);
   --color-overlay: var(--overlay);
 
-  --radius-lg: calc(var(--radius) * 2);
-  --radius-md: var(--radius);
-  --radius-sm: calc(var(--radius) / 2);
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+
+  /* The platform's own interface font (SF Pro on a Mac), like native editors. */
+  --font-sans:
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
 }
 
 /*
@@ -157,8 +163,16 @@ pre code.hljs {
   /* Overlay */
   --overlay: rgba(0, 0, 0, 0.5);
 
-  /* Border radius */
-  --radius: 0.25rem;
+  /*
+   * App shell surfaces, mixed from each palette's own colors so every theme keeps the
+   * frame (title bar, rail) > sessions sidebar > page layering without new colors.
+   * Applied to <html> with the theme class, so they follow the active palette.
+   */
+  --shell-frame: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  --shell-sidebar: color-mix(in oklab, var(--foreground) 3%, var(--background));
+
+  /* Border radius: controls use md (8px), cards lg (10px) */
+  --radius: 0.625rem;
 
   /* Categorical chart series, in fixed order (validated for color-vision deficiency) */
   --chart-1: #257de0;
@@ -502,14 +516,7 @@ pre code.hljs {
   body {
     color: var(--foreground);
     background: var(--background);
-    font-family:
-      var(--font-geist-sans),
-      system-ui,
-      -apple-system,
-      BlinkMacSystemFont,
-      "Segoe UI",
-      Roboto,
-      sans-serif;
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }

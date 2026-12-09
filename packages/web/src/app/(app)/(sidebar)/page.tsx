@@ -476,7 +476,7 @@ function HomeContent({
     defaultsKnown: boolean;
   };
 }) {
-  const { isOpen } = useSidebarContext();
+  const { showsPageSidebarControls } = useSidebarContext();
   const { shortcuts, labels } = useKeyboardShortcuts();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -527,9 +527,9 @@ function HomeContent({
   return (
     <div className="h-full flex flex-col">
       {/* Header with toggle when sidebar is closed */}
-      {!isOpen && (
+      {showsPageSidebarControls && (
         <header className="border-b border-border-muted shrink-0">
-          <div className="px-4 py-3">
+          <div className="flex h-11 items-center px-3">
             <CollapsedSidebarControls />
           </div>
         </header>
@@ -579,7 +579,7 @@ function HomeContent({
               </div>
 
               <div
-                className={`border border-border bg-input ${isDraggingOver ? "ring-2 ring-accent" : ""}`}
+                className={`rounded-lg border border-border bg-input ${isDraggingOver ? "ring-2 ring-accent" : ""}`}
                 onPaste={handlePaste}
                 onDrop={handleDrop}
                 onDragOver={handleDragOver}

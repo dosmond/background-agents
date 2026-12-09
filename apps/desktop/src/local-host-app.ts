@@ -19,6 +19,7 @@ import {
   prepareFolders,
   startRuntime,
 } from "./local-runtime";
+import { WINDOW_BACKGROUND } from "./window-chrome";
 
 interface SavedSettings {
   enabled?: boolean;
@@ -230,7 +231,7 @@ export function setUpLocalHost(options: {
         height: 520,
         resizable: false,
         title: "Sessions on This Mac",
-        backgroundColor: "#0B0B0D",
+        backgroundColor: WINDOW_BACKGROUND,
         webPreferences: {
           preload: path.join(__dirname, "preload.js"),
           contextIsolation: true,

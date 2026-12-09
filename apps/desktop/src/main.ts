@@ -26,6 +26,7 @@ import {
   type SessionSummary,
   type SessionTransition,
 } from "./sessions";
+import { WINDOW_BACKGROUND, windowChromeCss, windowChromeOptions } from "./window-chrome";
 
 /** How often the app checks for sessions that finished, while signed in. */
 const SESSION_POLL_INTERVAL_MS = 15_000;
@@ -97,7 +98,8 @@ function createMainWindow(): void {
     minWidth: 720,
     minHeight: 520,
     title: app.getName(),
-    backgroundColor: "#0B0B0D",
+    backgroundColor: WINDOW_BACKGROUND,
+    ...windowChromeOptions(process.platform),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -108,6 +110,14 @@ function createMainWindow(): void {
 
   if (config.origin) void mainWindow.loadURL(config.origin);
   else void mainWindow.loadFile(path.join(__dirname, "setup.html"));
+
+  const chromeCss = windowChromeCss(process.platform);
+  if (chromeCss) {
+    // Each page load starts without it, so add it on every load.
+    mainWindow.webContents.on("dom-ready", () => {
+      void mainWindow?.webContents.insertCSS(chromeCss);
+    });
+  }
 
   const origin = () => config.origin ?? "";
   // Links that leave the deployment (docs, pull requests, the repo) open in the default browser.
