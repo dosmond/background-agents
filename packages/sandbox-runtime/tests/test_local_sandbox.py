@@ -1,5 +1,6 @@
 """The runtime on a person's computer: its folders, and the services it leaves off."""
 
+import os
 import shlex
 import subprocess
 import sys
@@ -106,8 +107,10 @@ async def test_local_sessions_ignore_the_computers_own_git_credential_helpers(lo
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(system_config))
     monkeypatch.setenv("HOME", str(local / "home"))
     (local / "home").mkdir()
-    monkeypatch.setenv(BIN_INSTALL_DIR_ENV_VAR, str(local / "bin"))
-    (local / "bin").mkdir()
+    # A Mac's app data lives under "Application Support": the path has a space.
+    bin_dir = local / "Application Support" / "bin"
+    monkeypatch.setenv(BIN_INSTALL_DIR_ENV_VAR, str(bin_dir))
+    bin_dir.mkdir(parents=True)
     supervisor = _supervisor()
     synchronizer = supervisor.repository_boot.synchronizer
     synchronizer._install_gh_wrapper = lambda: None
@@ -121,7 +124,17 @@ async def test_local_sessions_ignore_the_computers_own_git_credential_helpers(lo
         check=True,
     ).stdout.splitlines()
     # The empty entry resets the list, so only the session's own helper is consulted.
-    assert helpers == ["osxkeychain", "", str(local / "bin" / "oi-git-credentials")]
+    shim = bin_dir / "oi-git-credentials"
+    assert helpers == ["osxkeychain", "", shlex.quote(str(shim))]
+    # git runs the quoted path as one command, space and all.
+    fill = subprocess.run(
+        ["git", "credential", "fill"],
+        input="protocol=https\nhost=example.invalid\npath=a/b.git\n\n",
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+    )
+    assert "No such file or directory" not in fill.stderr
 
 
 def test_image_sandboxes_keep_their_handoff_files_and_ports(monkeypatch):

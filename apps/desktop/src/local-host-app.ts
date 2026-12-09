@@ -122,7 +122,9 @@ export function setUpLocalHost(options: {
 
   const log = (message: string) => console.log(`[local-host] ${message}`);
   let window: BrowserWindow | null = null;
-  const sessionsDir = path.join(app.getPath("userData"), "local-sessions");
+  // Not under userData: a Mac's "Application Support" has a space, which many repositories' own
+  // build scripts cannot handle in their working directory.
+  const sessionsDir = path.join(os.homedir(), ".danstack-ai", "sessions");
 
   // A packaged app installs the runtime once per version; a development run once per start, so
   // runtime edits are picked up. Launches that arrive together share one install.

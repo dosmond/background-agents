@@ -182,7 +182,9 @@ class RepositorySynchronizer:
                 # An empty helper resets the list, so the computer's own helpers (the login
                 # Keychain, set in git's system config on a Mac) neither see nor keep the token.
                 configs.append(("--replace-all", "credential.helper", ""))
-                configs.append(("--add", "credential.helper", str(shim_path)))
+                # git runs a helper path through the shell: quote it, since a computer's folders
+                # can hold spaces (a Mac's "Application Support").
+                configs.append(("--add", "credential.helper", shlex.quote(str(shim_path))))
             else:
                 configs.append(("--replace-all", "credential.helper", str(shim_path)))
         configs.append(("--replace-all", "credential.useHttpPath", "true"))

@@ -38,8 +38,9 @@ While it is on, the app checks in with the control plane every few seconds. For 
 - installs the sandbox runtime (`packages/sandbox-runtime`, bundled in the app) into a private
   virtualenv under the app's data folder, once per app version. It needs Python 3.12 or newer
   (`brew install python`), plus `git`;
-- gives the session its own folders under `local-sessions/<session id>/` (workspace, home, bin,
-  state, secrets) and starts the runtime there, logging to `runtime.log`;
+- gives the session its own folders under `~/.danstack-ai/sessions/<session id>/` (a path without
+  spaces: workspace, home, bin, state, secrets) and starts the runtime there, logging to
+  `runtime.log`;
 - stops the runtime when the session stops, at the end of its lifetime, or when the app quits, then
   deletes its secrets and home folders.
 
