@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { redirectSystemPath } from "./native-intent";
 
 describe("redirectSystemPath", () => {
-  const callback = "openinspect:///auth/callback?code=abc&state=xyz";
+  const callback = "danstack:///auth/callback?code=abc&state=xyz";
 
   it("stays on the current screen when the sign-in redirect arrives", () => {
     expect(redirectSystemPath({ path: callback, initial: false })).toBeNull();
@@ -14,8 +14,8 @@ describe("redirectSystemPath", () => {
   });
 
   it("passes other links through", () => {
-    expect(redirectSystemPath({ path: "openinspect://sessions/1", initial: false })).toBe(
-      "openinspect://sessions/1"
+    expect(redirectSystemPath({ path: "danstack://sessions/1", initial: false })).toBe(
+      "danstack://sessions/1"
     );
   });
 });
