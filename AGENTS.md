@@ -188,7 +188,16 @@ Pushing to `main` auto-deploys changed services:
 - **Staging** → deployed from pull requests, or a manual run on `main`, after `staging` Environment
   approval (`deploy-staging.yml`); see [terraform/README.md](terraform/README.md#staging)
 
-CI runs lint, typecheck, and tests for all TypeScript and Python packages on every push and PR.
+CI is kept small on purpose; GitHub restricted Actions on this account after a day of ~400 jobs.
+
+- **Pull requests** run `CI (TypeScript)`: one lint/format/typecheck job and one test job that runs
+  only the suites the change can affect (everything when shared code, dependencies or `ci.yml`
+  change). `CI (Python)` runs only when Python changes. A new push cancels the previous run.
+- **Main** is not re-tested after a merge; its pushes run only the deploys.
+- **Manual only** (Actions › workflow › Run workflow): coverage, compose smoke, authenticated
+  preview, sandbox images and the actions lockfile check. Run them when a change calls for it.
+- **Agents**: run the affected suites locally before pushing, batch commits into one push, and never
+  push an empty commit to retrigger CI (use `gh workflow run` or re-run the failed job).
 
 ## Further Reading
 

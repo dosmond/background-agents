@@ -83,13 +83,13 @@ floors from those exact counters, rounding up to two decimals rather than loosen
 Vitest configs and report checker share this policy. Python statement and branch floors are enforced
 independently; a high combined score cannot hide a branch regression.
 
-`.github/workflows/coverage.yml` runs the entire policy on every PR targeting `main` and every push
-to `main`, without path filters or `continue-on-error`. Control-plane, web, other TypeScript, and
-Python coverage run in parallel jobs. Control-plane coverage is further split into Vitest shards
-(`COVERAGE_SHARD=true` skips the per-shard floor); `Coverage (control-plane)` merges their blob
-reports and enforces the full-suite floor on the merged result. The final `Coverage` check fails if
-any job fails and uploads the combined coverage artifact. The workflow tests its gate, including CLI
-failure on low Python branch coverage.
+`.github/workflows/coverage.yml` runs the entire policy when started by hand (it no longer runs on
+every PR and push, to keep this deployment's Actions usage small), without `continue-on-error`.
+Control-plane, web, other TypeScript, and Python coverage run in parallel jobs. Control-plane
+coverage is further split into Vitest shards (`COVERAGE_SHARD=true` skips the per-shard floor);
+`Coverage (control-plane)` merges their blob reports and enforces the full-suite floor on the merged
+result. The final `Coverage` check fails if any job fails and uploads the combined coverage
+artifact. The workflow tests its gate, including CLI failure on low Python branch coverage.
 
 Repository rules are separate from workflow files: an administrator must add `Coverage` as a
 required status check in the main ruleset. The authenticated integration cannot administer rules

@@ -1,27 +1,8 @@
 name: CI (Python)
 
+# Pull requests only; main is not re-tested after a merge.
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/ci-python.yml"
-      - ".nvmrc"
-      - "packages/control-plane/src/image-builds/timeouts.ts"
-      - "packages/daytona-infra/**"
-      - "packages/e2b-infra/**"
-      - "packages/boat-infra/**"
-      - "packages/ec2-infra/**"
-      - "packages/modal-infra/**"
-      - "packages/sandbox-runtime/**"
-      - "packages/sandbox-images/**"
-      - "packages/vercel-infra/**"
-      - "packages/shared/src/types/integrations.ts"
-      - "ruff.toml"
-      - "terraform/modules/cloudflare-environment/modal.tf"
-      - "terraform/modules/modal-app/scripts/deploy.sh"
-      - "!**/*.md"
-      - "packages/sandbox-runtime/src/**"
-      - "packages/sandbox-images/**"
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:

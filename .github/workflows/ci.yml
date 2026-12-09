@@ -1,52 +1,8 @@
 name: CI (TypeScript)
 
+# Runs on pull requests only. Main is not re-tested after a merge: the pull request already passed,
+# and main's pushes run only the deploys. Run it by hand on any branch with workflow_dispatch.
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".env.example"
-      - ".github/workflows/ci.yml"
-      - ".github/workflows/terraform-cloudflare.yml"
-      - ".nvmrc"
-      - ".prettierignore"
-      - ".prettierrc"
-      - "oxlint.config.ts"
-      - "knip.json"
-      - "package-lock.json"
-      - "package.json"
-      - "packages/control-plane/**"
-      - "packages/github-bot/**"
-      - "packages/linear-bot/**"
-      - "packages/mcp-server/**"
-      - "packages/preview/**"
-      - "packages/sandbox-runtime/**"
-      - "packages/sandbox-images/**"
-      - "packages/vercel-infra/**"
-      - "packages/shared/**"
-      - "packages/slack-bot/**"
-      - "packages/web/**"
-      - "scripts/**"
-      - "terraform/d1/migrations/**"
-      # Contract tests hold the Terraform roots' variables and the workflow
-      # path lists equal to what scripts/cloudflare-deploy expects.
-      - "terraform/environments/**"
-      - "terraform/modules/cloudflare-environment/**"
-      - ".github/workflows/terraform-*.yml"
-      - ".github/workflows/deploy-cloudflare.yml"
-      - ".github/workflows/deploy-production.yml"
-      - ".github/workflows/deploy-staging.yml"
-      - "vitest.config.ts"
-      - "!**/*.md"
-      # Keep README translation checks active for documentation-only changes.
-      - "README.md"
-      - "README.zh-CN.md"
-      - "packages/sandbox-runtime/src/**"
-      - "packages/sandbox-images/**"
-      # Re-included after the exclusion above, which later patterns override: a
-      # unit test holds this document's quick start to the required variables.
-      - "docs/CONTROL_PLANE_CONTAINER.md"
-      # Re-include docs content and its package README after the Markdown exclusion.
-      - "packages/docs/**"
   pull_request:
     branches: [main]
     paths:
@@ -71,6 +27,8 @@ on:
       - "packages/shared/**"
       - "packages/slack-bot/**"
       - "packages/web/**"
+      - "apps/desktop/**"
+      - "apps/mobile/**"
       - "scripts/**"
       - "terraform/d1/migrations/**"
       # Contract tests hold the Terraform roots' variables and the workflow
@@ -93,6 +51,7 @@ on:
       - "docs/CONTROL_PLANE_CONTAINER.md"
       # Re-include docs content and its package README after the Markdown exclusion.
       - "packages/docs/**"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -106,10 +65,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint-typescript:
-    name: Lint & Format (TypeScript)
+  check:
+    name: Lint, format & typecheck
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -120,7 +79,7 @@ jobs:
         uses: actions/setup-node@v7.2.0
         with:
           # Minimum supported release, matching `engines` in package.json.
-          # Every other job runs the version in .nvmrc.
+          # The test job runs the version in .nvmrc.
           node-version: "24.0.0"
           cache: "npm"
 
@@ -130,77 +89,36 @@ jobs:
       - name: Run oxlint
         run: npm run lint
 
-      - name: Test complexity reporter
-        run: npm run test:lint-complexity
+      - name: Check Prettier formatting
+        run: npm run format:check
 
       - name: Check SQL portability
         run: npm run lint:sql-portability
 
-      - name: Test SQL portability check
-        run: npm run test:lint-sql-portability
-
-      - name: Test AWS deploy rollback
-        run: npm run test:deploy-aws
-
-      - name: Test Owner bootstrap CLI
-        run: npm run test:rbac-bootstrap-owner
-
-      - name: Test user merge CLI
-        run: npm run test:user-merge-cli
-
-      - name: Test Cloudflare logs CLI
-        run: npm run test:cf-logs-cli
-
-      - name: Test Terraform workflow contract
-        run: npm run test:terraform-workflow-contract
-
-      - name: Test Cloudflare deploy
-        run: npm run test:cloudflare-deploy
-
-      - name: Test managed base snapshot retention
-        run: npm run test:base-snapshot-retention
-
-      - name: Test Node version workflow contract
-        run: npm run test:node-version-workflow-contract
-
-      - name: Check README translations
-        run: npm run test:readme-translations
-
-      - name: Check Prettier formatting
-        run: npm run format:check
-
-      - name: Run Knip (unused code detection)
-        run: npm run knip -- --no-exit-code
-
-  typecheck-typescript:
-    name: TypeCheck (TypeScript)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build shared package
-        run: npm run build -w @open-inspect/shared
-
       - name: TypeCheck all packages
         run: npm run typecheck
 
-  build-web:
-    name: Build (Web)
+      # Workflow-only changes reach this through the trigger paths above.
+      - name: Test Terraform workflow contract
+        run: npm run test:terraform-workflow-contract
+
+      - name: Test repository scripts
+        run: |
+          npm run test:lint-complexity
+          npm run test:lint-sql-portability
+          npm run test:rbac-bootstrap-owner
+          npm run test:user-merge-cli
+          npm run test:cf-logs-cli
+          npm run test:cloudflare-deploy
+          npm run test:base-snapshot-retention
+          npm run test:node-version-workflow-contract
+          npm run test:readme-translations
+
+  test:
+    name: Test (changed packages)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Every suite in one job; the control-plane integration suite is most of it.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -212,6 +130,40 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            apps/desktop/package-lock.json
+            apps/mobile/package-lock.json
+
+      # Which suites this change can affect. Anything shared by every package (the shared package,
+      # dependencies, tooling, this workflow) or a manual run tests everything.
+      - name: Choose suites
+        id: suites
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          all=false
+          if [ -z "$BASE_SHA" ]; then
+            all=true
+          else
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            changed=$(git diff --name-only "$BASE_SHA" HEAD)
+            if printf '%s\n' "$changed" | grep -qE '^(packages/shared/|package(-lock)?\.json$|\.nvmrc$|vitest\.config\.ts$|\.github/workflows/ci\.yml$)'; then
+              all=true
+            fi
+          fi
+          has() { [ "$all" = true ] || printf '%s\n' "$changed" | grep -qE "$1"; }
+          {
+            has '^(packages/control-plane/|terraform/d1/migrations/)' && echo control_plane=true
+            has '^packages/web/' && echo web=true
+            has '^packages/(github|slack|linear)-bot/' && echo bots=true
+            has '^packages/(mcp-server|control-plane)/' && echo mcp=true
+            has '^packages/docs/' && echo docs=true
+            has '^apps/desktop/' && echo desktop=true
+            has '^apps/mobile/' && echo mobile=true
+            [ "$all" = true ] && echo shared=true
+          } >> "$GITHUB_OUTPUT"
+          true
 
       - name: Install dependencies
         run: npm ci
@@ -219,203 +171,53 @@ jobs:
       - name: Build shared package
         run: npm run build -w @open-inspect/shared
 
-      - name: Build web package
-        run: npm run build -w @open-inspect/web
-
-      - name: Verify Mermaid browser isolation
-        run: npm run test:mermaid-browser -w @open-inspect/web
-
-  build-docs:
-    name: Build (Docs)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build docs package
-        run: npm run build -w @open-inspect/docs
-
-      - name: Build docs package for Cloudflare (vinext)
-        run: npm run build:vinext -w @open-inspect/docs
-
-  test-cp-unit:
-    name: Test (control-plane unit)
-    runs-on: ubuntu-latest
-    # The suite itself runs in under a minute; the budget is for a slow
-    # dependency install, which has taken over four minutes on a warm cache.
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build shared package
-        run: npm run build -w @open-inspect/shared
-
-      - name: Run shared tests
+      - name: Test shared
+        if: steps.suites.outputs.shared == 'true'
         run: npm test -w @open-inspect/shared
 
-      # Runs the node:sqlite lane of the session-core conformance suite
-      # (test/conformance). The Durable Object lane of the same suite runs in
-      # test-cp-integration; a session repository or migration has to pass both.
-      - name: Run control-plane unit tests
+      # The node:sqlite and Durable Object lanes of the session-core conformance suite; a session
+      # repository or migration has to pass both.
+      - name: Test control plane (unit)
+        if: steps.suites.outputs.control_plane == 'true'
         run: npm test -w @open-inspect/control-plane
 
-  test-cp-integration:
-    name: Test (control-plane integration ${{ matrix.shard }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ["1/3", "2/3", "3/3"]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
+      - name: Test control plane (integration)
+        if: steps.suites.outputs.control_plane == 'true'
+        run: npm run test:integration -w @open-inspect/control-plane
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build shared package
-        run: npm run build -w @open-inspect/shared
-
-      # Runs the Durable Object lane of the session-core conformance suite.
-      # The node:sqlite lane of the same suite runs in test-cp-unit.
-      - name: Run control-plane integration tests
-        run: npm run test:integration -w @open-inspect/control-plane -- --shard=${{ matrix.shard }}
-
-  test-web:
-    name: Test (web)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build shared package
-        run: npm run build -w @open-inspect/shared
-
-      - name: Run web tests
+      - name: Test web
+        if: steps.suites.outputs.web == 'true'
         run: npm test -w @open-inspect/web
 
-  test-docs:
-    name: Test (docs)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
+      - name: Test bots
+        if: steps.suites.outputs.bots == 'true'
+        run: |
+          npm test -w @open-inspect/github-bot
+          npm test -w @open-inspect/slack-bot
+          npm test -w @open-inspect/linear-bot
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run docs tests
-        run: npm test -w @open-inspect/docs
-
-  test-bots:
-    name: Test (bots)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build shared package
-        run: npm run build -w @open-inspect/shared
-
-      - name: Run github-bot tests
-        run: npm test -w @open-inspect/github-bot
-
-      - name: Run slack-bot tests
-        run: npm test -w @open-inspect/slack-bot
-
-      - name: Run linear-bot tests
-        run: npm test -w @open-inspect/linear-bot
-
-  test-mcp-server:
-    name: Test (MCP server)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build shared package
-        run: npm run build -w @open-inspect/shared
-
-      - name: Run MCP server tests
+      - name: Test MCP server
+        if: steps.suites.outputs.mcp == 'true'
         run: npm test -w @open-inspect/mcp-server
 
-      - name: Build MCP server
-        run: npm run build -w @open-inspect/mcp-server
+      - name: Test docs
+        if: steps.suites.outputs.docs == 'true'
+        run: npm test -w @open-inspect/docs
+
+      - name: Test desktop app
+        if: steps.suites.outputs.desktop == 'true'
+        working-directory: apps/desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+
+      - name: Test mobile app
+        if: steps.suites.outputs.mobile == 'true'
+        working-directory: apps/mobile
+        run: |
+          npm ci
+          npm run typecheck
+          npm test

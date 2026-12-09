@@ -13,11 +13,9 @@
 # See https://gh.io/actions-lockfile
 name: Actions lockfile
 
+# Manual only (Actions > this workflow > Run workflow): too costly to run on every change in this deployment.
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read

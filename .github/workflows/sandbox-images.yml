@@ -1,15 +1,7 @@
 name: Sandbox Images
 
+# Manual only (Actions > this workflow > Run workflow): too costly to run on every change in this deployment.
 on:
-  pull_request:
-    paths:
-      - "packages/sandbox-images/**"
-      - "packages/sandbox-runtime/**"
-      - "packages/*-infra/**"
-      - "terraform/modules/*/scripts/**"
-      - "package-lock.json"
-      - ".github/workflows/sandbox-images.yml"
-      - ".nvmrc"
   workflow_dispatch:
 
 permissions:
