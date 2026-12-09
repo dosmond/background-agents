@@ -84,7 +84,7 @@ export function ModelReasoningSelector({
         <button
           type="button"
           disabled={disabled}
-          className="flex max-w-full items-center gap-1.5 text-sm text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+          className="-ml-1 flex h-7 max-w-full items-center gap-1.5 rounded-lg px-2 text-[12px] text-foreground/80 transition-colors hover:bg-foreground/[0.07] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:bg-foreground/[0.07] data-[state=open]:text-foreground"
           aria-label={triggerLabel}
         >
           {harness && harnessLabel && (
@@ -97,7 +97,7 @@ export function ModelReasoningSelector({
           {reasoningConfig && (
             <span className="shrink-0 text-secondary-foreground">{effortLabel}</span>
           )}
-          <ChevronDownIcon className="size-3.5 shrink-0 text-secondary-foreground" />
+          <ChevronDownIcon className="size-3 shrink-0 opacity-60" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

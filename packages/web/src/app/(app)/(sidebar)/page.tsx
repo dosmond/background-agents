@@ -579,7 +579,9 @@ function HomeContent({
               </div>
 
               <div
-                className={`rounded-lg border border-border bg-input ${isDraggingOver ? "ring-2 ring-accent" : ""}`}
+                className={`rounded-2xl bg-card ring-1 transition-shadow focus-within:ring-ring/40 ${
+                  isDraggingOver ? "ring-accent" : "ring-border"
+                }`}
                 onPaste={handlePaste}
                 onDrop={handleDrop}
                 onDragOver={handleDragOver}
@@ -612,7 +614,7 @@ function HomeContent({
                     placeholder="What do you want to build?"
                     autoFocus
                     autoComplete="off"
-                    className="w-full resize-none bg-transparent px-4 pt-4 pb-12 focus:outline-hidden text-foreground placeholder:text-secondary-foreground disabled:opacity-50"
+                    className="w-full resize-none bg-transparent px-4 pt-3.5 pb-12 text-sm leading-[1.625] text-foreground placeholder:text-muted-foreground/70 focus:outline-hidden disabled:opacity-50"
                     rows={3}
                   />
                   {/* Submit button */}
@@ -626,30 +628,30 @@ function HomeContent({
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={attachmentsLocked}
-                      className="p-2 text-secondary-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition"
+                      className="flex size-[26px] items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
                       title="Attach images"
                       aria-label="Attach images"
                     >
-                      <PaperclipIcon className="w-5 h-5" />
+                      <PaperclipIcon className="h-4 w-4" />
                     </button>
                     <button
                       type="submit"
                       disabled={launch.sendDisabled}
-                      className="p-2 text-secondary-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition"
+                      className="flex size-[26px] items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-secondary disabled:text-muted-foreground"
                       title={`Send (${labels["send-prompt"]})`}
                       aria-label={`Send (${labels["send-prompt"]})`}
                     >
                       {creating ? (
-                        <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                        <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
                       ) : (
-                        <SendIcon className="w-5 h-5" />
+                        <SendIcon className="h-4 w-4" />
                       )}
                     </button>
                   </div>
                 </div>
 
                 {/* Agent configuration stays inside the composer. */}
-                <div className="flex flex-col gap-2 px-4 py-2 border-t border-border-muted sm:flex-row sm:items-center sm:gap-0">
+                <div className="flex flex-col gap-2 px-3 pb-2.5 sm:flex-row sm:items-center sm:gap-0">
                   <div className="flex flex-wrap items-center gap-2 sm:gap-4 min-w-0">
                     <ModelReasoningSelector
                       selectedModel={selectedModel}
