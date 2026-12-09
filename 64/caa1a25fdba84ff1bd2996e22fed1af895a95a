@@ -1,0 +1,27 @@
+apps/mobile/app.json
+  s_3e245be56df099::t_ed34893c476193 59-61
+  s_3e245be56df099::t_78d116c7075968 45-55
+  s_3e245be56df099::t_269d4e2912c4f2 56-58,62
+apps/mobile/eas.json
+  s_3e245be56df099::t_ed34893c476193 1-22
+apps/mobile/package.json
+  s_3e245be56df099::t_78d116c7075968 22
+apps/mobile/package-lock.json
+  s_3e245be56df099::t_bddd0002a42322 27,4689-4694,4756-4761,4787-4798,4995-5000,5037-5088
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "64caa1a25fdba84ff1bd2996e22fed1af895a95a",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
