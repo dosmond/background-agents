@@ -15,6 +15,7 @@ import {
   reapAbandonedSessions,
   cleanUpFolders,
   ensureRuntimeInstalled,
+  runtimeSourceStamp,
   prepareFolders,
   startRuntime,
 } from "./local-runtime";
@@ -122,21 +123,22 @@ export function setUpLocalHost(options: {
 
   const log = (message: string) => console.log(`[local-host] ${message}`);
   let window: BrowserWindow | null = null;
-  const sessionsDir = path.join(app.getPath("userData"), "local-sessions");
+  // Not under userData: a Mac's "Application Support" has a space, which breaks the `#!` line of
+  // every script the runtime's virtualenv generates, and many repositories' own build scripts.
+  const dataDir = path.join(os.homedir(), ".danstack-ai");
+  const sessionsDir = path.join(dataDir, "sessions");
 
-  // A packaged app installs the runtime once per version; a development run once per start, so
-  // runtime edits are picked up. Launches that arrive together share one install.
-  const runtimeStamp = app.isPackaged ? app.getVersion() : `dev-${Date.now()}`;
+  // The runtime is reinstalled whenever its source changes. Launches that arrive together share
+  // one install.
   let installing: Promise<string> | undefined;
   const ensureRuntime = () =>
-    (installing ??= ensureRuntimeInstalled(
-      path.join(app.getPath("userData"), "local-runtime"),
-      runtimeSource(),
-      runtimeStamp,
-      log
-    ).finally(() => {
-      installing = undefined;
-    }));
+    (installing ??= runtimeSourceStamp(runtimeSource())
+      .then((stamp) =>
+        ensureRuntimeInstalled(path.join(dataDir, "runtime"), runtimeSource(), stamp, log)
+      )
+      .finally(() => {
+        installing = undefined;
+      }));
 
   const host = new LocalHost({
     controlPlaneUrl,

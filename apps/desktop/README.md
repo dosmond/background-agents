@@ -36,10 +36,12 @@ app only. Sessions started here still show up on the web and phone like any othe
 While it is on, the app checks in with the control plane every few seconds. For each launch it:
 
 - installs the sandbox runtime (`packages/sandbox-runtime`, bundled in the app) into a private
-  virtualenv under the app's data folder, once per app version. It needs Python 3.12 or newer
-  (`brew install python`), plus `git`;
-- gives the session its own folders under `local-sessions/<session id>/` (workspace, home, bin,
-  state, secrets) and starts the runtime there, logging to `runtime.log`;
+  virtualenv in `~/.danstack-ai/runtime`, again whenever the bundled runtime changes. It needs
+  Python 3.12 or newer (`brew install python`), plus `git`;
+- gives the session its own folders under `~/.danstack-ai/sessions/<session id>/` (workspace, home,
+  bin, state, secrets) and starts the runtime there, logging to `runtime.log`. Everything lives
+  under `~/.danstack-ai` because a Mac's "Application Support" path has a space, which breaks
+  scripts' `#!` lines and many repositories' build scripts;
 - stops the runtime when the session stops, at the end of its lifetime, or when the app quits, then
   deletes its secrets and home folders.
 

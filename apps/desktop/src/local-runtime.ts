@@ -4,6 +4,7 @@
  */
 
 import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -78,8 +79,33 @@ export async function findPython(): Promise<string | null> {
 }
 
 /**
+ * A fingerprint of the runtime's source: its files' paths and contents. The installed runtime is
+ * replaced whenever this changes, even within one app version.
+ */
+export async function runtimeSourceStamp(sourceDir: string): Promise<string> {
+  const hash = createHash("sha256");
+  const walk = async (dir: string): Promise<void> => {
+    const entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+    for (const entry of entries) {
+      if (entry.name === "__pycache__" || entry.name.endsWith(".pyc")) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(full);
+      } else if (entry.isFile()) {
+        hash.update(path.relative(sourceDir, full)).update("\0");
+        hash.update(await readFile(full)).update("\0");
+      }
+    }
+  };
+  await walk(sourceDir);
+  return hash.digest("hex");
+}
+
+/**
  * Install the runtime from `sourceDir` into `venvDir` unless this exact build is already there;
- * resolves to the virtualenv's bin directory. `stamp` identifies the build (the app version).
+ * resolves to the virtualenv's bin directory. `stamp` identifies the build (`runtimeSourceStamp`).
  */
 export async function ensureRuntimeInstalled(
   venvDir: string,
