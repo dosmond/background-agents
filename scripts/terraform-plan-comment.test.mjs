@@ -386,6 +386,7 @@ test("commenting has minimal permissions and never checks out or executes PR cod
 
 test("workflow-only changes trigger the security regression tests in CI", () => {
   const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-  assert.equal(ci.split('      - ".github/workflows/terraform-cloudflare.yml"').length - 1, 2);
+  // CI runs on pull requests only, so the path appears once.
+  assert.equal(ci.split('      - ".github/workflows/terraform-cloudflare.yml"').length - 1, 1);
   assert.match(ci, /run: npm run test:terraform-workflow-contract/);
 });

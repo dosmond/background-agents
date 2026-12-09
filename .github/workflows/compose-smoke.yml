@@ -6,11 +6,9 @@
 # report success, but skip the dependency install, image build and smoke.
 name: Compose smoke
 
+# Manual only (Actions > this workflow > Run workflow): too costly to run on every change in this deployment.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,8 +38,8 @@ jobs:
       - name: Check for changes affecting Compose smoke
         id: changes
         env:
-          # PRs compare from the merge base; pushes compare the complete push.
-          DIFF_RANGE: ${{ github.event_name == 'pull_request' && format('{0}...{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
+          # PRs compare from the merge base. A manual run passes a range git rejects, so every suite runs.
+          DIFF_RANGE: ${{ github.event_name == 'pull_request' && format('{0}...{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || 'manual-run-tests-everything' }}
         run: |
           # Protect inputs inside otherwise unrelated directories first.
           # npm ci installs all workspaces; the image copies sandbox JSON and

@@ -1,32 +1,8 @@
 name: Authenticated preview
 
+# Manual only (Actions > this workflow > Run workflow): too costly to run on every change in this deployment.
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - ".github/workflows/authenticated-preview.yml"
-      - ".nvmrc"
-      - "package-lock.json"
-      - "package.json"
-      - "packages/control-plane/**"
-      - "packages/preview/**"
-      - "packages/sandbox-runtime/src/sandbox_runtime/runtime_manifest.json"
-      - "packages/shared/**"
-      - "packages/web/**"
-      - "terraform/d1/migrations/**"
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/authenticated-preview.yml"
-      - ".nvmrc"
-      - "package-lock.json"
-      - "package.json"
-      - "packages/control-plane/**"
-      - "packages/preview/**"
-      - "packages/sandbox-runtime/src/sandbox_runtime/runtime_manifest.json"
-      - "packages/shared/**"
-      - "packages/web/**"
-      - "terraform/d1/migrations/**"
+  workflow_dispatch:
 
 permissions:
   contents: read
