@@ -94,7 +94,7 @@ describe("postReaction", () => {
         Authorization: "Bearer test-token",
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "Open-Inspect",
+        "User-Agent": "Danstack AI",
       },
       body: JSON.stringify({ content: "eyes" }),
       signal: expect.any(AbortSignal),
@@ -137,14 +137,14 @@ describe("postReaction", () => {
     );
   });
 
-  it("defaults the User-Agent to Open-Inspect when omitted", async () => {
+  it("defaults the User-Agent to Danstack AI when omitted", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(new Response("", { status: 201 }));
     await postReaction("tok", "https://api.github.com/test", "eyes");
 
     expect(globalThis.fetch).toHaveBeenCalledWith(
       "https://api.github.com/test",
       expect.objectContaining({
-        headers: expect.objectContaining({ "User-Agent": "Open-Inspect" }),
+        headers: expect.objectContaining({ "User-Agent": "Danstack AI" }),
       })
     );
   });
@@ -367,7 +367,7 @@ describe("checkSenderPermission", () => {
           Authorization: "Bearer test-token",
           Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "Open-Inspect",
+          "User-Agent": "Danstack AI",
         },
         signal: expect.any(AbortSignal),
       }

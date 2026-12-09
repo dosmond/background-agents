@@ -17,7 +17,7 @@ export function describeActorAdmissionFailure(code: string): string | null {
     return "Cannot link your Linear account because its email is unavailable. Ask an administrator to check that the bot can read your Linear email.";
   }
   if (code === ACTOR_ADMISSION_DENIED_CODE) {
-    return "Your account is not authorized to join this Open-Inspect workspace. Sign in on the web with your Linear email, or ask an administrator to check the admission allowlists.";
+    return "Your account is not authorized to join this Danstack AI workspace. Sign in on the web with your Linear email, or ask an administrator to check the admission allowlists.";
   }
   return null;
 }
@@ -70,5 +70,5 @@ export async function enrollLinearActor(
       error: error instanceof Error ? error : new Error(String(error)),
     });
   }
-  return "Cannot verify your Open-Inspect account right now. Please retry or ask an administrator to check your workspace access.";
+  return "Cannot verify your Danstack AI account right now. Please retry or ask an administrator to check your workspace access.";
 }

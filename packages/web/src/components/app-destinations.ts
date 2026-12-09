@@ -8,6 +8,7 @@ import { SESSIONS_PATH } from "@/lib/session-discovery";
 import { TeamsIcon } from "@/components/teams/teams-icon";
 import type { PermissionId } from "@open-inspect/shared/rbac";
 import type { ComponentType } from "react";
+import { APP_NAME } from "@/lib/site-config";
 
 export interface AppDestination {
   label: string;
@@ -19,7 +20,7 @@ export interface AppDestination {
 
 export const SETTINGS_DESTINATION = {
   label: "Settings",
-  description: "Configure Open Inspect",
+  description: `Configure ${APP_NAME}`,
   href: "/settings",
   icon: SettingsIcon,
 } as const satisfies AppDestination;

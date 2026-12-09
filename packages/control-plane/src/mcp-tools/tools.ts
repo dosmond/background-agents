@@ -160,7 +160,7 @@ export const TOOLS: ToolDefinition[] = [
     title: "List sessions",
     readOnly: true,
     description:
-      "List Open-Inspect sessions, newest first. Use to find a session id before reading its " +
+      "List Danstack AI sessions, newest first. Use to find a session id before reading its " +
       "events or diff. Filter by status to narrow to active or failed work. Each session has " +
       `a url: ${WEB_URL_DESCRIPTION}.`,
     inputSchema: {
@@ -895,7 +895,7 @@ export const TOOLS: ToolDefinition[] = [
     title: "Read cost analytics",
     readOnly: true,
     description:
-      "Read what Open-Inspect sessions cost over a window, from the Analytics Cost tab: " +
+      "Read what Danstack AI sessions cost over a window, from the Analytics Cost tab: " +
       "total spend and spend per session, a monthly run rate, cache hit ratio, tokens, spend " +
       "per UTC day by source, and a by-source table (runs, spend, share, spend per run, turn " +
       "error rate, and change against the equally long window before). A source is what " +

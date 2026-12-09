@@ -29,7 +29,7 @@ export const DEFAULTS = Object.freeze({
   ENABLE_LINEAR_BOT: "false",
   ENABLE_SERVICE_BINDINGS: "true",
   UNSAFE_ALLOW_ALL_USERS: "false",
-  APP_NAME: "Open-Inspect",
+  APP_NAME: "Danstack AI",
   SLACK_BOT_DEFAULT_MODEL: "claude-haiku-5-5",
   GH_BOT_DEFAULT_MODEL: "anthropic/claude-haiku-5-5",
   LINEAR_BOT_DEFAULT_MODEL: "claude-sonnet-5-5",

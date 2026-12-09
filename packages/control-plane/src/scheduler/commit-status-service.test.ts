@@ -130,7 +130,7 @@ describe("AutomationCommitStatusService", () => {
         sha: "abc123",
         context: "open-inspect",
         state: "success",
-        description: "Open-Inspect run completed",
+        description: "Danstack AI run completed",
         targetUrl: "https://inspect.example.com/session/sess-1",
       },
       { kind: "repositories", repositoryIds: [7] }

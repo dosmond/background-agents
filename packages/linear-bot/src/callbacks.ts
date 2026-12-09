@@ -232,7 +232,7 @@ callbacksRouter.post("/tool_call", async (c) => {
 // ─── Completion Callback ─────────────────────────────────────────────────────
 
 const COMPLETION_WITHHELD_MESSAGE =
-  "The coding session finished, but its results cannot be shared on this issue. Open the session in Open-Inspect to review them.";
+  "The coding session finished, but its results cannot be shared on this issue. Open the session in Danstack AI to review them.";
 
 type DeliveryTeam = { linearTeamId: string } | { withheldReason: string };
 
