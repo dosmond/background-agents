@@ -921,3 +921,31 @@ describe("timeline virtualization", () => {
     );
   });
 });
+
+describe("assistant text fade", () => {
+  const token = (content: string, timestamp: number): SandboxEvent => ({
+    type: "token",
+    content,
+    messageId: `message-${timestamp}`,
+    sandboxId: "sandbox-1",
+    timestamp,
+  });
+  const fades = (text: string) =>
+    screen.getByText(text).closest("[class*='animate-block-fade']") !== null;
+
+  it("fades in only text that arrives after the session opened", () => {
+    const opened = [token("From history", 1000)];
+    const view = render(<SessionTimeline {...baseTimelineProps} events={opened} />);
+    expect(fades("From history")).toBe(false);
+
+    view.rerender(
+      <SessionTimeline
+        {...baseTimelineProps}
+        events={[token("Older page", 500), ...opened, token("Just arrived", 2000)]}
+      />
+    );
+    expect(fades("Just arrived")).toBe(true);
+    expect(fades("From history")).toBe(false);
+    expect(fades("Older page")).toBe(false);
+  });
+});

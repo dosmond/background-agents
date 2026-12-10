@@ -5,6 +5,13 @@ const monorepoRoot = path.join(__dirname, "../..");
 
 const nextConfig: NextConfig = {
   agentRules: false,
+  experimental: {
+    // Going back to a page seen in the last 30 seconds (switching between sessions) shows it
+    // straight away; a session's live connection then brings it up to date.
+    staleTimes: { dynamic: 30 },
+    // A link loads its page while the pointer is on it, so opening a session doesn't wait for it.
+    dynamicOnHover: true,
+  },
   output: "standalone",
   // Both must match the monorepo root for Turbopack to resolve workspace packages
   outputFileTracingRoot: monorepoRoot,
