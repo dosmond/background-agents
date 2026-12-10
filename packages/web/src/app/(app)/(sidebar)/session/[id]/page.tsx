@@ -13,6 +13,7 @@ import { SessionDetailsOverlay } from "@/components/session-details-overlay";
 import { SessionPromptComposer } from "@/components/session-prompt-composer";
 import { ActionBar } from "@/components/action-bar";
 import { QueuedPromptStack } from "@/components/queued-prompt-stack";
+import { PullRequestCards } from "@/components/pull-request-card";
 import { SessionRightSidebar } from "@/components/session-right-sidebar";
 import { SessionScopeProvider } from "@/components/session-scope-provider";
 import { Group as PanelGroup, Panel, Separator as PanelResizeHandle } from "react-resizable-panels";
@@ -364,6 +365,13 @@ function SessionContent({
           )}
         </PanelGroup>
       </div>
+      {capabilities.read && (
+        <PullRequestCards
+          sessionId={sessionId}
+          artifacts={artifacts}
+          canMerge={capabilities.lifecycle}
+        />
+      )}
       {!capabilities.collaborate && promptQueue.some((item) => item.status === "pending") && (
         <div className="mx-auto w-full max-w-3xl px-3 pt-2 sm:px-6">
           <div className="rounded-2xl bg-card ring-1 ring-border">

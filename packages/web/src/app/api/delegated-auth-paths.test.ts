@@ -26,6 +26,8 @@ import * as budget from "./sessions/[id]/budget/route";
 import * as children from "./sessions/[id]/children/route";
 import * as prompt from "./sessions/[id]/prompt/route";
 import * as refreshPullRequests from "./sessions/[id]/pull-requests/refresh/route";
+import * as pullRequestStatus from "./sessions/[id]/pull-requests/status/route";
+import * as mergePullRequest from "./sessions/[id]/pull-requests/[artifactId]/merge/route";
 import * as readState from "./sessions/[id]/read-state/route";
 import * as sandboxAccess from "./sessions/[id]/sandbox-access/route";
 import * as title from "./sessions/[id]/title/route";
@@ -38,6 +40,7 @@ const defaultParams = {
   owner: "acme",
   name: "web",
   key: "API_KEY",
+  artifactId: "artifact-1",
 };
 type RouteParams = typeof defaultParams;
 type Handler = (
@@ -69,6 +72,12 @@ const routes: {
   { path: "/sessions/[id]/children", handlers: children },
   { path: "/sessions/[id]/prompt", handlers: prompt, body: { content: "Investigate" } },
   { path: "/sessions/[id]/pull-requests/refresh", handlers: refreshPullRequests },
+  { path: "/sessions/[id]/pull-requests/status", handlers: pullRequestStatus },
+  {
+    path: "/sessions/[id]/pull-requests/[artifactId]/merge",
+    handlers: mergePullRequest,
+    body: { expectedHeadSha: "abc" },
+  },
   {
     path: "/sessions/[id]/read-state",
     handlers: readState,

@@ -20,6 +20,8 @@ import type {
   CreatePullRequestResult,
   GetPullRequestConfig,
   PullRequestSnapshot,
+  PullRequestDetails,
+  MergePullRequestResult,
   BuildManualPullRequestUrlConfig,
   BuildGitPushSpecConfig,
   GitPushSpec,
@@ -360,6 +362,20 @@ export class GitLabSourceControlProvider implements SourceControlProvider {
    * On a 404 with a known stable project id, re-resolves the project's
    * current path by id and retries once (rename/transfer tolerance).
    */
+  async getPullRequestDetails(): Promise<PullRequestDetails> {
+    throw new SourceControlProviderError(
+      "Pull request checks are not supported for GitLab yet",
+      "permanent"
+    );
+  }
+
+  async mergePullRequest(): Promise<MergePullRequestResult> {
+    throw new SourceControlProviderError(
+      "Merging from the session view is not supported for GitLab yet",
+      "permanent"
+    );
+  }
+
   async getPullRequest(
     config: GetPullRequestConfig,
     _scope: CredentialScope

@@ -50,7 +50,7 @@ interface RefreshTarget {
   repositoryExternalId: string | undefined;
 }
 
-function resolveRefreshTarget(
+export function resolveRefreshTarget(
   metadata: Record<string, unknown>,
   session: SessionRow
 ): RefreshTarget | null {

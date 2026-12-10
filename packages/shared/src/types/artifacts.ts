@@ -73,6 +73,53 @@ export function toDisplayStatus(status: PullRequestStatus): PullRequestDisplaySt
   return status.isDraft ? "draft" : "open";
 }
 
+// ─── Pull request checks and merge ────────────────────────────────────────────
+
+/** Rolled-up state of one CI check (a GitHub check run or commit status). */
+export type PullRequestCheckState = "success" | "failure" | "pending" | "neutral";
+
+export interface PullRequestCheck {
+  name: string;
+  state: PullRequestCheckState;
+  /** Where the check's details live, when the provider gives one. */
+  url: string | null;
+}
+
+/** The live state of one of a session's pull requests, for its card in the session view. */
+export interface SessionPullRequestStatus {
+  artifactId: string;
+  number: number;
+  url: string;
+  title: string;
+  status: PullRequestStatus;
+  repoOwner: string;
+  repoName: string;
+  headBranch: string;
+  baseBranch: string;
+  /** The head commit a merge from this card must still match. */
+  headSha: string | null;
+  additions: number | null;
+  deletions: number | null;
+  /** null while the provider is still computing it. */
+  mergeable: boolean | null;
+  /**
+   * null when the provider would not list the checks (for example, a GitHub App
+   * without Checks read access); an empty list means the PR has none.
+   */
+  checks: PullRequestCheck[] | null;
+}
+
+export interface SessionPullRequestStatusResponse {
+  pullRequests: SessionPullRequestStatus[];
+}
+
+/** Roll a PR's checks up into one state: any failure wins, then anything still running. */
+export function rollUpPullRequestChecks(checks: PullRequestCheck[]): PullRequestCheckState {
+  if (checks.some((check) => check.state === "failure")) return "failure";
+  if (checks.some((check) => check.state === "pending")) return "pending";
+  return checks.some((check) => check.state === "success") ? "success" : "neutral";
+}
+
 /**
  * Typed metadata stored on `pr` artifacts. Mirrors the D1
  * session_pull_requests record's provider-derived fields; the DO artifact is a
