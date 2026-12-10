@@ -838,7 +838,10 @@ export class SandboxLifecycleManager
         });
         try {
           this.config.recordWarning?.(
-            "A fresh sandbox was requested without restoring the previous state. Uncommitted changes and earlier conversation context will not be carried over.",
+            // A session on the owner's computer keeps its checkout and agent state there.
+            session.sandbox_backend === "local"
+              ? "Restarted the session on your computer. Its checkout carries over, and so does the conversation when the agent's own history is still there."
+              : "A fresh sandbox was requested without restoring the previous state. Uncommitted changes and earlier conversation context will not be carried over.",
             `sandbox-state-discarded:${replaced.sandboxId}:${replaced.createdAt}`
           );
         } catch (error) {

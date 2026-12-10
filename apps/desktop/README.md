@@ -43,7 +43,10 @@ While it is on, the app checks in with the control plane every few seconds. For 
   under `~/.danstack-ai` because a Mac's "Application Support" path has a space, which breaks
   scripts' `#!` lines and many repositories' build scripts;
 - stops the runtime when the session stops or at the end of its lifetime, then deletes its secrets
-  and home folders.
+  and home folders. Its checkout and state stay: when the session starts here again, for a new
+  message after it stopped, the runtime boots as a restore, keeping the checkout as the agent left
+  it and resuming the agent's conversation if its history is still there (with full access, it is in
+  your `~/.claude`).
 
 Quitting or restarting the app doesn't stop sessions: each runtime runs in its own process and talks
 to the control plane directly. The app records each one in the session's `runtime.json` and picks it

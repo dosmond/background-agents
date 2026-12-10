@@ -272,9 +272,18 @@ export async function findRunningSessions(
   return found;
 }
 
-export async function prepareFolders(folders: SessionFolders): Promise<void> {
-  // A fresh start each launch: local sessions have no snapshots to resume from.
-  await rm(folders.root, { recursive: true, force: true });
+/**
+ * Ready a session's folders; resolves to whether it picks up where it left off. A session that
+ * ran here before keeps its checkout and state (the agent's session id), so a relaunch carries
+ * on; its home, secrets and helpers always start empty.
+ */
+export async function prepareFolders(folders: SessionFolders): Promise<boolean> {
+  const workspace = await readdir(folders.workspace).catch(() => []);
+  const resuming = workspace.length > 0;
+  if (!resuming) await rm(folders.root, { recursive: true, force: true });
+  for (const dir of [folders.home, folders.secrets, folders.bin]) {
+    await rm(dir, { recursive: true, force: true });
+  }
   for (const dir of [
     folders.workspace,
     folders.home,
@@ -284,6 +293,7 @@ export async function prepareFolders(folders: SessionFolders): Promise<void> {
   ]) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
   }
+  return resuming;
 }
 
 export async function cleanUpFolders(folders: SessionFolders): Promise<void> {

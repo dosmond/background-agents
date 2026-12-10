@@ -61,7 +61,8 @@ export interface LocalHostDeps {
   sessionsDir: string;
   /** Install the runtime if needed; resolves to its virtualenv's bin directory. */
   ensureRuntime: () => Promise<string>;
-  prepareFolders: (folders: SessionFolders) => Promise<void>;
+  /** Resolves to whether the session ran here before and keeps its checkout and state. */
+  prepareFolders: (folders: SessionFolders) => Promise<boolean>;
   /** Free local ports for the session's services, so concurrent sessions don't collide. */
   allocatePorts: () => Promise<SessionPorts>;
   /** Remove what must not outlive the runtime (its secrets). */
@@ -237,8 +238,11 @@ export class LocalHost {
 
     const user = await this.deps.userEnvironment();
     const folders = sessionFolders(this.deps.sessionsDir, command.sessionId);
-    await this.deps.prepareFolders(folders);
+    const resuming = await this.deps.prepareFolders(folders);
     const env = runtimeEnvironment(session.env, folders, venvBin, await this.deps.allocatePorts());
+    // Boot like a restored snapshot: keep the checkout as the agent left it, and resume its
+    // conversation if the agent's history is still there.
+    if (resuming) env.RESTORED_FROM_SNAPSHOT = "true";
     // Full access also lifts the time limit.
     const record: RuntimeRecord = {
       sandboxId: command.sandboxId,

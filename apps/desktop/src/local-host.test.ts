@@ -46,6 +46,7 @@ function setup(
     status?: number;
     token?: string | null;
     user?: typeof USER | null;
+    resuming?: boolean;
   } = {}
 ) {
   const checkIns = [...(options.checkIns ?? [])];
@@ -70,7 +71,7 @@ function setup(
     runnerVersion: "1.0.0",
     sessionsDir: "/data/sessions",
     ensureRuntime: vi.fn(async () => "/venv/bin"),
-    prepareFolders: vi.fn(async () => {}),
+    prepareFolders: vi.fn(async () => options.resuming ?? false),
     allocatePorts: vi.fn(async () => ({ opencode: 51000, noopLlm: 51001 })),
     cleanUp: vi.fn(async () => {}),
     start: vi.fn(() => {
@@ -143,6 +144,20 @@ describe("LocalHost", () => {
     await vi.advanceTimersByTimeAsync(3 * 3600 * 1000);
     expect(host.sessionIds).toEqual(["s1"]);
     await host.shutdown();
+  });
+
+  it("boots a relaunch of a session that ran here before as a restore", async () => {
+    const fresh = setup({ checkIns: [{ commands: [launch("s1")] }] });
+    fresh.host.setEnabled(true);
+    await vi.waitFor(() => expect(fresh.host.sessionIds).toEqual(["s1"]));
+    expect(vi.mocked(fresh.deps.start).mock.calls[0][1].RESTORED_FROM_SNAPSHOT).toBe("false");
+    await fresh.host.shutdown();
+
+    const again = setup({ checkIns: [{ commands: [launch("s1")] }], resuming: true });
+    again.host.setEnabled(true);
+    await vi.waitFor(() => expect(again.host.sessionIds).toEqual(["s1"]));
+    expect(vi.mocked(again.deps.start).mock.calls[0][1].RESTORED_FROM_SNAPSHOT).toBe("true");
+    await again.host.shutdown();
   });
 
   it("leaves runtimes running when the app quits", async () => {
