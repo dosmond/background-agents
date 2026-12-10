@@ -1,0 +1,55 @@
+packages/control-plane/src/routes/session-media-stream.ts
+  s_2acd85589473a1::t_f98d098ad564bd 150-151
+apps/mobile/src/components/media.tsx
+  s_2acd85589473a1::t_706abc25aa0876 84
+  s_2acd85589473a1::t_8da67d5f289c32 1-83,85-163
+apps/mobile/src/lib/api.ts
+  s_2acd85589473a1::t_8da67d5f289c32 5,98,150-155
+  s_2acd85589473a1::t_60c73e69e3ae22 156
+packages/control-plane/src/router.policy.test.ts
+  s_2acd85589473a1::t_f98d098ad564bd 1007,1033
+apps/mobile/src/lib/timeline.test.ts
+  s_2acd85589473a1::t_8da67d5f289c32 110-129,136-138
+  s_2acd85589473a1::t_fa49e7a66991ab 130-135
+apps/mobile/src/lib/sandbox-backend.ts
+  s_2acd85589473a1::t_b410b1b966ec89 1-45
+apps/mobile/README.md
+  s_2acd85589473a1::t_b410b1b966ec89 10,15-17,46-47
+  s_2acd85589473a1::t_fa49e7a66991ab 11-13
+apps/mobile/src/app/sessions/[id]/index.tsx
+  s_2acd85589473a1::t_8da67d5f289c32 20,59-67,69-70,250,340-348,398-400,481-483
+  s_2acd85589473a1::t_01c8f5c88fa6aa 484
+apps/mobile/src/lib/timeline.ts
+  s_2acd85589473a1::t_8da67d5f289c32 18-24,189-204
+  s_2acd85589473a1::t_befdbdb41e00e1 17
+apps/mobile/src/lib/api-types.ts
+  s_2acd85589473a1::t_8da67d5f289c32 24-26,125
+packages/web/src/lib/native-auth.test.ts
+  s_2acd85589473a1::t_f98d098ad564bd 80-81
+packages/control-plane/README.md
+  s_2acd85589473a1::t_f98d098ad564bd 883-884,901-902
+apps/mobile/src/lib/sandbox-backend.test.ts
+  s_2acd85589473a1::t_b410b1b966ec89 1-21
+apps/mobile/src/app/new.tsx
+  s_2acd85589473a1::t_fa49e7a66991ab 161-165
+  s_2acd85589473a1::t_b410b1b966ec89 19,47,90,97,158-160,166-170,282
+packages/web/src/lib/native-auth.ts
+  s_2acd85589473a1::t_f98d098ad564bd 47
+  s_2acd85589473a1::t_8e98de111dcc8d 35-39,46,90,103,120,134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ad3a48b93f44c463163e691ccd7e21053e872fc3",
+  "prompts": {},
+  "sessions": {
+    "s_2acd85589473a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5d3cde46-0b25-4628-a020-b0464e06bab1",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}
