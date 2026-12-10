@@ -1,0 +1,147 @@
+/**
+ * The control-plane routes the command-line tool calls with its access token. The same routes the
+ * mobile app uses (apps/mobile/src/lib/api.ts); the wire types here are the subset it reads.
+ */
+
+/** How long one request may take before the tool reports it as failed. */
+export const API_REQUEST_TIMEOUT_MS = 20_000;
+
+export type SessionStatus =
+  "created" | "active" | "completed" | "failed" | "archived" | "cancelled";
+
+export interface SessionListItem {
+  id: string;
+  title: string | null;
+  repoOwner: string | null;
+  repoName: string | null;
+  status: SessionStatus;
+  parentSessionId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  harness?: string;
+  model?: string;
+  sandboxBackend?: string;
+}
+
+export interface TimelineEnvelope {
+  eventId: string;
+  timelineSequence: number;
+  event: { type: string; timestamp?: number; [key: string]: unknown };
+}
+
+export interface SessionSnapshot {
+  session: {
+    id: string;
+    title: string | null;
+    repoOwner: string | null;
+    repoName: string | null;
+    branchName: string | null;
+    status: SessionStatus;
+    sandboxStatus: string;
+    harness: string;
+    model?: string;
+    isProcessing?: boolean;
+    totalCost?: number;
+  };
+  artifacts: { id: string; type: string; url: string | null }[];
+  timeline: { events: TimelineEnvelope[]; hasMore: boolean };
+  spawnError?: string | null;
+  promptQueue: { messageId: string; content: string; status: string }[];
+}
+
+export interface Repository {
+  owner: string;
+  name: string;
+  fullName?: string;
+  defaultBranch?: string;
+  private?: boolean;
+}
+
+export interface CreateSessionInput {
+  repoOwner?: string;
+  repoName?: string;
+  branch?: string;
+  harness?: string;
+  model?: string;
+  title?: string;
+  sandboxBackend?: "cloud" | "local";
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function errorFrom(response: Response): Promise<ApiError> {
+  let message = `Request failed (${response.status})`;
+  try {
+    const body = (await response.json()) as { error?: unknown; message?: unknown };
+    if (typeof body.error === "string") message = body.error;
+    else if (typeof body.message === "string") message = body.message;
+  } catch {
+    // Not JSON; keep the status message.
+  }
+  if (response.status === 401) {
+    message = `${message}. Sign in again with \`danstack login\`.`;
+  }
+  return new ApiError(message, response.status);
+}
+
+export interface ApiConnection {
+  controlPlaneUrl: string;
+  token: string;
+}
+
+export function createApi(connection: ApiConnection, fetcher: typeof fetch = fetch) {
+  async function json<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const response = await fetcher(`${connection.controlPlaneUrl}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${connection.token}`,
+        Accept: "application/json",
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(API_REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) throw await errorFrom(response);
+    return (await response.json()) as T;
+  }
+  const id = (value: string) => encodeURIComponent(value);
+
+  return {
+    listSessions(options: { status?: SessionStatus; limit?: number } = {}) {
+      const query = new URLSearchParams({ limit: String(options.limit ?? 20) });
+      if (options.status) query.set("status", options.status);
+      return json<{ sessions: SessionListItem[]; hasMore: boolean }>("GET", `/sessions?${query}`);
+    },
+    getSession(sessionId: string) {
+      return json<SessionSnapshot>("GET", `/sessions/${id(sessionId)}`);
+    },
+    createSession(input: CreateSessionInput) {
+      return json<{ sessionId: string }>("POST", "/sessions", input);
+    },
+    sendPrompt(sessionId: string, content: string, options: { model?: string } = {}) {
+      return json<{ messageId?: string }>("POST", `/sessions/${id(sessionId)}/prompt`, {
+        content,
+        model: options.model,
+      });
+    },
+    stop(sessionId: string) {
+      return json<unknown>("POST", `/sessions/${id(sessionId)}/stop`, {});
+    },
+    archive(sessionId: string) {
+      return json<unknown>("POST", `/sessions/${id(sessionId)}/archive`, {});
+    },
+    listRepos() {
+      return json<{ repos: Repository[] }>("GET", "/repos");
+    },
+  };
+}
+
+export type Api = ReturnType<typeof createApi>;
