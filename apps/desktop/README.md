@@ -52,6 +52,31 @@ Settings live in the `Agents` folder under the OS app-data directory (for exampl
 `~/Library/Application Support/Agents` on macOS), the app's name before it became Danstack AI, so
 existing installs keep their saved server and sign-in.
 
+## Command line
+
+The app includes `danstack`, a command for starting and steering sessions from a terminal, or from
+an agent working on this computer. Sessions it starts are ordinary sessions, so the web app, this
+app and the phone show them too.
+
+Install it from **File → Install Command Line Tool…**. It goes in `~/.local/bin` and runs with the
+app's own Node, so nothing else needs installing. Moving the app updates it on the next launch.
+
+```bash
+danstack login                      # signs in through your browser (uses this app's server)
+danstack new --repo owner/name -m "Fix the flaky login test" --wait
+danstack new --repo owner/name --local -f brief.md   # run on this computer
+danstack list
+danstack show <id>                  # status and transcript
+danstack send <id> -m "Also update the docs" --wait
+danstack help
+```
+
+Browser sign-in uses the deployment's OAuth server with a loopback redirect. A workspace Owner first
+adds `https://<your web domain>/native-auth/cli/client.json` to the allowed apps in **Settings →
+Access tokens**. Without that, use `danstack login --with-token` and paste a token on stdin. The
+sign-in is saved in `~/.danstack-ai/cli/credentials.json`, readable only by you. `--json` prints
+machine-readable output, and exit codes are listed in `danstack help`.
+
 ## Development
 
 This app is not part of the root npm workspaces and has its own lockfile.

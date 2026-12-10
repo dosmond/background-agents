@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
@@ -14,6 +15,7 @@ import {
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { CLI_COMMAND_NAME, installCli } from "./cli-install";
 import { setUpLocalHost } from "./local-host-app";
 import {
   displayTitle,
@@ -294,6 +296,36 @@ function changeServer(): void {
   void mainWindow?.loadFile(path.join(__dirname, "setup.html"));
 }
 
+/** The bundled CLI's entry, inside the app (and its asar archive when packaged). */
+function cliScriptPath(): string {
+  return path.join(app.getAppPath(), "dist", "cli", "main.js");
+}
+
+function installCommandLineTool(): void {
+  const result = installCli(process.execPath, cliScriptPath());
+  if (!result) return;
+  if (result.kind === "occupied") {
+    void dialog.showMessageBox({
+      type: "warning",
+      message: `Another program is already installed as ${result.path}`,
+      detail: "Remove it, then install the command line tool again.",
+    });
+    return;
+  }
+  void dialog.showMessageBox({
+    message: `Installed the \`${CLI_COMMAND_NAME}\` command`,
+    detail: [
+      `It's at ${result.path}.`,
+      result.onPath
+        ? ""
+        : `Add ${path.dirname(result.path)} to your PATH if your shell can't find it.`,
+      `Then run \`${CLI_COMMAND_NAME} login\` and \`${CLI_COMMAND_NAME} help\`.`,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  });
+}
+
 function buildAppMenu(): void {
   const template: MenuItemConstructorOptions[] = [
     ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
@@ -307,6 +339,9 @@ function buildAppMenu(): void {
         },
         { label: "Change Server…", click: changeServer },
         { label: "Sessions on This Mac…", click: () => localHost?.openSettings() },
+        ...(process.platform === "win32"
+          ? []
+          : [{ label: "Install Command Line Tool…", click: installCommandLineTool }]),
         { type: "separator" },
         process.platform === "darwin" ? { role: "close" } : { role: "quit" },
       ],
@@ -429,6 +464,14 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     config = readConfig();
+    // Keep an installed `danstack` pointing at this copy of the app, which may have moved.
+    if (process.platform !== "win32") {
+      try {
+        installCli(process.execPath, cliScriptPath(), { refreshOnly: true });
+      } catch (error) {
+        console.warn("Could not refresh the danstack command", error);
+      }
+    }
     localHost = setUpLocalHost({
       origin: () => config.origin,
       showUrl: (url) => showWindow(url),

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CLI_LOOPBACK_REDIRECT_URI,
+  cliAuthConfig,
+  cliClientMetadata,
   MOBILE_APP_CALLBACK_URL,
   mobileAuthConfig,
   mobileCallbackTarget,
@@ -20,6 +23,26 @@ describe("mobileClientMetadata", () => {
     for (const uri of metadata.redirect_uris) {
       expect(new URL(uri).origin).toBe(new URL(metadata.client_id).origin);
     }
+  });
+});
+
+describe("cliClientMetadata", () => {
+  it("is a public client that receives the code on a loopback listener", () => {
+    const metadata = cliClientMetadata(ORIGIN, "Acme");
+    expect(metadata.client_id).toBe(`${ORIGIN}/native-auth/cli/client.json`);
+    expect(metadata.redirect_uris).toEqual([CLI_LOOPBACK_REDIRECT_URI]);
+    expect(new URL(CLI_LOOPBACK_REDIRECT_URI).hostname).toBe("127.0.0.1");
+    expect(metadata.token_endpoint_auth_method).toBe("none");
+    expect(metadata.scope.split(" ")).toContain("sessions.sandbox_access");
+  });
+
+  it("is named apart from the mobile app", () => {
+    expect(cliClientMetadata(ORIGIN, "Acme").client_id).not.toBe(
+      mobileClientMetadata(ORIGIN, "Acme").client_id
+    );
+    expect(cliAuthConfig(ORIGIN, "Acme", "https://cp.example/").clientId).toBe(
+      cliClientMetadata(ORIGIN, "Acme").client_id
+    );
   });
 });
 
