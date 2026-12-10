@@ -21,6 +21,7 @@ import { copyToClipboard } from "@/lib/format";
 import {
   buildSessionTimelineItems,
   isRenderableTimelineEvent,
+  eventKey,
   toolCallKey,
   type DirectTimelineEventType,
   type FlatTimelineItem,
@@ -86,6 +87,14 @@ export function SessionTimeline({
     () => buildSessionTimelineItems(events, pendingMessageIds),
     [events, pendingMessageIds]
   );
+  // What the session already had when it opened. Only text that arrives after that fades in, so
+  // opening a session, a reconnect or scrolling back through history never flashes.
+  const [history] = useState(() => ({
+    keys: new Set(events.map(eventKey)),
+    oldest: events.length > 0 ? Math.min(...events.map((event) => event.timestamp)) : Infinity,
+  }));
+  const isFresh = (event: SandboxEvent, key: string) =>
+    !history.keys.has(key) && event.timestamp >= history.oldest;
   const [expandedToolGroups, setExpandedToolGroups] = useState<Set<string>>(new Set());
   const [expandedToolCalls, setExpandedToolCalls] = useState<Set<string>>(new Set());
   const [expandedWorkGroups, setExpandedWorkGroups] = useState<Set<string>>(new Set());
@@ -219,6 +228,7 @@ export function SessionTimeline({
       <EventItem
         key={item.id}
         event={item.event}
+        animateIn={isFresh(item.event, item.id)}
         sessionId={sessionId}
         currentParticipantId={currentParticipantId}
         participantProfiles={participantProfiles}
@@ -338,6 +348,7 @@ function TimelineSkeleton() {
 
 type EventRendererProps = {
   event: RenderableTimelineEvent;
+  animateIn: boolean;
   sessionId: string;
   currentParticipantId: string | null;
   participantProfiles: Record<string, SessionParticipantProfile>;
@@ -583,7 +594,7 @@ function UserMessageEvent({
   );
 }
 
-function AssistantMessageEvent({ event, copied, onCopyContent }: EventRendererProps) {
+function AssistantMessageEvent({ event, animateIn, copied, onCopyContent }: EventRendererProps) {
   if (event.type !== "token") return null;
 
   return (
@@ -598,7 +609,7 @@ function AssistantMessageEvent({ event, copied, onCopyContent }: EventRendererPr
     >
       <SafeMarkdown
         content={event.content}
-        className="text-sm leading-6 [&>*]:animate-block-fade"
+        className={`text-sm leading-6${animateIn ? " [&>*]:animate-block-fade" : ""}`}
         linkMode="repositoryFiles"
         renderMermaid
       />
@@ -717,6 +728,7 @@ const eventRenderers = {
 
 export const EventItem = memo(function EventItem({
   event,
+  animateIn = false,
   sessionId,
   currentParticipantId,
   participantProfiles,
@@ -725,6 +737,8 @@ export const EventItem = memo(function EventItem({
   onOpenMedia,
 }: {
   event: SandboxEvent;
+  /** Fade the text in: it just arrived, rather than being shown from history. */
+  animateIn?: boolean;
   sessionId: string;
   currentParticipantId: string | null;
   participantProfiles: Record<string, SessionParticipantProfile>;
@@ -762,6 +776,7 @@ export const EventItem = memo(function EventItem({
 
   return render({
     event,
+    animateIn,
     sessionId,
     currentParticipantId,
     participantProfiles,

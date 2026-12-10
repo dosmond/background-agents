@@ -68,7 +68,7 @@ function taskKey(messageId: string, callId: string): string {
   return `${messageId}:${callId}`;
 }
 
-function eventKey(event: SandboxEvent): string {
+export function eventKey(event: SandboxEvent): string {
   if (event.type === "tool_call") return `tool:${toolCallKey(event)}`;
   const messageId = "messageId" in event ? event.messageId : undefined;
   const sandboxId = "sandboxId" in event ? event.sandboxId : undefined;
