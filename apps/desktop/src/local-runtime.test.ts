@@ -5,9 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { sessionFolders } from "./local-protocol";
 import {
   allocatePorts,
   findRunningSessions,
+  prepareFolders,
   pruneRuntimes,
   runtimeSourceStamp,
 } from "./local-runtime";
@@ -100,6 +102,24 @@ describe("findRunningSessions", () => {
     await expect(
       findRunningSessions(path.join(os.tmpdir(), "oi-missing-sessions-dir"), () => {})
     ).resolves.toEqual([]);
+  });
+});
+
+describe("prepareFolders", () => {
+  it("starts a new session empty, and keeps a returning one's checkout and state", async () => {
+    const sessionsDir = await mkdtemp(path.join(os.tmpdir(), "oi-folders-"));
+    dirs.push(sessionsDir);
+    const folders = sessionFolders(sessionsDir, "s1");
+    expect(await prepareFolders(folders)).toBe(false);
+
+    await writeFile(path.join(folders.workspace, "change.txt"), "uncommitted");
+    await writeFile(path.join(folders.state, "agent-session-id"), "abc");
+    await writeFile(path.join(folders.secrets, "token"), "secret");
+
+    expect(await prepareFolders(folders)).toBe(true);
+    expect(existsSync(path.join(folders.workspace, "change.txt"))).toBe(true);
+    expect(existsSync(path.join(folders.state, "agent-session-id"))).toBe(true);
+    expect(existsSync(path.join(folders.secrets, "token"))).toBe(false);
   });
 });
 
