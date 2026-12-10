@@ -16,7 +16,11 @@ import { Button, ErrorBanner, Mono } from "@/components/ui";
 import type { HarnessId, InstallationRepository } from "@/lib/api-types";
 import { useApi } from "@/lib/auth";
 import { HARNESS_LABELS, modelDisplayName } from "@/lib/format";
-import { createSessionErrorMessage, useSandboxBackendChoice } from "@/lib/sandbox-backend";
+import {
+  createSessionErrorMessage,
+  useMacOnline,
+  useSandboxBackendChoice,
+} from "@/lib/sandbox-backend";
 import { colors, radius, spacing } from "@/lib/theme";
 
 /** Harnesses offered here; Codex is left to the web app until it has a model picker of its own. */
@@ -27,9 +31,24 @@ function harnessRuns(harness: HarnessId, model: string): boolean {
   return harness === "claude" ? model.startsWith("anthropic/") : true;
 }
 
-function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress(): void }) {
+function Chip({
+  label,
+  selected,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  disabled?: boolean;
+  onPress(): void;
+}) {
   return (
-    <Pressable onPress={onPress} style={[styles.chip, selected && styles.chipSelected]}>
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityState={{ selected, disabled }}
+      style={[styles.chip, selected && styles.chipSelected, disabled && styles.chipDisabled]}
+    >
       <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{label}</Text>
     </Pressable>
   );
@@ -45,6 +64,8 @@ export default function NewSessionScreen() {
   const [harness, setHarness] = useState<HarnessId>("claude");
   const [model, setModel] = useState<string | null>(null);
   const [backend, setBackend] = useSandboxBackendChoice();
+  const macOffline = useMacOnline(api) === false;
+  const waitingForMac = backend === "local" && macOffline;
   const [prompt, setPrompt] = useState("");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +98,7 @@ export default function NewSessionScreen() {
   }, [repos, repoQuery]);
 
   const create = async () => {
-    if (!repo || !prompt.trim()) return;
+    if (!repo || !prompt.trim() || waitingForMac) return;
     setCreating(true);
     setError(null);
     try {
@@ -161,11 +182,16 @@ export default function NewSessionScreen() {
           <Chip
             label="This Mac"
             selected={backend === "local"}
+            disabled={macOffline && backend !== "local"}
             onPress={() => setBackend("local")}
           />
         </View>
-        {backend === "local" ? (
-          <Text style={styles.hint}>Your Mac needs to be awake with the desktop app open.</Text>
+        {macOffline ? (
+          <Text style={styles.hint}>
+            {waitingForMac
+              ? "Your Mac is offline. Open the desktop app on it, or choose Cloud."
+              : "Your Mac is offline."}
+          </Text>
         ) : null}
 
         <Text style={styles.label}>Agent</Text>
@@ -209,7 +235,7 @@ export default function NewSessionScreen() {
           title="Start session"
           onPress={create}
           loading={creating}
-          disabled={!repo || !prompt.trim()}
+          disabled={!repo || !prompt.trim() || waitingForMac}
           style={{ marginTop: spacing.lg }}
         />
       </ScrollView>
@@ -265,6 +291,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   chipSelected: { borderColor: colors.accent, backgroundColor: "rgba(215, 180, 122, 0.12)" },
+  chipDisabled: { opacity: 0.4 },
   chipText: { color: colors.textMuted, fontSize: 13, fontWeight: "600" },
   chipTextSelected: { color: colors.accent },
   prompt: {

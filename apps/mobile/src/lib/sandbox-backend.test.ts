@@ -6,7 +6,11 @@ import { createSessionErrorMessage } from "./sandbox-backend";
 vi.mock("expo-secure-store", () => ({}));
 
 describe("createSessionErrorMessage", () => {
-  const refused = new ApiError("Running a session on your computer requires sandbox access", 403);
+  const refused = new ApiError(
+    "You do not have permission to start sessions on your computer",
+    403,
+    "local_start_not_allowed"
+  );
 
   it("says to sign in again when the sign-in cannot start sessions on the Mac", () => {
     expect(createSessionErrorMessage(refused, "local")).toMatch(/sign in again/);

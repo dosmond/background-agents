@@ -37,10 +37,16 @@ export const PERSONAL_ACCESS_TOKEN_PERMISSION_COPY = {
     label: "Manage session lifecycle",
     description: "Stop, archive, rename, and restore sessions. Includes Read sessions.",
   },
+  "sessions.local_start": {
+    group: "sessions",
+    label: "Start sessions on your computer",
+    description: "Start sessions that run on your computer through the desktop app",
+  },
   "sessions.sandbox_access": {
     group: "sessions",
     label: "Access sandboxes",
-    description: "Reach a session's sandbox tools and preview tunnels",
+    description:
+      "Reach a session's sandbox tools and preview tunnels, and run sessions as your computer",
   },
   "sessions.export": {
     group: "sessions",

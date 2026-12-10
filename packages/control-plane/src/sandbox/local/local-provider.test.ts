@@ -173,7 +173,7 @@ describe("localSandboxRefusal", () => {
     spawnSource: undefined,
     ownerUserId: "owner-1",
     harness: "claude" as const,
-    canAccessSandboxes: true,
+    permissions: ["sessions.local_start" as const],
   };
 
   it("admits a person's own session with sandbox access", () => {
@@ -181,8 +181,14 @@ describe("localSandboxRefusal", () => {
     expect(localSandboxRefusal({ ...allowed, spawnSource: "user", harness: undefined })).toBeNull();
   });
 
-  it("requires sandbox access", () => {
-    expect(localSandboxRefusal({ ...allowed, canAccessSandboxes: false })?.status).toBe(403);
+  it("requires permission to start sessions on a computer", () => {
+    expect(localSandboxRefusal({ ...allowed, permissions: ["sessions.create"] })).toMatchObject({
+      status: 403,
+      code: "local_start_not_allowed",
+    });
+    expect(
+      localSandboxRefusal({ ...allowed, permissions: ["sessions.sandbox_access"] })
+    ).toBeNull();
   });
 
   it("refuses sessions nobody started by hand, owner-less sessions, and unsupported agents", () => {

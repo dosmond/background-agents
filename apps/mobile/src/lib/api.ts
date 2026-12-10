@@ -154,6 +154,10 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
         headers: { Authorization: `Bearer ${connection.token}` },
       };
     },
+    /** Whether the signed-in person's Mac is ready to run a session. */
+    getLocalHostStatus() {
+      return json<{ online: boolean }>(connection, "GET", "/local-host/status");
+    },
     listRepos() {
       return json<{ repos: InstallationRepository[] }>(connection, "GET", "/repos");
     },

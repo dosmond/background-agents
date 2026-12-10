@@ -899,7 +899,8 @@ Routes that accept tokens today are the ones the MCP server's tools and the nati
 - skill import and re-import, with their previews
 - reading one file of a session diff: `GET /sessions/:id/diff/:revisionId/files/:fileId`
 - reading a session's screenshots and videos: `GET /sessions/:id/media/:artifactId`
-- a computer collecting the sessions it should run: `POST /local-host/check-in`
+- a computer collecting the sessions it should run (`POST /local-host/check-in`, which needs
+  `sessions.sandbox_access`), and asking whether it is online (`GET /local-host/status`)
 
 #### Hosted MCP server
 

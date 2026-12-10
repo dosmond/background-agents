@@ -237,10 +237,14 @@ export async function handleCreateSession(
       spawnSource,
       ownerUserId: resolvedUserId,
       harness: body.harness,
-      canAccessSandboxes:
-        ctx.authorization?.permissions.includes("sessions.sandbox_access") ?? false,
+      permissions: ctx.authorization?.permissions ?? [],
     });
-    if (refusal) return Response.json({ error: refusal.message }, { status: refusal.status });
+    if (refusal) {
+      return Response.json(
+        { error: refusal.message, code: refusal.code },
+        { status: refusal.status }
+      );
+    }
   }
   const teamId = body.teamId ?? null;
   const team = await resolveCreationOwnerTeam(ctx, teamId);

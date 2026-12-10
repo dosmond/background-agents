@@ -1,8 +1,21 @@
 import type { HarnessId } from "@open-inspect/shared/harnesses";
+import type { PermissionId } from "@open-inspect/shared/rbac";
 import type { SpawnSource } from "@open-inspect/shared/types/sessions";
 
 /** Harnesses a local runner can start: their CLIs install per user, without the image's paths. */
 const LOCAL_HARNESSES: ReadonlySet<HarnessId> = new Set(["claude", "opencode"]);
+
+/**
+ * Any one of these lets a person start a session on their own computer. `sessions.local_start`
+ * does only that, so it is what the phone and command-line sign-ins hold. `sessions.sandbox_access`
+ * also lets its holder check in as the computer and receive sessions' environments.
+ */
+const LOCAL_START_PERMISSIONS: readonly PermissionId[] = [
+  "sessions.local_start",
+  "sessions.sandbox_access",
+];
+
+export const LOCAL_START_NOT_ALLOWED_CODE = "local_start_not_allowed";
 
 export interface LocalSandboxRequest {
   spawnSource: SpawnSource | undefined;
@@ -10,18 +23,17 @@ export interface LocalSandboxRequest {
   ownerUserId: string | null;
   harness: HarnessId | undefined;
   /**
-   * Whether the creator holds `sessions.sandbox_access`. A local sandbox hands its environment,
-   * secrets included, to the owner's computer, which that permission already exposes through a
-   * cloud sandbox's terminal; so it is the gate for the owner. Its agent also runs as the owner's
-   * account outside any sandbox, so no one else may prompt it: see
+   * The creator's effective permissions; see LOCAL_START_PERMISSIONS. A local sandbox's agent runs
+   * as the owner's account outside any sandbox, so no one else may prompt it: see
    * `LocalSessionPromptRefusedError` in session/message-queue.ts.
    */
-  canAccessSandboxes: boolean;
+  permissions: readonly PermissionId[];
 }
 
 export interface LocalSandboxRefusal {
   status: 400 | 403;
   message: string;
+  code?: typeof LOCAL_START_NOT_ALLOWED_CODE;
 }
 
 /**
@@ -30,10 +42,11 @@ export interface LocalSandboxRefusal {
  * to watch them, and an unresolved owner has no computer to run on.
  */
 export function localSandboxRefusal(request: LocalSandboxRequest): LocalSandboxRefusal | null {
-  if (!request.canAccessSandboxes) {
+  if (!LOCAL_START_PERMISSIONS.some((permission) => request.permissions.includes(permission))) {
     return {
       status: 403,
-      message: "Running a session on your computer requires sandbox access",
+      message: "You do not have permission to start sessions on your computer",
+      code: LOCAL_START_NOT_ALLOWED_CODE,
     };
   }
   if (request.spawnSource !== undefined && request.spawnSource !== "user") {

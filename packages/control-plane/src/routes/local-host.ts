@@ -39,7 +39,28 @@ async function handleCheckIn(
   return json({ commands });
 }
 
+/** Whether the caller's computer is ready to run a session, for offering that choice. */
+async function handleStatus(
+  _request: Request,
+  _env: Env,
+  _params: object,
+  ctx: Pick<UserRouteContext, "db"> & { principal: { userId: string } }
+): Promise<Response> {
+  return json({ online: await new LocalSandboxHostStore(ctx.db).isOnline(ctx.principal.userId) });
+}
+
 export const localHostRoutes = new Hono<ControlPlaneHonoEnv>();
+
+localHostRoutes.get(
+  "/local-host/status",
+  admit({
+    ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
+    authorization: requirePermission("sessions.create", { service: "deny" }),
+    personalAccessTokens: "accept",
+    cacheControl: "private, no-store",
+  }),
+  (c) => dispatch(c, handleStatus)
+);
 
 localHostRoutes.post(
   "/local-host/check-in",

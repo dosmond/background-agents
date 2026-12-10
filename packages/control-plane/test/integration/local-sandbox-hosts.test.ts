@@ -74,6 +74,72 @@ describe("POST /local-host/check-in", () => {
   });
 });
 
+describe("a sign-in that may only start sessions on a computer", () => {
+  const PHONE_GRANT = ["sessions.create", "sessions.local_start"] as const;
+
+  it("starts one there", async () => {
+    const token = await issueToken(OWNER, [...PHONE_GRANT]);
+
+    const response = await withToken(token, "/sessions", {
+      method: "POST",
+      body: {
+        title: "Local",
+        harness: "opencode",
+        model: TEST_MODELS.default,
+        sandboxBackend: "local",
+      },
+    });
+
+    expect(response.status).toBe(201);
+  });
+
+  it("cannot check in as that computer and collect its sessions", async () => {
+    const token = await issueToken(OWNER, [...PHONE_GRANT]);
+    const store = new LocalSandboxHostStore(env.DB);
+    await store.enqueue(OWNER, launch("a"));
+
+    const response = await withToken(token, "/local-host/check-in", {
+      method: "POST",
+      body: HOST,
+    });
+
+    expect(response.status).toBe(403);
+    await expect(store.checkIn(OWNER, HOST)).resolves.toEqual([launch("a")]);
+  });
+
+  it("is refused without either permission, with a code the app can act on", async () => {
+    const token = await issueToken(OWNER, ["sessions.create"]);
+
+    const response = await withToken(token, "/sessions", {
+      method: "POST",
+      body: { harness: "opencode", model: TEST_MODELS.default, sandboxBackend: "local" },
+    });
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ code: "local_start_not_allowed" });
+  });
+});
+
+describe("GET /local-host/status", () => {
+  it("says whether the caller's own computer has checked in", async () => {
+    const token = await issueToken(OWNER, ["sessions.create"]);
+    const store = new LocalSandboxHostStore(env.DB);
+    const status = async () => (await withToken(token, "/local-host/status")).json();
+
+    await store.checkIn(OTHER, HOST);
+    await expect(status()).resolves.toEqual({ online: false });
+
+    await store.checkIn(OWNER, HOST);
+    await expect(status()).resolves.toEqual({ online: true });
+  });
+
+  it("refuses a token that cannot create sessions", async () => {
+    const token = await issueToken(OWNER, ["sessions.read"]);
+
+    expect((await withToken(token, "/local-host/status")).status).toBe(403);
+  });
+});
+
 describe("LocalSandboxHostStore", () => {
   it("delivers a request only to its owner, and only once", async () => {
     const store = new LocalSandboxHostStore(env.DB);
