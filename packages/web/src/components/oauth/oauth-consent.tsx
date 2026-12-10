@@ -10,6 +10,8 @@ import {
 import {
   isPersonalAccessTokenGrantable,
   isPersonalAccessTokenReadOnlyPermission,
+  isPersonalAccessTokenShortLivedPermission,
+  PERSONAL_ACCESS_TOKEN_SHORT_LIVED_MAX_LIFETIME_DAYS,
   type PersonalAccessTokenGrantablePermission,
 } from "@open-inspect/shared/types/personal-access-tokens";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
@@ -91,6 +93,9 @@ export function OAuthConsent({
     [...selected].some((permission) => !isPersonalAccessTokenReadOnlyPermission(permission))
       ? consent.replaces
       : null;
+
+  // A grant that can change settings lives a day whatever is chosen (the server enforces it).
+  const shortLived = [...selected].some(isPersonalAccessTokenShortLivedPermission);
 
   const preset: Preset = sameSet(selected, readOnly)
     ? "read"
@@ -230,17 +235,24 @@ export function OAuthConsent({
 
         <fieldset>
           <legend className="text-sm font-medium text-foreground">Expires in</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {lifetimes.map((days) => (
-              <RadioCard
-                key={days}
-                name="oauth-lifetime"
-                label={lifetimeLabel(days)}
-                checked={expiresInDays === days}
-                onChange={() => setExpiresInDays(days)}
-              />
-            ))}
-          </div>
+          {shortLived ? (
+            <p className="mt-2 text-sm text-foreground">
+              {lifetimeLabel(PERSONAL_ACCESS_TOKEN_SHORT_LIVED_MAX_LIFETIME_DAYS)}, because this
+              access can change workspace settings.
+            </p>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {lifetimes.map((days) => (
+                <RadioCard
+                  key={days}
+                  name="oauth-lifetime"
+                  label={lifetimeLabel(days)}
+                  checked={expiresInDays === days}
+                  onChange={() => setExpiresInDays(days)}
+                />
+              ))}
+            </div>
+          )}
           <p className="mt-1 text-xs text-muted-foreground">
             The app has to sign in again after this. You can revoke it sooner in Settings, under
             Access tokens.

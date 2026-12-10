@@ -64,6 +64,17 @@ describe("remote sign-in", () => {
     await expect(finishRemoteLogin("again", file)).rejects.toThrow(/No sign-in is waiting/);
   });
 
+  it("asks only for the settings scopes on an admin sign-in, and marks its token", async () => {
+    stubFetch([{ access_token: "oi_pat_admin", expires_in: 86_400 }]);
+    const file = pendingFile();
+    const url = new URL(await startRemoteLogin(ORIGIN, file, { admin: true }));
+    expect(url.searchParams.get("scope")).toBe("integrations.read integrations.manage");
+    const before = Date.now();
+    const credentials = await finishRemoteLogin("code", file);
+    expect(credentials).toMatchObject({ token: "oi_pat_admin", admin: true });
+    expect(credentials.expiresAt).toBeGreaterThanOrEqual(before + 86_400_000);
+  });
+
   it("refuses an expired sign-in", async () => {
     stubFetch();
     const file = pendingFile();

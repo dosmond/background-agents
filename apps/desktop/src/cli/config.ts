@@ -14,6 +14,10 @@ export interface Credentials {
   appName: string;
   /** A personal access token (`oi_pat_…`). */
   token: string;
+  /** Set on an admin sign-in (`danstack login --admin`), whose token can change settings. */
+  admin?: true;
+  /** When the token stops working, in epoch milliseconds, when the server said. */
+  expiresAt?: number;
 }
 
 /** The folder the desktop app already keeps local sessions under (local-runtime.ts). */
@@ -38,6 +42,8 @@ export function readCredentials(file = credentialsPath()): Credentials | null {
         controlPlaneUrl: parsed.controlPlaneUrl,
         appName: typeof parsed.appName === "string" ? parsed.appName : "Danstack AI",
         token: parsed.token,
+        ...(parsed.admin === true ? { admin: true as const } : {}),
+        ...(typeof parsed.expiresAt === "number" ? { expiresAt: parsed.expiresAt } : {}),
       };
     }
   } catch {
@@ -55,6 +61,27 @@ export function writePrivateFile(file: string, contents: string): void {
 
 export function writeCredentials(credentials: Credentials, file = credentialsPath()): void {
   writePrivateFile(file, `${JSON.stringify(credentials, null, 2)}\n`);
+}
+
+/**
+ * The admin sign-in, kept apart from the everyday one: its token can change settings and lives a
+ * day at most, so it never replaces the sign-in sessions use.
+ */
+export function adminCredentialsPath(home = os.homedir()): string {
+  return path.join(dataDirectory(home), "cli", "admin-credentials.json");
+}
+
+/** The admin sign-in while it still works; an expired one is deleted and reads as none. */
+export function readAdminCredentials(
+  file = adminCredentialsPath(),
+  now = Date.now()
+): Credentials | null {
+  const credentials = readCredentials(file);
+  if (credentials && credentials.expiresAt !== undefined && credentials.expiresAt <= now) {
+    rmSync(file, { force: true });
+    return null;
+  }
+  return credentials;
 }
 
 /** A remote sign-in waiting for its code (`danstack login --remote`). */

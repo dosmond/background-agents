@@ -76,7 +76,8 @@ export async function authenticatePersonalAccessToken(
   const credential = await tokens.findByToken(token);
   if (!credential) return { kind: "rejected" };
   const policy = await policies.get();
-  if (personalAccessTokenEffectiveExpiry(credential, policy) <= now) return { kind: "rejected" };
+  const lifetime = { ...credential, permissions: credential.grant };
+  if (personalAccessTokenEffectiveExpiry(lifetime, policy) <= now) return { kind: "rejected" };
   if (!policy.enabled) return { kind: "disabled", scope: "tokens" };
   // A token issued through OAuth sign-in belongs to an app, so turning sign-in off stops it
   // everywhere, as does taking its app off the list of apps that may sign in.

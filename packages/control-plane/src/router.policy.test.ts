@@ -1027,6 +1027,7 @@ describe("personal access token reach", () => {
         "GET /automations/:id/invocations",
         "GET /automations/:id/runs/:runId",
         "GET /environments",
+        "GET /integration-settings/:id",
         "GET /local-host/status",
         "GET /me/teams",
         "GET /model-preferences",
@@ -1045,6 +1046,8 @@ describe("personal access token reach", () => {
         "POST /automations",
         "POST /automations/:id/trigger",
         "PATCH /sessions/:id/title",
+        "PUT /integration-settings/:id",
+        "DELETE /integration-settings/:id",
         "POST /local-host/check-in",
         "POST /sessions",
         "POST /sessions/:id/archive",
@@ -1069,6 +1072,23 @@ describe("personal access token reach", () => {
       kind: "active-user",
       allOf: [{ kind: "permission", permission: "sessions.sandbox_access" }],
     });
+  });
+
+  it("admits tokens to global integration settings only with the integration permissions", () => {
+    // The command line's admin sign-in changes settings with a token, which may hold
+    // integrations.manage for a day at most; per-repository and per-environment settings stay
+    // closed to tokens.
+    expect(routeFor("GET", "/integration-settings/:id")?.personalAccessTokens).toBe("accept");
+    for (const method of ["PUT", "DELETE"] as const) {
+      const route = routeFor(method, "/integration-settings/:id");
+      expect(route?.personalAccessTokens, method).toBe("accept");
+      expect(route?.authorization, method).toMatchObject({
+        allOf: [{ kind: "permission", permission: "integrations.manage" }],
+      });
+    }
+    expect(
+      routeFor("PUT", "/integration-settings/:id/repos/:owner/:name")?.personalAccessTokens
+    ).toBeUndefined();
   });
 
   it("admits tokens to the discovery reads every browser user has only for creating sessions", () => {

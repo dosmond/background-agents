@@ -10,10 +10,12 @@ import { parseArgs } from "node:util";
 import { defaultHarness, parseRepo } from "./args";
 import { ApiError, createApi, type Api, type SessionStatus } from "./api";
 import {
+  adminCredentialsPath,
   deleteCredentials,
   desktopAppOrigin,
   normalizeOrigin,
   pendingLoginPath,
+  readAdminCredentials,
   readCredentials,
   writeCredentials,
   type Credentials,
@@ -27,6 +29,13 @@ import {
   lastReply,
   sessionUrl,
 } from "./transcript";
+import {
+  formatResources,
+  parseResourceValue,
+  RESOURCE_FLAGS,
+  withResources,
+  type ResourceFlag,
+} from "./settings";
 
 /** How often `--wait` checks the session. */
 const WAIT_POLL_INTERVAL_MS = 3_000;
@@ -39,6 +48,8 @@ Usage:
   danstack login [--server <url>] [--with-token]   Sign in (browser, or a token on stdin)
   danstack login --remote [--server <url>]         Sign in by approving on another device;
   danstack login --code <code>                       then finish with the code it shows
+  danstack login --admin [--remote]                Admin sign-in for changing settings; lasts
+                                                     a day, and keeps your everyday sign-in
   danstack logout                                  Forget the saved sign-in
   danstack whoami                                  Show the server you're signed in to
   danstack repos                                   List repositories sessions can use
@@ -53,6 +64,10 @@ Usage:
   danstack stop <id>                               Stop the agent's current work
   danstack archive <id>                            Archive a session
   danstack open <id>                               Open the session in the browser
+  danstack settings sandbox [--cpu <cores>] [--memory <MiB>]
+               [--cpu-limit <cores>] [--memory-limit <MiB>]
+                                                   Show or change what each cloud sandbox
+                                                   reserves ("default" clears a value)
 
 Options:
   --json      Print machine-readable JSON (list, show, new, send, wait, repos)
@@ -151,6 +166,70 @@ function reportFinished(snapshot: Awaited<ReturnType<Api["getSession"]>>, json: 
   if (failed) throw new ExitError(snapshot.spawnError ?? "The session failed.", 4);
 }
 
+/** Check a new sign-in works, then keep it: the admin one apart from the everyday one. */
+async function saveSignIn(credentials: Credentials): Promise<void> {
+  if (credentials.admin) {
+    await createApi(credentials).getIntegrationSettings("sandbox");
+    writeCredentials(credentials, adminCredentialsPath());
+    const until = credentials.expiresAt
+      ? ` until ${new Date(credentials.expiresAt).toLocaleString()}`
+      : "";
+    out(
+      `Admin sign-in to ${credentials.appName} saved${until}. Your everyday sign-in is unchanged.`
+    );
+    return;
+  }
+  await createApi(credentials).listSessions({ limit: 1 });
+  writeCredentials(credentials);
+  out(`Signed in to ${credentials.appName} at ${credentials.webOrigin}.`);
+}
+
+const ADMIN_SIGN_IN_HINT =
+  "Changing settings needs an admin sign-in, which lasts a day: run `danstack login --admin`, or `danstack login --admin --remote` to approve it on another device.";
+
+async function settingsCommand(
+  positionals: string[],
+  values: Partial<Record<ResourceFlag, string>>,
+  json: boolean
+): Promise<void> {
+  const [integration] = positionals;
+  if (integration !== "sandbox") {
+    throw new UsageError("Usage: danstack settings sandbox [--cpu <cores>] [--memory <MiB>] ...");
+  }
+  const changes: Partial<Record<ResourceFlag, number | null>> = {};
+  for (const flag of Object.keys(RESOURCE_FLAGS) as ResourceFlag[]) {
+    const raw = values[flag];
+    if (raw === undefined) continue;
+    try {
+      changes[flag] = parseResourceValue(flag, raw);
+    } catch (error) {
+      throw new UsageError(error instanceof Error ? error.message : String(error));
+    }
+  }
+  const changing = Object.keys(changes).length > 0;
+  const admin = readAdminCredentials();
+  if (changing && !admin) throw new ExitError(ADMIN_SIGN_IN_HINT, 3);
+  const api = createApi(admin ?? requireCredentials());
+
+  try {
+    const { settings } = await api.getIntegrationSettings("sandbox");
+    if (!changing) {
+      if (json) printJson(settings?.defaults ?? {});
+      else out(formatResources(settings));
+      return;
+    }
+    const updated = withResources(settings, changes);
+    await api.setIntegrationSettings("sandbox", updated);
+    if (json) printJson(updated.defaults);
+    else out(`Saved. New cloud sandboxes reserve:\n${formatResources(updated)}`);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) {
+      throw new ExitError(`${error.message}\n${ADMIN_SIGN_IN_HINT}`, 1);
+    }
+    throw error;
+  }
+}
+
 async function run(argv: string[]): Promise<void> {
   const [command, ...rest] = argv;
   if (!command || command === "help" || command === "--help" || command === "-h") {
@@ -166,6 +245,11 @@ async function run(argv: string[]): Promise<void> {
         server: { type: "string" },
         "with-token": { type: "boolean" },
         remote: { type: "boolean" },
+        admin: { type: "boolean" },
+        cpu: { type: "string" },
+        memory: { type: "string" },
+        "cpu-limit": { type: "string" },
+        "memory-limit": { type: "string" },
         code: { type: "string" },
         json: { type: "boolean" },
         status: { type: "string" },
@@ -206,9 +290,7 @@ async function run(argv: string[]): Promise<void> {
     case "login": {
       if (values.code !== undefined) {
         const credentials = await finishRemoteLogin(values.code, pendingLoginPath());
-        await createApi(credentials).listSessions({ limit: 1 });
-        writeCredentials(credentials);
-        out(`Signed in to ${credentials.appName} at ${credentials.webOrigin}.`);
+        await saveSignIn(credentials);
         return;
       }
       const server = values.server ?? positionals[0] ?? desktopAppOrigin();
@@ -216,8 +298,12 @@ async function run(argv: string[]): Promise<void> {
         throw new UsageError("Which server? Run `danstack login --server <your web app address>`.");
       }
       const origin = normalizeOrigin(server);
+      const admin = Boolean(values.admin);
+      if (admin && values["with-token"]) {
+        throw new UsageError("An admin sign-in is approved in the browser; drop --with-token.");
+      }
       if (values.remote) {
-        const url = await startRemoteLogin(origin, pendingLoginPath());
+        const url = await startRemoteLogin(origin, pendingLoginPath(), { admin });
         out(
           `Open this link on any device and approve:\n${url}\n\nThen run \`danstack login --code <code>\` with the code it shows (within 10 minutes).`
         );
@@ -225,17 +311,20 @@ async function run(argv: string[]): Promise<void> {
       }
       const credentials = values["with-token"]
         ? await loginWithToken(origin, await readStdin())
-        : await loginWithBrowser(origin, err);
+        : await loginWithBrowser(origin, err, { admin });
       if (!credentials.token) throw new UsageError("No token on stdin.");
-      await createApi(credentials).listSessions({ limit: 1 });
-      writeCredentials(credentials);
-      out(`Signed in to ${credentials.appName} at ${origin}.`);
+      await saveSignIn(credentials);
       return;
     }
     case "logout":
       deleteCredentials();
+      deleteCredentials(adminCredentialsPath());
       out("Signed out. The token still works until you revoke it in Settings → Access tokens.");
       return;
+    case "settings": {
+      await settingsCommand(positionals, values, json);
+      return;
+    }
     case "whoami": {
       const credentials = requireCredentials();
       await createApi(credentials).listSessions({ limit: 1 });
