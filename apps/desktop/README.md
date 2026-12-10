@@ -100,11 +100,21 @@ danstack send <id> -m "Also update the docs" --wait
 danstack help
 ```
 
+Changing settings takes a separate admin sign-in, which lasts a day and leaves the everyday one
+alone:
+
+```bash
+danstack login --admin              # or --admin --remote to approve on your phone
+danstack settings sandbox           # what each cloud sandbox reserves
+danstack settings sandbox --cpu 1 --memory 2048   # "default" clears a value
+```
+
 Browser sign-in uses the deployment's OAuth server with a loopback redirect. A workspace Owner first
 adds `https://<your web domain>/native-auth/cli/client.json` to the allowed apps in **Settings →
 Access tokens**. Without that, use `danstack login --with-token` and paste a token on stdin. The
-sign-in is saved in `~/.danstack-ai/cli/credentials.json`, readable only by you. `--json` prints
-machine-readable output, and exit codes are listed in `danstack help`.
+sign-in is saved in `~/.danstack-ai/cli/credentials.json`, and the admin one in
+`admin-credentials.json` beside it, both readable only by you. `--json` prints machine-readable
+output, and exit codes are listed in `danstack help`.
 
 ## Development
 

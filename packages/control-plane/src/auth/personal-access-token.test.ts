@@ -191,6 +191,31 @@ describe("authenticatePersonalAccessToken", () => {
     ).resolves.toMatchObject({ kind: "authenticated" });
   });
 
+  it("ends a token that can change integration settings a day after issue", async () => {
+    const admin = {
+      ...credential,
+      createdAt: NOW - DAY_MS,
+      expiresAt: NOW + 30 * DAY_MS,
+      grant: ["integrations.read", "integrations.manage"] as const,
+    };
+    await expect(
+      authenticatePersonalAccessToken(
+        lookup({ ...admin, grant: [...admin.grant] }),
+        policy(),
+        TOKEN,
+        NOW
+      )
+    ).resolves.toEqual({ kind: "rejected" });
+    await expect(
+      authenticatePersonalAccessToken(
+        lookup({ ...admin, grant: [...admin.grant] }),
+        policy(),
+        TOKEN,
+        NOW - 1
+      )
+    ).resolves.toMatchObject({ kind: "authenticated" });
+  });
+
   it("narrows an existing grant to the policy's permission ceiling", async () => {
     await expect(
       authenticatePersonalAccessToken(

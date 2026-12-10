@@ -67,6 +67,12 @@ export interface CreateSessionInput {
   sandboxBackend?: "cloud" | "local";
 }
 
+/** An integration's global settings; the tool edits only `defaults` and passes the rest through. */
+export interface IntegrationSettings {
+  defaults?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -137,6 +143,16 @@ export function createApi(connection: ApiConnection, fetcher: typeof fetch = fet
     },
     archive(sessionId: string) {
       return json<unknown>("POST", `/sessions/${id(sessionId)}/archive`, {});
+    },
+    getIntegrationSettings(integrationId: string) {
+      return json<{ integrationId: string; settings: IntegrationSettings | null }>(
+        "GET",
+        `/integration-settings/${id(integrationId)}`
+      );
+    },
+    /** Replaces the integration's global settings; read them first to change one field. */
+    setIntegrationSettings(integrationId: string, settings: IntegrationSettings) {
+      return json<unknown>("PUT", `/integration-settings/${id(integrationId)}`, { settings });
     },
     listRepos() {
       return json<{ repos: Repository[] }>("GET", "/repos");

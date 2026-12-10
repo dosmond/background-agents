@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import {
   createPersonalAccessTokenRequestSchema,
   type PersonalAccessTokenPolicy,
+  personalAccessTokenGrantLifetimeDays,
 } from "@open-inspect/shared/types/personal-access-tokens";
 import {
   refuseTokenGrant,
@@ -86,7 +87,9 @@ async function handleIssueToken(
     userId: ctx.principal.userId,
     name: parsed.name,
     permissions: parsed.permissions,
-    expiresAt: now + parsed.expiresInDays * MS_PER_DAY,
+    expiresAt:
+      now +
+      personalAccessTokenGrantLifetimeDays(parsed.permissions, parsed.expiresInDays) * MS_PER_DAY,
     now,
     requestId: ctx.request_id,
     policyRevision: policy.revision,

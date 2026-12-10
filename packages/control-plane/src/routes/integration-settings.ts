@@ -585,10 +585,6 @@ const INTEGRATIONS_READ = admit({
   ...GITHUB_USER_OR_SERVICE_ROUTE,
   authorization: requirePermission("integrations.read"),
 });
-const INTEGRATIONS_MANAGE = admit({
-  ...GITHUB_USER_OR_SERVICE_ROUTE,
-  authorization: requirePermission("integrations.manage"),
-});
 const REPO_SETTINGS_MANAGE = admit({
   ...GITHUB_USER_OR_SERVICE_ROUTE,
   authorization: requirePermission("repositories.settings.manage"),
@@ -614,13 +610,22 @@ integrationSettingsRoutes.get(
         { service: "linear-bot", pathParams: { id: "linear" } },
       ],
     }),
+    personalAccessTokens: "accept",
   }),
   (c) => dispatch(c, handleGetIntegrationSettings)
 );
-integrationSettingsRoutes.put("/integration-settings/:id", INTEGRATIONS_MANAGE, (c) =>
+// Global settings also take a personal access token, which may hold `integrations.manage` only
+// for a short while (PERSONAL_ACCESS_TOKEN_SHORT_LIVED_MAX_LIFETIME_DAYS): the command line's
+// admin sign-in changes them this way.
+const GLOBAL_INTEGRATIONS_MANAGE = admit({
+  ...GITHUB_USER_OR_SERVICE_ROUTE,
+  authorization: requirePermission("integrations.manage"),
+  personalAccessTokens: "accept",
+});
+integrationSettingsRoutes.put("/integration-settings/:id", GLOBAL_INTEGRATIONS_MANAGE, (c) =>
   dispatch(c, handleSetIntegrationSettings)
 );
-integrationSettingsRoutes.delete("/integration-settings/:id", INTEGRATIONS_MANAGE, (c) =>
+integrationSettingsRoutes.delete("/integration-settings/:id", GLOBAL_INTEGRATIONS_MANAGE, (c) =>
   dispatch(c, handleDeleteIntegrationSettings)
 );
 // Integration settings — per-repo

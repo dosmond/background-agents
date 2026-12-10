@@ -28,6 +28,17 @@ export interface CliAuthConfig {
   scope: string;
 }
 
+/**
+ * What an admin sign-in asks for, and nothing else: reading and changing integration settings.
+ * The server lets a token hold `integrations.manage` for a day at most.
+ */
+export const ADMIN_SCOPES = ["integrations.read", "integrations.manage"] as const;
+
+/** The sign-in settings asking for the admin scopes instead of the everyday grant. */
+export function withAdminScope(config: CliAuthConfig): CliAuthConfig {
+  return { ...config, scope: ADMIN_SCOPES.join(" ") };
+}
+
 export async function fetchCliAuthConfig(webOrigin: string): Promise<CliAuthConfig> {
   const response = await fetch(`${webOrigin}/native-auth/cli/config`, {
     headers: { Accept: "application/json" },
@@ -125,9 +136,11 @@ function receiveAuthorizationResponse(
 
 export async function loginWithBrowser(
   webOrigin: string,
-  log: (line: string) => void
+  log: (line: string) => void,
+  options: { admin?: boolean } = {}
 ): Promise<Credentials> {
-  const config = await fetchCliAuthConfig(webOrigin);
+  const fetched = await fetchCliAuthConfig(webOrigin);
+  const config = options.admin ? withAdminScope(fetched) : fetched;
   const pkce = createPkcePair();
   const state = base64url(randomBytes(16));
   let redirectUri = "";
@@ -156,7 +169,7 @@ export async function loginWithBrowser(
   const code = params.get("code");
   if (!code) throw new Error("Sign-in returned no authorization code.");
 
-  return exchangeCode(webOrigin, config, code, redirectUri, pkce.verifier);
+  return exchangeCode(webOrigin, config, code, redirectUri, pkce.verifier, options.admin);
 }
 
 async function exchangeCode(
@@ -164,7 +177,8 @@ async function exchangeCode(
   config: CliAuthConfig,
   code: string,
   redirectUri: string,
-  verifier: string
+  verifier: string,
+  admin = false
 ): Promise<Credentials> {
   const response = await fetch(config.tokenEndpoint, {
     method: "POST",
@@ -180,6 +194,7 @@ async function exchangeCode(
   });
   const body = (await response.json().catch(() => ({}))) as {
     access_token?: string;
+    expires_in?: number;
     error?: string;
     error_description?: string;
   };
@@ -191,6 +206,10 @@ async function exchangeCode(
     controlPlaneUrl: config.controlPlaneUrl,
     appName: config.appName,
     token: body.access_token,
+    ...(admin ? { admin: true as const } : {}),
+    ...(typeof body.expires_in === "number"
+      ? { expiresAt: Date.now() + body.expires_in * 1000 }
+      : {}),
   };
 }
 
@@ -204,14 +223,21 @@ interface PendingLogin {
   redirectUri: string;
   verifier: string;
   expiresAt: number;
+  /** An admin sign-in (`danstack login --admin --remote`). */
+  admin?: boolean;
 }
 
 /**
  * Step one of signing in from another device: returns the link to open there. Its approval page
  * shows a one-time code, which `finishRemoteLogin` exchanges using the verifier saved here.
  */
-export async function startRemoteLogin(webOrigin: string, pendingFile: string): Promise<string> {
-  const config = await fetchCliAuthConfig(webOrigin);
+export async function startRemoteLogin(
+  webOrigin: string,
+  pendingFile: string,
+  options: { admin?: boolean } = {}
+): Promise<string> {
+  const fetched = await fetchCliAuthConfig(webOrigin);
+  const config = options.admin ? withAdminScope(fetched) : fetched;
   if (!config.remoteRedirectUri) {
     throw new Error(`${webOrigin} does not support signing in from another device yet.`);
   }
@@ -222,6 +248,7 @@ export async function startRemoteLogin(webOrigin: string, pendingFile: string): 
     redirectUri: config.remoteRedirectUri,
     verifier: pkce.verifier,
     expiresAt: Date.now() + REMOTE_LOGIN_TTL_MS,
+    ...(options.admin ? { admin: true } : {}),
   };
   writePrivateFile(pendingFile, JSON.stringify(pending));
   return authorizationUrl(
@@ -248,7 +275,8 @@ export async function finishRemoteLogin(code: string, pendingFile: string): Prom
     pending.config,
     code.trim(),
     pending.redirectUri,
-    pending.verifier
+    pending.verifier,
+    pending.admin === true
   );
 }
 

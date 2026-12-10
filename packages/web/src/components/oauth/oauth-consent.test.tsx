@@ -93,6 +93,23 @@ describe("OAuthConsent", () => {
     );
   });
 
+  it("says a grant that can change settings lasts a day instead of offering lifetimes", () => {
+    render(
+      <OAuthConsent
+        consent={{
+          ...CONSENT,
+          requested: ["integrations.read", "integrations.manage"],
+          grantable: [...CONSENT.grantable, "integrations.read", "integrations.manage"],
+        }}
+        request={REQUEST}
+      />
+    );
+    expect(
+      screen.getByText(/1 day, because this access can change workspace settings/)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /30 days/ })).not.toBeInTheDocument();
+  });
+
   it("offers a hand-off choice that starts and prompts sessions", async () => {
     fetchMock.mockResolvedValue(Response.json({ redirectUrl: "https://client.example/callback" }));
     const user = userEvent.setup();

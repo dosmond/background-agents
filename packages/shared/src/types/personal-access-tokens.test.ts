@@ -17,7 +17,10 @@ import {
   createPersonalAccessTokenRequestSchema,
   isPersonalAccessTokenFormat,
   isPersonalAccessTokenGrantable,
+  isPersonalAccessTokenShortLivedPermission,
   personalAccessTokenEffectiveExpiry,
+  personalAccessTokenGrantLifetimeDays,
+  PERSONAL_ACCESS_TOKEN_SHORT_LIVED_MAX_LIFETIME_DAYS,
   personalAccessTokenMaxLifetimeDays,
   personalAccessTokenPolicyAllows,
   personalAccessTokenPolicySchema,
@@ -52,12 +55,37 @@ describe("personal access token grantability", () => {
     "repositories.secrets.manage",
     "environments.secrets.manage",
     "provider_accounts.manage",
-    "integrations.manage",
     "mcp_servers.manage",
     "workspace.personal_access_tokens.manage",
   ] as const)("withholds workspace administration: %s", (permission) => {
     expect(isPersonalAccessTokenGrantable(permission)).toBe(false);
     expect(PERSONAL_ACCESS_TOKEN_GRANTABLE_PERMISSIONS).not.toContain(permission);
+  });
+
+  it("grants changing integration settings only short-lived", () => {
+    expect(isPersonalAccessTokenGrantable("integrations.manage")).toBe(true);
+    expect(isPersonalAccessTokenShortLivedPermission("integrations.manage")).toBe(true);
+    expect(isPersonalAccessTokenShortLivedPermission("integrations.read")).toBe(false);
+    expect(PERSONAL_ACCESS_TOKEN_SHORT_LIVED_MAX_LIFETIME_DAYS).toBe(1);
+  });
+
+  it("caps the lifetime of a grant that names a short-lived permission", () => {
+    expect(personalAccessTokenGrantLifetimeDays(["sessions.read"], 30)).toBe(30);
+    expect(
+      personalAccessTokenGrantLifetimeDays(["integrations.read", "integrations.manage"], 30)
+    ).toBe(1);
+  });
+
+  it("ends a short-lived grant a day after issue, whatever expiry it was stored with", () => {
+    const day = 24 * 60 * 60 * 1000;
+    const policy = { enabled: true, maxLifetimeDays: null, allowedPermissions: null };
+    const token = { createdAt: 0, expiresAt: 90 * day };
+    expect(
+      personalAccessTokenEffectiveExpiry({ ...token, permissions: ["integrations.manage"] }, policy)
+    ).toBe(day);
+    expect(
+      personalAccessTokenEffectiveExpiry({ ...token, permissions: ["sessions.read"] }, policy)
+    ).toBe(90 * day);
   });
 
   it("lets a token hold every permission the built-in viewer role has", () => {

@@ -557,9 +557,14 @@ permission as soon as its owner does, and a suspended owner's tokens are refused
   administrator's token cannot reach private sessions. A session a token creates includes the
   owner's personal memory only when the token holds `memories.manage_own`, and it follows the
   workspace's provider setting for automated use.
-- Workspace management permissions (members, roles, secrets, integrations, and settings) are
-  withheld from tokens, and the token routes accept only a browser session, so a token can never
-  issue or revoke tokens. A token's `skills.manage` also needs `skills.read`.
+- Workspace management permissions (members, roles, secrets, and settings) are withheld from tokens,
+  and the token routes accept only a browser session, so a token can never issue or revoke tokens. A
+  token's `skills.manage` also needs `skills.read`.
+- One administrative permission is short-lived instead: `integrations.manage`, for changing global
+  integration settings (`GET`, `PUT` and `DELETE /integration-settings/:id`) from the command line.
+  A token whose grant names it lives at most a day, however long it was asked to; the consent page
+  says so, and authentication enforces it on tokens already issued. Repository and environment
+  overrides stay closed to tokens.
 - Holders of `workspace.personal_access_tokens.manage` (Owners and Administrators by default; it can
   be added to a custom role) set the workspace token policy under **Settings > API policy**: turn
   tokens off, turn MCP clients or OAuth sign-in off, choose which apps can sign in with OAuth, cap

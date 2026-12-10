@@ -158,6 +158,12 @@ export const PERSONAL_ACCESS_TOKEN_PERMISSION_COPY = {
     label: "Read roles",
     description: "List workspace roles and their permissions",
   },
+  "integrations.manage": {
+    group: "workspace",
+    label: "Change integration settings",
+    description:
+      "Change workspace integration settings, such as the CPU and memory sandboxes reserve. A token with this lasts a day",
+  },
   "integrations.read": {
     group: "workspace",
     label: "Read integration settings",

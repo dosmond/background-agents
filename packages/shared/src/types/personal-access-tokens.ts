@@ -48,6 +48,10 @@ export function isPersonalAccessTokenFormat(value: string): boolean {
  * withheld: a long-lived bearer credential is the wrong place for those, and none of them is
  * needed to read or drive work. Withholding a permission later also disables it in every grant
  * that already names it.
+ *
+ * `short-lived` marks administration a token may hold only briefly: changing integration settings,
+ * such as a sandbox's CPU and memory, from the command line. A grant that names one lives at most
+ * PERSONAL_ACCESS_TOKEN_SHORT_LIVED_MAX_LIFETIME_DAYS, however long it was asked to.
  */
 export const PERSONAL_ACCESS_TOKEN_GRANTABILITY = {
   "analytics.read": "grantable",
@@ -66,7 +70,7 @@ export const PERSONAL_ACCESS_TOKEN_GRANTABILITY = {
   "environments.use": "grantable",
   "global_secrets.manage": "withheld",
   "image_builds.read": "grantable",
-  "integrations.manage": "withheld",
+  "integrations.manage": "short-lived",
   "integrations.read": "grantable",
   "mcp_servers.manage": "withheld",
   "mcp_servers.read": "grantable",
@@ -99,13 +103,12 @@ export const PERSONAL_ACCESS_TOKEN_GRANTABILITY = {
   "workspace.personal_access_tokens.manage": "withheld",
   "workspace.roles.read": "grantable",
   "workspace.transfer_ownership": "withheld",
-} as const satisfies Record<PermissionId, "grantable" | "withheld">;
+} as const satisfies Record<PermissionId, "grantable" | "short-lived" | "withheld">;
 
 /** A permission a personal access token may be granted. */
 export type PersonalAccessTokenGrantablePermission = {
-  [
-    Permission in PermissionId
-  ]: (typeof PERSONAL_ACCESS_TOKEN_GRANTABILITY)[Permission] extends "grantable"
+  [Permission in PermissionId]: (typeof PERSONAL_ACCESS_TOKEN_GRANTABILITY)[Permission] extends
+    "grantable" | "short-lived"
     ? Permission
     : never;
 }[PermissionId];
@@ -114,7 +117,30 @@ export type PersonalAccessTokenGrantablePermission = {
 export function isPersonalAccessTokenGrantable(
   permission: PermissionId
 ): permission is PersonalAccessTokenGrantablePermission {
-  return PERSONAL_ACCESS_TOKEN_GRANTABILITY[permission] === "grantable";
+  const grantability = PERSONAL_ACCESS_TOKEN_GRANTABILITY[permission];
+  return grantability === "grantable" || grantability === "short-lived";
+}
+
+/** Whether a permission makes any grant that names it short-lived. */
+export function isPersonalAccessTokenShortLivedPermission(permission: PermissionId): boolean {
+  return PERSONAL_ACCESS_TOKEN_GRANTABILITY[permission] === "short-lived";
+}
+
+/** The longest a grant naming a short-lived permission lives, in days. */
+export const PERSONAL_ACCESS_TOKEN_SHORT_LIVED_MAX_LIFETIME_DAYS = 1;
+
+/**
+ * How many days a grant lives when `requestedDays` were asked for: the request, or
+ * PERSONAL_ACCESS_TOKEN_SHORT_LIVED_MAX_LIFETIME_DAYS when the grant names a short-lived
+ * permission and asked for longer.
+ */
+export function personalAccessTokenGrantLifetimeDays(
+  permissions: readonly PermissionId[],
+  requestedDays: number
+): number {
+  return permissions.some(isPersonalAccessTokenShortLivedPermission)
+    ? Math.min(requestedDays, PERSONAL_ACCESS_TOKEN_SHORT_LIVED_MAX_LIFETIME_DAYS)
+    : requestedDays;
 }
 
 /**
@@ -134,6 +160,7 @@ export const PERSONAL_ACCESS_TOKEN_PERMISSION_ACCESS = {
   "environments.read": "read",
   "environments.use": "write",
   "image_builds.read": "read",
+  "integrations.manage": "write",
   "integrations.read": "read",
   "mcp_servers.read": "read",
   "memories.manage_own": "write",
@@ -462,17 +489,23 @@ export function personalAccessTokenOAuthClientIds(
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
- * When a token stops working: its own expiry, or sooner when the policy caps lifetimes below it.
- * Authentication refuses a token from this moment, and token lists show it as the expiry.
+ * When a token stops working: its own expiry, or sooner when the policy caps lifetimes below it or
+ * its grant names a short-lived permission. Authentication refuses a token from this moment, and
+ * token lists show it as the expiry.
  */
 export function personalAccessTokenEffectiveExpiry(
-  token: { readonly createdAt: number; readonly expiresAt: number },
+  token: {
+    readonly createdAt: number;
+    readonly expiresAt: number;
+    readonly permissions?: readonly PermissionId[];
+  },
   policy: PersonalAccessTokenPolicy
 ): number {
-  return Math.min(
-    token.expiresAt,
-    token.createdAt + personalAccessTokenMaxLifetimeDays(policy) * MS_PER_DAY
+  const lifetimeDays = personalAccessTokenGrantLifetimeDays(
+    token.permissions ?? [],
+    personalAccessTokenMaxLifetimeDays(policy)
   );
+  return Math.min(token.expiresAt, token.createdAt + lifetimeDays * MS_PER_DAY);
 }
 
 /** Whether the policy lets a token hold a permission. Withheld permissions are never allowed. */
