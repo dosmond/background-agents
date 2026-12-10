@@ -46,11 +46,20 @@ export function readCredentials(file = credentialsPath()): Credentials | null {
   return null;
 }
 
-/** Saved readable by this user only, like other CLIs' token files. */
-export function writeCredentials(credentials: Credentials, file = credentialsPath()): void {
+/** Write a file readable by this user only, like other CLIs' token files. */
+export function writePrivateFile(file: string, contents: string): void {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(file, `${JSON.stringify(credentials, null, 2)}\n`, { mode: 0o600 });
+  writeFileSync(file, contents, { mode: 0o600 });
   chmodSync(file, 0o600);
+}
+
+export function writeCredentials(credentials: Credentials, file = credentialsPath()): void {
+  writePrivateFile(file, `${JSON.stringify(credentials, null, 2)}\n`);
+}
+
+/** A remote sign-in waiting for its code (`danstack login --remote`). */
+export function pendingLoginPath(home = os.homedir()): string {
+  return path.join(dataDirectory(home), "cli", "pending-login.json");
 }
 
 export function deleteCredentials(file = credentialsPath()): void {
