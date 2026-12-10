@@ -9,19 +9,21 @@ differs.
 
 1. **Choosing it.** `POST /sessions` accepts `sandboxBackend: "local"` (default `"cloud"`). The
    session's Durable Object records it in `session.sandbox_backend`; it never changes afterward.
-2. **Who may.** The caller needs `sessions.sandbox_access`, the permission that already reaches a
-   cloud sandbox's terminal and environment. Only sessions a person starts themselves qualify (not
-   automations or bots), the session must have an owner, and the agent must be Claude or OpenCode.
-   See `packages/control-plane/src/sandbox/local/admission.ts`.
+2. **Who may.** The caller needs `sessions.local_start` or `sessions.sandbox_access`. Only sessions
+   a person starts themselves qualify (not automations or bots), the session must have an owner, and
+   the agent must be Claude or OpenCode. See
+   `packages/control-plane/src/sandbox/local/admission.ts`. A client can ask whether the computer is
+   ready with `GET /local-host/status`.
 3. **Launching.** When the session needs a sandbox, `LocalSandboxProvider` checks that the owner's
    computer checked in within `LOCAL_HOST_ONLINE_WINDOW_MS`. If it did not, the launch fails at once
    with a message asking the owner to open the desktop app. Otherwise it stores the sandbox
    environment behind a single-use bootstrap token (as the EC2 provider does) and queues a launch
    request in D1 (`local_sandbox_commands`) for that owner.
 4. **Collecting.** The desktop app calls `POST /local-host/check-in` every few seconds with the
-   owner's personal access token. Each call marks the computer online (`local_sandbox_hosts`) and
-   atomically takes the owner's queued requests, oldest first. A request is delivered at most once
-   and expires after `LOCAL_COMMAND_TTL_MS`.
+   owner's personal access token, which needs `sessions.sandbox_access`: a check-in receives the
+   session's environment, so the phone and command-line sign-ins are not given it. Each call marks
+   the computer online (`local_sandbox_hosts`) and atomically takes the owner's queued requests,
+   oldest first. A request is delivered at most once and expires after `LOCAL_COMMAND_TTL_MS`.
 5. **Running.** For a launch, the desktop app redeems the bootstrap token at
    `POST /sessions/:id/sandbox-bootstrap` and starts the sandbox runtime with that environment plus
    `OPENINSPECT_LOCAL_SANDBOX=true`, `OPENINSPECT_WORKSPACE_DIR` and `OPENINSPECT_SECRETS_DIR`
@@ -49,4 +51,4 @@ differs.
 ## Deploying
 
 Apply D1 migration `0116_local_sandbox_hosts.sql`. There is no setting to turn on: the feature is
-gated by `sessions.sandbox_access` and by the owner running the desktop app.
+gated by the permissions above and by the owner running the desktop app.

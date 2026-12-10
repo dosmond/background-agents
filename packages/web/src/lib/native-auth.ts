@@ -43,8 +43,8 @@ const NATIVE_APP_SCOPE = [
   "sessions.lifecycle",
   "repositories.read",
   "repositories.use",
-  // Running a session on the person's own computer.
-  "sessions.sandbox_access",
+  // Not sessions.sandbox_access: that would also let this sign-in pose as the person's computer.
+  "sessions.local_start",
 ].join(" ");
 
 export const NATIVE_AUTH_RESPONSE_HEADERS = {

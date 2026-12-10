@@ -37,7 +37,8 @@ describe("cliClientMetadata", () => {
     ]);
     expect(new URL(CLI_LOOPBACK_REDIRECT_URI).hostname).toBe("127.0.0.1");
     expect(metadata.token_endpoint_auth_method).toBe("none");
-    expect(metadata.scope.split(" ")).toContain("sessions.sandbox_access");
+    expect(metadata.scope.split(" ")).toContain("sessions.local_start");
+    expect(metadata.scope.split(" ")).not.toContain("sessions.sandbox_access");
   });
 
   it("is named apart from the mobile app", () => {
@@ -77,8 +78,9 @@ describe("mobileAuthConfig", () => {
       tokenEndpoint: `${ORIGIN}/oauth/token`,
     });
     expect(config.scope.split(" ")).toContain("sessions.read");
-    // Starting sessions on the person's own computer from the phone.
-    expect(config.scope.split(" ")).toContain("sessions.sandbox_access");
+    // Starting sessions on the person's own computer, without being able to pose as it.
+    expect(config.scope.split(" ")).toContain("sessions.local_start");
+    expect(config.scope.split(" ")).not.toContain("sessions.sandbox_access");
   });
 });
 

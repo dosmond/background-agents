@@ -1,24 +1,15 @@
 import { Image } from "expo-image";
 import { useState } from "react";
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ZoomableImage } from "@/components/zoomable-image";
 import { useApi } from "@/lib/auth";
 import { colors, radius, spacing } from "@/lib/theme";
 import type { TimelineItem } from "@/lib/timeline";
 
 export type MediaItem = Extract<TimelineItem, { kind: "media" }>;
-
-/** How much wider than the screen a zoomed screenshot is drawn. */
-const ZOOM_FACTOR = 3;
 
 /** A screenshot or video the agent captured, as it appears in the conversation. */
 export function MediaCard({
@@ -68,7 +59,7 @@ export function MediaCard({
   );
 }
 
-/** A screenshot full screen. Tap it to zoom in and drag around, and tap again to fit it. */
+/** A screenshot full screen, to pinch, drag, or double-tap into. */
 export function MediaViewer({
   sessionId,
   item,
@@ -80,29 +71,13 @@ export function MediaViewer({
 }) {
   const { api } = useApi();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const [zoomed, setZoomed] = useState(false);
-  const [aspectRatio, setAspectRatio] = useState<number | null>(null);
-
-  const image = (
-    <Image
-      source={api.mediaSource(sessionId, item.artifactId)}
-      cachePolicy="memory"
-      contentFit="contain"
-      style={
-        zoomed && aspectRatio
-          ? { width: width * ZOOM_FACTOR, height: (width * ZOOM_FACTOR) / aspectRatio }
-          : StyleSheet.absoluteFill
-      }
-      onLoad={({ source }) => {
-        if (source.height) setAspectRatio(source.width / source.height);
-      }}
-    />
-  );
 
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <View style={[styles.viewer, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      {/* A modal is its own native window on Android, so gestures need their own root in it. */}
+      <GestureHandlerRootView
+        style={[styles.viewer, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
+      >
         <View style={styles.viewerHeader}>
           <Text style={styles.viewerCaption} numberOfLines={2}>
             {item.caption}
@@ -111,18 +86,8 @@ export function MediaViewer({
             <Text style={styles.close}>✕</Text>
           </Pressable>
         </View>
-        {zoomed && aspectRatio ? (
-          <ScrollView contentContainerStyle={styles.zoomContent} nestedScrollEnabled>
-            <ScrollView horizontal nestedScrollEnabled>
-              <Pressable onPress={() => setZoomed(false)}>{image}</Pressable>
-            </ScrollView>
-          </ScrollView>
-        ) : (
-          <Pressable style={{ flex: 1 }} onPress={() => setZoomed(true)}>
-            {image}
-          </Pressable>
-        )}
-      </View>
+        <ZoomableImage source={api.mediaSource(sessionId, item.artifactId)} />
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -159,5 +124,4 @@ const styles = StyleSheet.create({
   },
   viewerCaption: { flex: 1, color: colors.text, fontSize: 14 },
   close: { color: colors.textMuted, fontSize: 20 },
-  zoomContent: { flexGrow: 1, justifyContent: "center" },
 });

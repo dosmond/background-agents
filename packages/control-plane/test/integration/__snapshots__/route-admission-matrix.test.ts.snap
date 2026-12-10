@@ -296,6 +296,7 @@ exports[`route admission matrix > admits the workspace owner through every brows
   "GET /settings/personal-access-tokens owner=200",
   "DELETE /settings/personal-access-tokens/:id owner=404",
   "DELETE /members/:id/personal-access-tokens owner=200",
+  "GET /local-host/status owner=200",
   "POST /local-host/check-in owner=400",
 ]
 `;
@@ -587,6 +588,7 @@ exports[`route admission matrix > rejects every credentialed route anonymously b
   "GET /settings/personal-access-tokens anonymous=401",
   "DELETE /settings/personal-access-tokens/:id anonymous=401",
   "DELETE /members/:id/personal-access-tokens anonymous=401",
+  "GET /local-host/status anonymous=401",
   "POST /local-host/check-in anonymous=401",
 ]
 `;
