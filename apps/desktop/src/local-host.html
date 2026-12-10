@@ -127,6 +127,17 @@
         </div>
         <input id="enabled" type="checkbox" aria-label="Run sessions on this Mac" />
       </div>
+      <div class="row">
+        <div>
+          <div>Full access</div>
+          <div class="status">
+            Agents use your home folder, PATH, tools and their logins, your Claude login and
+            ~/.claude, with no time limit, like Claude Code in your terminal. Off: each session gets
+            an empty home folder and a two-hour limit.
+          </div>
+        </div>
+        <input id="full-access" type="checkbox" aria-label="Full access" />
+      </div>
       <p id="running" class="note"></p>
     </main>
     <script>
@@ -134,10 +145,12 @@
       const enabled = document.getElementById("enabled");
       const status = document.getElementById("status");
       const running = document.getElementById("running");
+      const fullAccess = document.getElementById("full-access");
 
       function render(state) {
         enabled.checked = state.enabled;
         enabled.disabled = !state.hasToken;
+        fullAccess.checked = state.fullAccess;
         token.placeholder = state.hasToken
           ? "Saved. Paste a new token to replace it"
           : "Paste a token";
@@ -157,6 +170,9 @@
       });
       enabled.addEventListener("change", async () => {
         render(await window.desktop.localHost.update({ enabled: enabled.checked }));
+      });
+      fullAccess.addEventListener("change", async () => {
+        render(await window.desktop.localHost.update({ fullAccess: fullAccess.checked }));
       });
       document.getElementById("create-token").addEventListener("click", () => {
         window.desktop.localHost.openTokenSettings();

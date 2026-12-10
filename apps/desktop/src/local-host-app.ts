@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { LocalHost, type HostStatus } from "./local-host";
-import { isSafeControlPlaneUrl } from "./local-protocol";
+import { isSafeControlPlaneUrl, type UserEnvironment } from "./local-protocol";
 import {
   allocatePorts,
   reapAbandonedSessions,
@@ -17,6 +17,7 @@ import {
   ensureRuntimeInstalled,
   runtimeSourceStamp,
   prepareFolders,
+  readUserEnvironment,
   startRuntime,
 } from "./local-runtime";
 import { WINDOW_BACKGROUND } from "./window-chrome";
@@ -27,11 +28,17 @@ interface SavedSettings {
   token?: string;
   /** The deployment the token was entered for; it is never sent anywhere else. */
   origin?: string;
+  /**
+   * Whether sessions here run with your own environment: your home folder, PATH, tools and their
+   * logins, your Claude login and ~/.claude, and no time limit. Off: each session is isolated.
+   */
+  fullAccess?: boolean;
 }
 
 export interface LocalHostState {
   enabled: boolean;
   hasToken: boolean;
+  fullAccess: boolean;
   status: HostStatus["kind"];
   statusText: string;
   running: number;
@@ -141,6 +148,14 @@ export function setUpLocalHost(options: {
         installing = undefined;
       }));
 
+  // Read once per app run (a login shell is slow), and again when full access is turned on.
+  let userEnvironment: Promise<UserEnvironment> | undefined;
+  const readUser = () =>
+    (userEnvironment ??= readUserEnvironment(os.homedir()).catch((error: unknown) => {
+      userEnvironment = undefined;
+      throw error;
+    }));
+
   const host = new LocalHost({
     controlPlaneUrl,
     token,
@@ -156,6 +171,7 @@ export function setUpLocalHost(options: {
     allocatePorts,
     cleanUp: cleanUpFolders,
     start: startRuntime,
+    userEnvironment: async () => (settings.fullAccess ? readUser() : null),
     fetch,
     log,
     onChange: options.onChange,
@@ -167,6 +183,7 @@ export function setUpLocalHost(options: {
     return {
       enabled,
       hasToken,
+      fullAccess: Boolean(settings.fullAccess),
       status: enabled ? host.status.kind : "off",
       statusText: statusText(host, enabled, hasToken),
       running: host.sessionIds.length,
@@ -180,13 +197,21 @@ export function setUpLocalHost(options: {
   ipcMain.handle("local-host:state", (event) => (fromSettingsPage(event) ? state() : null));
   ipcMain.handle("local-host:update", async (event, patch: unknown) => {
     if (!fromSettingsPage(event) || !patch || typeof patch !== "object") return null;
-    const { token: newToken, enabled } = patch as { token?: unknown; enabled?: unknown };
+    const {
+      token: newToken,
+      enabled,
+      fullAccess,
+    } = patch as { token?: unknown; enabled?: unknown; fullAccess?: unknown };
     if (typeof newToken === "string" && newToken.trim()) {
       const origin = options.origin();
       if (!origin || !(await safeStorage.isAsyncEncryptionAvailable())) return state();
       await storeToken(newToken.trim(), origin);
     }
     if (typeof enabled === "boolean") settings.enabled = enabled;
+    if (typeof fullAccess === "boolean") {
+      settings.fullAccess = fullAccess;
+      userEnvironment = undefined;
+    }
     save();
     host.setEnabled(state().enabled);
     return state();
@@ -228,7 +253,7 @@ export function setUpLocalHost(options: {
       }
       window = new BrowserWindow({
         width: 520,
-        height: 520,
+        height: 640,
         resizable: false,
         title: "Sessions on This Mac",
         backgroundColor: WINDOW_BACKGROUND,

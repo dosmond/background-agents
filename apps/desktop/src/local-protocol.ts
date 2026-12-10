@@ -177,3 +177,62 @@ export function runtimeEnvironment(
     PATH: [folders.bin, venvBin, ...SYSTEM_PATH].join(":"),
   };
 }
+
+/** Your own environment on this Mac, for sessions with full access. */
+export interface UserEnvironment {
+  /** Your home folder: the agent reads your ~/.claude, ~/.gitconfig and tool logins from it. */
+  home: string;
+  /** Your login shell's PATH, so the agent finds what your terminal finds. */
+  path: string;
+  /** Your installed `claude`, which uses your own Claude login; null to use the bundled one. */
+  claudeBin: string | null;
+  /**
+   * Who you are to the tools: `claude` finds its login in the Keychain by your account name, and
+   * the runtime itself starts with only the session's own variables.
+   */
+  variables: Record<string, string>;
+}
+
+/** The variables of yours a full-access agent gets, besides HOME and PATH. */
+export const USER_VARIABLE_NAMES = ["USER", "LOGNAME", "SHELL", "TMPDIR", "LANG"] as const;
+
+export function userVariables(environ: NodeJS.ProcessEnv): Record<string, string> {
+  return Object.fromEntries(
+    USER_VARIABLE_NAMES.flatMap((name) => {
+      const value = environ[name];
+      return value ? [[name, value]] : [];
+    })
+  );
+}
+
+/**
+ * What a full-access session adds to the runtime's environment. The runtime keeps its own files
+ * in the session's folders; only the agent process it starts gets these (harness/claude_env.py).
+ */
+export function fullAccessEnvironment(user: UserEnvironment): Record<string, string> {
+  return {
+    OPENINSPECT_LOCAL_FULL_ACCESS: "1",
+    OPENINSPECT_USER_HOME: user.home,
+    OPENINSPECT_USER_PATH: user.path,
+    OPENINSPECT_USER_ENV: JSON.stringify(user.variables),
+    ...(user.claudeBin ? { OPENINSPECT_USER_CLAUDE_BIN: user.claudeBin } : {}),
+  };
+}
+
+const LOGIN_SHELL_MARKER = "__DANSTACK_ENV__";
+
+/** The command a login shell runs to report its PATH and `claude`; see parseLoginShellOutput. */
+export function loginShellProbe(): string {
+  return `printf '%s\\n%s\\n%s\\n' '${LOGIN_SHELL_MARKER}' "$PATH" "$(command -v claude 2>/dev/null)"`;
+}
+
+/** Reads the probe's output, ignoring anything the shell's startup files printed before it. */
+export function parseLoginShellOutput(
+  output: string
+): { path: string; claudeBin: string | null } | null {
+  const lines = output.split("\n");
+  const at = lines.lastIndexOf(LOGIN_SHELL_MARKER);
+  if (at < 0 || !lines[at + 1]) return null;
+  const claude = lines[at + 2]?.trim() ?? "";
+  return { path: lines[at + 1].trim(), claudeBin: claude.startsWith("/") ? claude : null };
+}

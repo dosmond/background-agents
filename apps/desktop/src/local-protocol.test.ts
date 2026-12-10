@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  fullAccessEnvironment,
+  parseLoginShellOutput,
+  userVariables,
   isOwnBootstrapUrl,
   isSafeControlPlaneUrl,
   lifetimeMs,
@@ -124,5 +127,48 @@ describe("isSafeControlPlaneUrl", () => {
     expect(isSafeControlPlaneUrl("http://cp.example.com")).toBe(false);
     expect(isSafeControlPlaneUrl("file:///etc/passwd")).toBe(false);
     expect(isSafeControlPlaneUrl("nonsense")).toBe(false);
+  });
+});
+
+describe("parseLoginShellOutput", () => {
+  it("reads the PATH and claude after whatever the shell's startup printed", () => {
+    const output = "Welcome!\n__DANSTACK_ENV__\n/a/bin:/usr/bin\n/a/bin/claude\n";
+    expect(parseLoginShellOutput(output)).toEqual({
+      path: "/a/bin:/usr/bin",
+      claudeBin: "/a/bin/claude",
+    });
+  });
+
+  it("reports no claude when the shell can't find one, and nothing without the marker", () => {
+    expect(parseLoginShellOutput("__DANSTACK_ENV__\n/usr/bin\n\n")).toEqual({
+      path: "/usr/bin",
+      claudeBin: null,
+    });
+    expect(parseLoginShellOutput("claude: aliased to something\n")).toBeNull();
+  });
+});
+
+describe("fullAccessEnvironment", () => {
+  it("passes the person's home, PATH and claude, and leaves claude out when there is none", () => {
+    expect(
+      fullAccessEnvironment({ home: "/h", path: "/p", claudeBin: null, variables: {} })
+    ).toEqual({
+      OPENINSPECT_LOCAL_FULL_ACCESS: "1",
+      OPENINSPECT_USER_HOME: "/h",
+      OPENINSPECT_USER_PATH: "/p",
+      OPENINSPECT_USER_ENV: "{}",
+    });
+  });
+
+  it("passes only the identity variables tools need, never anything else of the app's", () => {
+    expect(
+      userVariables({
+        USER: "me",
+        TMPDIR: "/var/t",
+        AWS_SECRET_ACCESS_KEY: "x",
+        PATH: "/bin",
+        LANG: "",
+      })
+    ).toEqual({ USER: "me", TMPDIR: "/var/t" });
   });
 });

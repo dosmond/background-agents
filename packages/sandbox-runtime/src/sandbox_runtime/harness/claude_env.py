@@ -22,7 +22,7 @@ import math
 import os
 import stat
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -113,6 +113,73 @@ def _milliseconds_as_seconds(raw: str | None) -> float | None:
 class ClaudeAuthMode(StrEnum):
     API_KEY = "api_key"
     OAUTH_TOKEN = "oauth_token"
+    # A full-access local session: the person's own ``claude`` uses its own login.
+    USER_LOGIN = "user_login"
+
+
+# Set by the desktop app (apps/desktop/src/local-protocol.ts, fullAccessEnvironment) for a session
+# on the person's own computer that runs with their environment.
+LOCAL_SANDBOX_ENV_VAR: Final = "OPENINSPECT_LOCAL_SANDBOX"
+FULL_ACCESS_ENV_VAR: Final = "OPENINSPECT_LOCAL_FULL_ACCESS"
+USER_HOME_ENV_VAR: Final = "OPENINSPECT_USER_HOME"
+USER_PATH_ENV_VAR: Final = "OPENINSPECT_USER_PATH"
+USER_CLAUDE_BIN_ENV_VAR: Final = "OPENINSPECT_USER_CLAUDE_BIN"
+USER_VARIABLES_ENV_VAR: Final = "OPENINSPECT_USER_ENV"
+# The person's identity variables the agent gets (``claude`` finds its Keychain login by USER).
+# Matches USER_VARIABLE_NAMES in apps/desktop/src/local-protocol.ts.
+USER_VARIABLE_NAMES: Final = frozenset({"USER", "LOGNAME", "SHELL", "TMPDIR", "LANG"})
+
+
+@dataclass(frozen=True)
+class UserEnvironment:
+    """The person's own environment, which a full-access session's agent runs in.
+
+    The runtime keeps its own files (git config, wrapper, MCP config) under the
+    session's folders; only the ``claude`` child gets this home and PATH, so it
+    reads the person's ``~/.claude``, tool logins and ``~/.gitconfig``.
+    """
+
+    home: Path
+    path: str
+    claude_bin: Path | None
+    variables: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def claude_config_dir(self) -> Path:
+        return self.home / ".claude"
+
+
+def user_environment_from(environ: Mapping[str, str] = os.environ) -> UserEnvironment | None:
+    """The person's environment, only for a local session the desktop app gave full access."""
+    if environ.get(LOCAL_SANDBOX_ENV_VAR) != "true" or environ.get(FULL_ACCESS_ENV_VAR) != "1":
+        return None
+    home = environ.get(USER_HOME_ENV_VAR)
+    path = environ.get(USER_PATH_ENV_VAR)
+    if not home or not path:
+        return None
+    claude_bin = environ.get(USER_CLAUDE_BIN_ENV_VAR)
+    binary = Path(claude_bin) if claude_bin and Path(claude_bin).is_file() else None
+    return UserEnvironment(
+        home=Path(home),
+        path=path,
+        claude_bin=binary,
+        variables=_user_variables(environ.get(USER_VARIABLES_ENV_VAR)),
+    )
+
+
+def _user_variables(raw: str | None) -> dict[str, str]:
+    """The identity variables named in USER_VARIABLE_NAMES; anything else is dropped."""
+    try:
+        parsed = json.loads(raw) if raw else {}
+    except ValueError:
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+    return {
+        name: value
+        for name, value in parsed.items()
+        if name in USER_VARIABLE_NAMES and isinstance(value, str) and value
+    }
 
 
 @dataclass(frozen=True)
@@ -137,9 +204,20 @@ class ClaudeCredential:
     def oauth_token(cls, token: str) -> ClaudeCredential:
         return cls(ClaudeAuthMode.OAUTH_TOKEN, {OAUTH_TOKEN_ENV_VAR: token})
 
+    @classmethod
+    def user_login(cls) -> ClaudeCredential:
+        """No credential passed: the person's ``claude`` signs in with its own saved login."""
+        return cls(ClaudeAuthMode.USER_LOGIN, {})
+
 
 def denylist_for(mode: ClaudeAuthMode) -> tuple[str, ...]:
-    """The credential family the child must never see in ``mode``."""
+    """The credential family the child must never see in ``mode``.
+
+    With the person's own login, neither family: a platform key in the
+    runtime's environment would otherwise take precedence over their login.
+    """
+    if mode is ClaudeAuthMode.USER_LOGIN:
+        return API_KEY_CREDENTIAL_VARS + OAUTH_CREDENTIAL_VARS
     return OAUTH_CREDENTIAL_VARS if mode is ClaudeAuthMode.API_KEY else API_KEY_CREDENTIAL_VARS
 
 
@@ -205,8 +283,27 @@ def write_clean_env_wrapper(
     return wrapper
 
 
-def harness_env(config_dir: Path, credential: ClaudeCredential) -> dict[str, str]:
-    """``ClaudeAgentOptions.env``: config dir, policy, and the one credential."""
+def harness_env(
+    config_dir: Path, credential: ClaudeCredential, user: UserEnvironment | None = None
+) -> dict[str, str]:
+    """``ClaudeAgentOptions.env``: config dir, policy, and the one credential.
+
+    For a full-access session, the person's home and PATH instead of the
+    session's config dir, and their own auto memory.
+    """
+    if user is not None:
+        session_bin = os.environ.get("OPENINSPECT_BIN_INSTALL_DIR")
+        return {
+            **user.variables,
+            "HOME": str(user.home),
+            # The person's tools first; the session's own helpers stay reachable after them.
+            "PATH": f"{user.path}:{session_bin}" if session_bin else user.path,
+            # Background sub-agents deliver results on a later injected turn, which
+            # the bridge doesn't relay yet.
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "DISABLE_AUTOUPDATER": "1",
+            **credential.env,
+        }
     return {
         CONFIG_DIR_ENV_VAR: str(config_dir),
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",

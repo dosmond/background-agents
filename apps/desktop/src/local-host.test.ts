@@ -33,7 +33,21 @@ function fakeRuntime() {
   return runtime;
 }
 
-function setup(options: { checkIns?: unknown[]; status?: number; token?: string | null } = {}) {
+const USER = {
+  home: "/Users/me",
+  path: "/Users/me/.local/bin:/opt/homebrew/bin:/usr/bin",
+  claudeBin: "/Users/me/.local/bin/claude",
+  variables: { USER: "me" },
+};
+
+function setup(
+  options: {
+    checkIns?: unknown[];
+    status?: number;
+    token?: string | null;
+    user?: typeof USER | null;
+  } = {}
+) {
   const checkIns = [...(options.checkIns ?? [])];
   const runtimes: Array<ReturnType<typeof fakeRuntime>> = [];
   const requests: Array<{ url: string; authorization: string | null }> = [];
@@ -64,6 +78,7 @@ function setup(options: { checkIns?: unknown[]; status?: number; token?: string 
       runtimes.push(runtime);
       return runtime;
     }),
+    userEnvironment: vi.fn(async () => options.user ?? null),
     fetch: fetchFake as unknown as typeof fetch,
     log: () => {},
     onChange: () => {},
@@ -98,6 +113,35 @@ describe("LocalHost", () => {
     const [, env] = vi.mocked(deps.start).mock.calls[0];
     expect(env.OPENINSPECT_LOCAL_SANDBOX).toBe("true");
     expect(env.HOME).toBe("/data/sessions/s1/home");
+    await host.shutdown();
+  });
+
+  it("keeps an isolated session's runtime off the person's own environment", async () => {
+    const { host, deps } = setup({ checkIns: [{ commands: [launch("s1")] }] });
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.sessionIds).toEqual(["s1"]));
+    const [, env] = vi.mocked(deps.start).mock.calls[0];
+    expect(env.OPENINSPECT_LOCAL_FULL_ACCESS).toBeUndefined();
+    expect(env.OPENINSPECT_USER_HOME).toBeUndefined();
+    await host.shutdown();
+  });
+
+  it("gives a full-access session the person's environment for its agent, and no time limit", async () => {
+    const { host, deps } = setup({ checkIns: [{ commands: [launch("s1")] }], user: USER });
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.sessionIds).toEqual(["s1"]));
+    const [, env] = vi.mocked(deps.start).mock.calls[0];
+    // The runtime itself still keeps its files in the session's own folder.
+    expect(env.HOME).toBe("/data/sessions/s1/home");
+    expect(env).toMatchObject({
+      OPENINSPECT_LOCAL_FULL_ACCESS: "1",
+      OPENINSPECT_USER_HOME: USER.home,
+      OPENINSPECT_USER_PATH: USER.path,
+      OPENINSPECT_USER_CLAUDE_BIN: USER.claudeBin,
+      OPENINSPECT_USER_ENV: JSON.stringify({ USER: "me" }),
+    });
+    await vi.advanceTimersByTimeAsync(3 * 3600 * 1000);
+    expect(host.sessionIds).toEqual(["s1"]);
     await host.shutdown();
   });
 

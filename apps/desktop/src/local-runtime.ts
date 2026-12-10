@@ -12,7 +12,14 @@ import { createServer } from "node:net";
 import { promisify } from "node:util";
 
 import type { RunningRuntime } from "./local-host";
-import type { SessionFolders, SessionPorts } from "./local-protocol";
+import {
+  loginShellProbe,
+  parseLoginShellOutput,
+  userVariables,
+  type SessionFolders,
+  type SessionPorts,
+  type UserEnvironment,
+} from "./local-protocol";
 
 /** A port free on 127.0.0.1 right now (the OS picks it). */
 function freePort(): Promise<number> {
@@ -239,4 +246,24 @@ export function startRuntime(
     kill: () => child.kill("SIGKILL"),
     exited,
   };
+}
+
+/** A login shell that hangs in its startup files must not block launches for long. */
+const LOGIN_SHELL_TIMEOUT_MS = 15_000;
+
+/**
+ * Your environment as your terminal sees it. Apps start with a bare PATH, so this asks your login
+ * shell (interactive, so ~/.zshrc runs too) for its PATH and where `claude` is.
+ */
+export async function readUserEnvironment(
+  home: string,
+  shell = process.env.SHELL || "/bin/zsh"
+): Promise<UserEnvironment> {
+  const { stdout } = await run(shell, ["-l", "-i", "-c", loginShellProbe()], {
+    timeout: LOGIN_SHELL_TIMEOUT_MS,
+    env: { HOME: home, USER: process.env.USER ?? "", TERM: "dumb" },
+  });
+  const parsed = parseLoginShellOutput(stdout);
+  if (!parsed) throw new Error(`${shell} did not report its PATH`);
+  return { home, ...parsed, variables: userVariables(process.env) };
 }

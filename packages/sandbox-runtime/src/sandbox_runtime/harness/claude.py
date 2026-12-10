@@ -40,6 +40,7 @@ from .base import (
 )
 from .claude_env import (
     ClaudeCredential,
+    UserEnvironment,
     bundled_claude_binary,
     harness_env,
     resolve_api_key_credential,
@@ -144,6 +145,8 @@ class ClaudeHarnessConfig:
     add_dirs: tuple[Path, ...] = ()
     # Instruction files Claude Code must not load natively (``claudeMdExcludes``).
     claude_md_excludes: tuple[str, ...] = ()
+    # A full-access local session: the agent runs as the person's own Claude Code.
+    user: UserEnvironment | None = None
 
 
 def bare_model_id(model: str | None, default: str) -> str:
@@ -243,7 +246,8 @@ class ClaudeHarness:
         bridge restart budget covers.
         """
         self.credential = await self._resolve_credential()
-        binary = self._binary or bundled_claude_binary()
+        user_binary = self.config.user.claude_bin if self.config.user else None
+        binary = user_binary or self._binary or bundled_claude_binary()
         self.wrapper_path = write_clean_env_wrapper(
             self.config.config_dir / "bin", mode=self.credential.mode, binary=binary
         )
@@ -257,6 +261,8 @@ class ClaudeHarness:
         )
 
     async def _resolve_credential(self) -> ClaudeCredential:
+        if self.config.user is not None:
+            return ClaudeCredential.user_login()
         if self.config.oauth_managed:
             if self.credential_client is None:
                 raise HarnessStartError(
@@ -286,7 +292,7 @@ class ClaudeHarness:
             self._tool_client = None
 
     async def resume_session(self, persisted_id: str) -> bool:
-        if not self._transcript_exists(persisted_id, self.config.workdir, self.config.config_dir):
+        if not self._transcript_exists(persisted_id, self.config.workdir, self._transcript_root()):
             self._trajectory.diagnostic("claude.session.invalid", agent_session_id=persisted_id)
             return False
         self.session_id = persisted_id
@@ -300,6 +306,11 @@ class ClaudeHarness:
             "claude.session.ensure", agent_session_id=persisted_id, action="loaded"
         )
         return True
+
+    def _transcript_root(self) -> Path:
+        """Where the child writes transcripts: its config dir, or ``~/.claude`` with full access."""
+        user = self.config.user
+        return user.claude_config_dir if user is not None else self.config.config_dir
 
     async def create_session(self) -> None:
         self.session_id = str(uuid.uuid4())
@@ -333,12 +344,14 @@ class ClaudeHarness:
         kwargs: dict[str, Any] = {
             "cwd": str(self.config.workdir),
             "cli_path": str(self.wrapper_path),
-            "env": harness_env(self.config.config_dir, self.credential),
+            "env": harness_env(self.config.config_dir, self.credential, self.config.user),
             "model": model,
             "mcp_servers": mcp_servers,
             "allowed_tools": allowed_tools,
             "disallowed_tools": [*DISALLOWED_TOOLS],
-            "permission_mode": "dontAsk",
+            # Full access acts as the person in their own terminal would: every tool,
+            # including their own MCP servers and skills, without per-call prompts.
+            "permission_mode": "bypassPermissions" if self.config.user else "dontAsk",
             "system_prompt": system_prompt,
             "settings": with_claude_md_excludes(
                 mcp_policy_settings(self.config.mcp_servers, self._managed_mcp_allowed),

@@ -93,10 +93,12 @@ def build_agent_harness(
             )
         case HarnessId.CLAUDE:
             from .claude import ClaudeHarness, ClaudeHarnessConfig
+            from .claude_env import user_environment_from
 
             handoff = ClaudeHarnessHandoff.read()
             session_config = _session_config_from_env()
-            oauth_managed = bool(os.environ.get(OAUTH_MANAGED_ENV_VAR))
+            user = user_environment_from(os.environ)
+            oauth_managed = bool(os.environ.get(OAUTH_MANAGED_ENV_VAR)) and user is None
             guidance, claude_md_excludes = _claude_guidance(handoff.workdir, handoff.workspace_dir)
             config = ClaudeHarnessConfig(
                 workdir=handoff.workdir,
@@ -108,6 +110,7 @@ def build_agent_harness(
                 mcp_servers=_mcp_servers_from(session_config),
                 default_model=str(session_config.get("model") or "claude-sonnet-5-5"),
                 oauth_managed=oauth_managed,
+                user=user,
                 system_prompt_append=append_memory(guidance, handoff.config_dir),
                 tools=ToolServerConfig(
                     control_plane_url=identity.control_plane_url,
