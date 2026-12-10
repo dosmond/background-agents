@@ -1,0 +1,25 @@
+scripts/cloudflare-deploy/config.mjs
+  s_3e245be56df099::t_ef52591f7ba2ed 158,306-314,583
+.github/workflows/deploy-cloudflare.yml
+  s_3e245be56df099::t_ef52591f7ba2ed 159
+scripts/cloudflare-deploy/deploy.env.example
+  s_3e245be56df099::t_cc4468949ba8ec 44-48
+scripts/cloudflare-deploy/config.test.mjs
+  s_3e245be56df099::t_c9f5070e6cb372 224-244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b9f4dc037edb7bf095e1fecb2a6778ce3d16de5",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

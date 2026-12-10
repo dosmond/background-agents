@@ -1,0 +1,75 @@
+apps/desktop/src/local-protocol.test.ts
+  s_3e245be56df099::t_44a7e8ce3266fd 101
+  s_3e245be56df099::t_8cb5efb77efbbb 93-94,102-103
+  s_3e245be56df099::t_52e9e97445b24d 5,118-126
+  s_3e245be56df099::t_48abc40353feb1 127-128
+packages/control-plane/src/session/http/handlers/messages.handler.ts
+  s_3e245be56df099::t_3dc9bb2291a455 24,62-65
+  s_3e245be56df099::t_69b85251aa199f 66-67
+apps/desktop/src/local-protocol.ts
+  s_3e245be56df099::t_44a7e8ce3266fd 173-175
+  s_3e245be56df099::t_52e9e97445b24d 54-66
+  s_3e245be56df099::t_cf64cddea5e6fc 149-154,158-159,163-164
+apps/desktop/src/local-runtime.ts
+  s_3e245be56df099::t_8cb5efb77efbbb 24-26
+  s_3e245be56df099::t_0ab0f4ceda2241 8,121-164,205-209
+  s_3e245be56df099::t_cf64cddea5e6fc 10,14-23,27-37,210
+packages/sandbox-runtime/src/sandbox_runtime/opencode_server.py
+  s_3e245be56df099::t_1d6ecbc8b45afa 31,531
+packages/sandbox-runtime/src/sandbox_runtime/paths.py
+  s_3e245be56df099::t_1d6ecbc8b45afa 19-22,52-76
+  s_3e245be56df099::t_ff517dbff6a64f 77-78
+apps/desktop/src/local-runtime.test.ts
+  s_3e245be56df099::t_c5e459899c1d79 1-29,32-70
+  s_3e245be56df099::t_085a089594972a 30-31
+apps/desktop/src/local-host-app.ts
+  s_3e245be56df099::t_0ab0f4ceda2241 15,125,150,203-208
+  s_3e245be56df099::t_cf64cddea5e6fc 14,153
+  s_3e245be56df099::t_52e9e97445b24d 12
+  s_3e245be56df099::t_dcfc3969bf20ed 26-27,79-80,89,94,96,100-106,117-118,182-184,216-217
+packages/sandbox-runtime/tests/test_local_sandbox.py
+  s_3e245be56df099::t_2e540d062e6b6a 125-143
+  s_3e245be56df099::t_f2a52cf07cd9b8 4,100-124
+packages/control-plane/src/session/message-queue.ts
+  s_3e245be56df099::t_3dc9bb2291a455 95-105,305-309,355-363,853,987-991,1164-1182
+  s_3e245be56df099::t_8c4f48139f4be2 1183
+apps/desktop/src/local-host.ts
+  s_3e245be56df099::t_cf64cddea5e6fc 19,47-48,208
+  s_3e245be56df099::t_1e064aca46b648 72-75,90-93,133,135,147-160,173,178,185-186,242
+docs/LOCAL_SANDBOXES.md
+  s_3e245be56df099::t_0b910a40983307 39-47
+packages/control-plane/src/sandbox/local/admission.ts
+  s_3e245be56df099::t_6337cd8220d6a0 15-17
+packages/sandbox-runtime/src/sandbox_runtime/constants.py
+  s_3e245be56df099::t_1d6ecbc8b45afa 9-16,41,43,91,94,96,121
+packages/sandbox-runtime/src/sandbox_runtime/repository_sync.py
+  s_3e245be56df099::t_ef3e8c5da8ff63 179,181-189,194
+packages/control-plane/test/integration/local-sandbox-hosts.test.ts
+  s_3e245be56df099::t_0f950d41699216 220,222-224,226,228-241
+  s_3e245be56df099::t_3eedf5c050e508 227
+  s_3e245be56df099::t_9d8ab755b03ac4 175-219,242-247
+  s_3e245be56df099::t_ed1dfe714cd534 221
+  s_3e245be56df099::t_ba739ef25d16ce 6,225
+apps/desktop/src/local-host.test.ts
+  s_3e245be56df099::t_8cb5efb77efbbb 60
+  s_3e245be56df099::t_9e4a251720bf6b 137,141,164,170-186
+  s_3e245be56df099::t_b6d5378d82c7cb 187-189
+packages/control-plane/src/routes/session-create.ts
+  s_3e245be56df099::t_919ba8b50da683 268-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ca0f2dd5b612a739a2ee8cd0a6520e7ed50fd442",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
