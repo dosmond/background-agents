@@ -35,6 +35,22 @@ export interface RunningRuntime {
   exited: Promise<void>;
 }
 
+/** What lets the next app run pick a runtime back up. */
+export interface RuntimeRecord {
+  sandboxId: string;
+  /** The virtualenv it runs from, kept while it runs. */
+  venvBin: string;
+  /** When it must stop (epoch ms), or null for no limit (full access). */
+  deadline: number | null;
+}
+
+/** A runtime still running from an earlier app run. */
+export interface AdoptedSession extends RuntimeRecord {
+  sessionId: string;
+  folders: SessionFolders;
+  runtime: RunningRuntime;
+}
+
 export interface LocalHostDeps {
   /** The control plane, from the deployment's public configuration. */
   controlPlaneUrl: () => Promise<string>;
@@ -50,7 +66,12 @@ export interface LocalHostDeps {
   allocatePorts: () => Promise<SessionPorts>;
   /** Remove what must not outlive the runtime (its secrets). */
   cleanUp: (folders: SessionFolders) => Promise<void>;
-  start: (venvBin: string, env: Record<string, string>, folders: SessionFolders) => RunningRuntime;
+  start: (
+    venvBin: string,
+    env: Record<string, string>,
+    folders: SessionFolders,
+    record: RuntimeRecord
+  ) => RunningRuntime;
   /**
    * Your own environment when sessions here have full access, or null when they run isolated.
    * Full access also lifts the time limit: such a session runs until it is stopped.
@@ -66,6 +87,7 @@ export type HostStatus =
 
 interface Running {
   sandboxId: string;
+  venvBin: string;
   runtime: RunningRuntime;
   lifetimeTimer?: NodeJS.Timeout;
   folders: SessionFolders;
@@ -87,6 +109,11 @@ export class LocalHost {
   /** Sessions running here now, by session id. */
   get sessionIds(): string[] {
     return [...this.running.keys()];
+  }
+
+  /** The runtimes running sessions use, which must not be removed. */
+  get runtimesInUse(): string[] {
+    return [...this.running.values()].map((entry) => entry.venvBin);
   }
 
   setEnabled(enabled: boolean): void {
@@ -212,23 +239,50 @@ export class LocalHost {
     const folders = sessionFolders(this.deps.sessionsDir, command.sessionId);
     await this.deps.prepareFolders(folders);
     const env = runtimeEnvironment(session.env, folders, venvBin, await this.deps.allocatePorts());
+    // Full access also lifts the time limit.
+    const record: RuntimeRecord = {
+      sandboxId: command.sandboxId,
+      venvBin,
+      deadline: user ? null : Date.now() + lifetime,
+    };
     const runtime = this.deps.start(
       venvBin,
       user ? { ...env, ...fullAccessEnvironment(user) } : env,
-      folders
+      folders,
+      record
     );
-    const entry: Running = { sandboxId: command.sandboxId, runtime, folders };
-    if (!user) {
-      entry.lifetimeTimer = setTimeout(() => void this.stop(command.sessionId), lifetime);
+    this.deps.log(`started ${command.sessionId}${user ? " with full access" : ""}`);
+    this.track(command.sessionId, { ...record, folders, runtime });
+  }
+
+  /** Pick back up the runtimes an earlier app run left running. */
+  adopt(sessions: AdoptedSession[]): void {
+    for (const session of sessions) {
+      if (this.running.has(session.sessionId)) continue;
+      this.deps.log(`picked up ${session.sessionId}, still running`);
+      this.track(session.sessionId, session);
     }
-    this.deps.log(`launching ${command.sessionId}${user ? " with full access" : ""}`);
-    this.running.set(command.sessionId, entry);
-    this.deps.log(`started ${command.sessionId}`);
-    void runtime.exited.then(async () => {
+  }
+
+  private track(sessionId: string, session: Omit<AdoptedSession, "sessionId">): void {
+    const entry: Running = {
+      sandboxId: session.sandboxId,
+      venvBin: session.venvBin,
+      runtime: session.runtime,
+      folders: session.folders,
+    };
+    if (session.deadline !== null) {
+      entry.lifetimeTimer = setTimeout(
+        () => void this.stop(sessionId),
+        Math.max(0, session.deadline - Date.now())
+      );
+    }
+    this.running.set(sessionId, entry);
+    void session.runtime.exited.then(async () => {
       if (entry.lifetimeTimer) clearTimeout(entry.lifetimeTimer);
-      if (this.running.get(command.sessionId) === entry) this.running.delete(command.sessionId);
-      await this.deps.cleanUp(folders).catch(() => {});
-      this.deps.log(`${command.sessionId} exited`);
+      if (this.running.get(sessionId) === entry) this.running.delete(sessionId);
+      await this.deps.cleanUp(session.folders).catch(() => {});
+      this.deps.log(`${sessionId} exited`);
       this.deps.onChange();
     });
     this.deps.onChange();
@@ -247,7 +301,22 @@ export class LocalHost {
     this.deps.onChange();
   }
 
-  /** Stop checking in and stop every runtime (the app is quitting). */
+  /**
+   * The app is quitting: stop checking in but leave runtimes running; the next app run picks
+   * them back up (`adopt`). Sessions keep working meanwhile: they talk to the control plane
+   * directly.
+   */
+  async detach(): Promise<void> {
+    this.enabled = false;
+    if (this.timer) clearTimeout(this.timer);
+    await this.idle();
+    for (const entry of this.running.values()) {
+      if (entry.lifetimeTimer) clearTimeout(entry.lifetimeTimer);
+    }
+    this.running.clear();
+  }
+
+  /** Stop checking in and stop every runtime. */
   async shutdown(): Promise<void> {
     this.enabled = false;
     if (this.timer) clearTimeout(this.timer);

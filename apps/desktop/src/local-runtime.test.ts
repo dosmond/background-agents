@@ -5,7 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { allocatePorts, reapAbandonedSessions, runtimeSourceStamp } from "./local-runtime";
+import {
+  allocatePorts,
+  findRunningSessions,
+  pruneRuntimes,
+  runtimeSourceStamp,
+} from "./local-runtime";
 
 const dirs: string[] = [];
 
@@ -22,17 +27,55 @@ async function sessionWithPid(sessionsDir: string, id: string, pid: number) {
   return root;
 }
 
-describe("reapAbandonedSessions", () => {
-  it("stops a runtime a crashed app left running and removes its secrets", async () => {
+/** A process named like a runtime, as `ps` shows it; two commands, so sh stays the process. */
+function fakeRuntimeProcess() {
+  const child = spawn("/bin/sh", ["-c", "sleep 30; true", "sandbox_runtime.entrypoint"]);
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  return { child, exited };
+}
+
+describe("findRunningSessions", () => {
+  it("picks up a recorded runtime that is still running, and leaves it running", async () => {
+    const sessionsDir = await mkdtemp(path.join(os.tmpdir(), "oi-find-"));
+    dirs.push(sessionsDir);
+    const { child } = fakeRuntimeProcess();
+    const root = await sessionWithPid(sessionsDir, "s1", child.pid!);
+    await rm(path.join(root, "runtime.pid"));
+    const record = { sandboxId: "sb1", venvBin: "/rt/abc/bin", deadline: null };
+    await writeFile(path.join(root, "runtime.json"), JSON.stringify({ ...record, pid: child.pid }));
+
+    const found = await findRunningSessions(sessionsDir, () => {});
+
+    expect(found).toEqual([
+      expect.objectContaining({ ...record, sessionId: "s1", pid: child.pid }),
+    ]);
+    expect(child.exitCode).toBeNull();
+    expect(existsSync(path.join(root, "secrets"))).toBe(true);
+    child.kill();
+  });
+
+  it("cleans up after a recorded runtime that has exited", async () => {
+    const sessionsDir = await mkdtemp(path.join(os.tmpdir(), "oi-find-"));
+    dirs.push(sessionsDir);
+    const root = await sessionWithPid(sessionsDir, "s1", 1);
+    await writeFile(
+      path.join(root, "runtime.json"),
+      JSON.stringify({ sandboxId: "sb1", venvBin: "/b", deadline: 1, pid: 999_999 })
+    );
+
+    expect(await findRunningSessions(sessionsDir, () => {})).toEqual([]);
+    expect(existsSync(path.join(root, "runtime.json"))).toBe(false);
+    expect(existsSync(path.join(root, "secrets"))).toBe(false);
+    expect(existsSync(path.join(root, "workspace"))).toBe(true);
+  });
+
+  it("stops a runtime an older app version left running and removes its secrets", async () => {
     const sessionsDir = await mkdtemp(path.join(os.tmpdir(), "oi-reap-"));
     dirs.push(sessionsDir);
-    // Named like a runtime, as `ps` shows it.
-    // Two commands, so sh stays the process instead of exec-ing sleep.
-    const orphan = spawn("/bin/sh", ["-c", "sleep 30; true", "sandbox_runtime.entrypoint"]);
-    const exited = new Promise((resolve) => orphan.once("exit", resolve));
+    const { child: orphan, exited } = fakeRuntimeProcess();
     const root = await sessionWithPid(sessionsDir, "s1", orphan.pid!);
 
-    await reapAbandonedSessions(sessionsDir, () => {});
+    await findRunningSessions(sessionsDir, () => {});
 
     await expect(exited).resolves.toBeDefined();
     expect(existsSync(path.join(root, "secrets"))).toBe(false);
@@ -46,7 +89,7 @@ describe("reapAbandonedSessions", () => {
     const bystander = spawn("/bin/sh", ["-c", "sleep 30"]);
     await sessionWithPid(sessionsDir, "s1", bystander.pid!);
 
-    await reapAbandonedSessions(sessionsDir, () => {});
+    await findRunningSessions(sessionsDir, () => {});
 
     expect(bystander.exitCode).toBeNull();
     expect(bystander.signalCode).toBeNull();
@@ -55,8 +98,22 @@ describe("reapAbandonedSessions", () => {
 
   it("does nothing before any session has run", async () => {
     await expect(
-      reapAbandonedSessions(path.join(os.tmpdir(), "oi-missing-sessions-dir"), () => {})
-    ).resolves.toBeUndefined();
+      findRunningSessions(path.join(os.tmpdir(), "oi-missing-sessions-dir"), () => {})
+    ).resolves.toEqual([]);
+  });
+});
+
+describe("pruneRuntimes", () => {
+  it("removes every runtime but the current one and those running sessions use", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "oi-runtimes-"));
+    dirs.push(dir);
+    for (const name of ["new", "inuse", "old", "bin"]) await mkdir(path.join(dir, name));
+    await pruneRuntimes(dir, [path.join(dir, "new", "bin"), path.join(dir, "inuse", "bin")]);
+    expect(existsSync(path.join(dir, "new"))).toBe(true);
+    expect(existsSync(path.join(dir, "inuse"))).toBe(true);
+    expect(existsSync(path.join(dir, "old"))).toBe(false);
+    // The old single-runtime layout goes too.
+    expect(existsSync(path.join(dir, "bin"))).toBe(false);
   });
 });
 

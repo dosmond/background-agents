@@ -12,7 +12,9 @@ import { LocalHost, type HostStatus } from "./local-host";
 import { isSafeControlPlaneUrl, type UserEnvironment } from "./local-protocol";
 import {
   allocatePorts,
-  reapAbandonedSessions,
+  adoptRuntime,
+  findRunningSessions,
+  pruneRuntimes,
   cleanUpFolders,
   ensureRuntimeInstalled,
   runtimeSourceStamp,
@@ -138,12 +140,16 @@ export function setUpLocalHost(options: {
 
   // The runtime is reinstalled whenever its source changes. Launches that arrive together share
   // one install.
+  const runtimesDir = path.join(dataDir, "runtime");
   let installing: Promise<string> | undefined;
   const ensureRuntime = () =>
     (installing ??= runtimeSourceStamp(runtimeSource())
-      .then((stamp) =>
-        ensureRuntimeInstalled(path.join(dataDir, "runtime"), runtimeSource(), stamp, log)
-      )
+      .then((stamp) => ensureRuntimeInstalled(runtimesDir, runtimeSource(), stamp, log))
+      .then(async (bin) => {
+        // Older builds go once no session runs from them.
+        await pruneRuntimes(runtimesDir, [bin, ...host.runtimesInUse]).catch(() => {});
+        return bin;
+      })
       .finally(() => {
         installing = undefined;
       }));
@@ -228,8 +234,12 @@ export function setUpLocalHost(options: {
     return { available: fromDeployment && host.status.kind === "online" && state().enabled };
   });
 
-  // Nothing runs here yet in this process, so anything found running was left by a crash.
-  void reapAbandonedSessions(sessionsDir, log)
+  // Sessions keep running while the app is closed: pick them back up first.
+  void findRunningSessions(sessionsDir, log)
+    .then((found) =>
+      host.adopt(found.map((session) => ({ ...session, runtime: adoptRuntime(session.pid) })))
+    )
+    .catch((error: unknown) => log(`could not pick up running sessions: ${String(error)}`))
     .then(loadToken)
     .then(() => {
       if (state().enabled) host.setEnabled(true);
@@ -270,5 +280,6 @@ export function setUpLocalHost(options: {
       });
     },
     shutdown: () => host.shutdown(),
+    detach: () => host.detach(),
   };
 }
