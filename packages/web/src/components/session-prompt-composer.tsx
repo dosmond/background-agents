@@ -44,6 +44,8 @@ type SessionPromptComposerProps = {
     onStopExecution: () => void;
   };
   skillSuggestions: PromptSkillSuggestionSource;
+  /** Prompts waiting for the current turn, shown at the top of the composer. */
+  queue?: React.ReactNode;
   attachments: {
     items: PendingAttachment[];
     error: string | null;
@@ -64,6 +66,7 @@ export function SessionPromptComposer({
   session,
   prompt,
   skillSuggestions,
+  queue,
   attachments,
   model,
 }: SessionPromptComposerProps) {
@@ -76,6 +79,19 @@ export function SessionPromptComposer({
   // Keep the complete draft stable while its attachments upload and until
   // the server confirms that the matching prompt was queued.
   const attachmentsLocked = prompt.draftLocked;
+  const canStop = prompt.isProcessing && session.capabilities.lifecycle;
+  // While the agent works, an empty composer's main button stops it; with a draft it queues.
+  const stopIsPrimary = canStop && !hasContent;
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    // Escape interrupts the agent, as in Claude Code.
+    if (e.key === "Escape" && canStop && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      prompt.onStopExecution();
+      return;
+    }
+    prompt.onKeyDown(e);
+  };
   const {
     isDraggingOver,
     handleFileInputChange,
@@ -128,6 +144,8 @@ export function SessionPromptComposer({
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
+          {queue}
+
           {/* Pending attachment previews */}
           <AttachmentPreviewStrip
             items={attachments.items}
@@ -143,7 +161,7 @@ export function SessionPromptComposer({
               value={prompt.value}
               suggestions={skillSuggestions}
               onValueChange={prompt.onValueChange}
-              onKeyDown={prompt.onKeyDown}
+              onKeyDown={handleKeyDown}
               maxLength={MAX_WEB_PROMPT_CHARS}
               disabled={prompt.draftLocked}
               onPaste={handlePaste}
@@ -178,35 +196,48 @@ export function SessionPromptComposer({
               >
                 <PaperclipIcon className="h-4 w-4" />
               </button>
-              {prompt.isProcessing && session.capabilities.lifecycle && (
+              {canStop && !stopIsPrimary && (
                 <button
                   type="button"
                   onClick={prompt.onStopExecution}
-                  className="flex size-[26px] items-center justify-center rounded-md bg-secondary text-destructive transition-colors hover:bg-destructive-muted"
-                  title="Stop current prompt; queued prompts will continue"
-                  aria-label="Stop current prompt; queued prompts will continue"
+                  className="flex size-[26px] items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
+                  title="Stop the agent (Esc); queued prompts will continue"
+                  aria-label="Stop the agent"
                 >
                   <StopIcon className="h-3.5 w-3.5" />
                 </button>
               )}
-              <button
-                type="submit"
-                disabled={sendDisabled}
-                className="flex h-[26px] min-w-[26px] items-center justify-center gap-1 rounded-md bg-primary px-1.5 text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-secondary disabled:text-muted-foreground"
-                title={
-                  prompt.isProcessing
-                    ? "Queue follow-up; runs after the current prompt"
-                    : `Send (${labels["send-prompt"]})`
-                }
-                aria-label={
-                  prompt.isProcessing
-                    ? "Queue follow-up; runs after the current prompt"
-                    : `Send (${labels["send-prompt"]})`
-                }
-              >
-                {prompt.isProcessing && <span className="text-xs font-medium">Queue</span>}
-                <SendIcon className="h-4 w-4" />
-              </button>
+              {stopIsPrimary ? (
+                <button
+                  type="button"
+                  onClick={prompt.onStopExecution}
+                  className="flex h-[26px] items-center justify-center gap-1.5 rounded-md bg-foreground px-2 text-background transition-colors hover:bg-foreground/85"
+                  title="Stop the agent (Esc); queued prompts will continue"
+                  aria-label="Stop the agent"
+                >
+                  <span className="size-2 rounded-[2px] bg-current" aria-hidden />
+                  <span className="text-xs font-medium">Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={sendDisabled}
+                  className="flex h-[26px] min-w-[26px] items-center justify-center gap-1 rounded-md bg-primary px-1.5 text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-secondary disabled:text-muted-foreground"
+                  title={
+                    prompt.isProcessing
+                      ? "Queue follow-up; runs after the current prompt"
+                      : `Send (${labels["send-prompt"]})`
+                  }
+                  aria-label={
+                    prompt.isProcessing
+                      ? "Queue follow-up; runs after the current prompt"
+                      : `Send (${labels["send-prompt"]})`
+                  }
+                >
+                  {prompt.isProcessing && <span className="text-xs font-medium">Queue</span>}
+                  <SendIcon className="h-4 w-4" />
+                </button>
+              )}
             </div>
           </div>
 

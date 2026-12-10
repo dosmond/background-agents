@@ -364,12 +364,18 @@ function SessionContent({
           )}
         </PanelGroup>
       </div>
-      <QueuedPromptStack
-        promptQueue={promptQueue}
-        cancellingPromptIds={cancellingPromptIds}
-        onRemove={handleRemoveQueuedPrompt}
-        capabilities={capabilities}
-      />
+      {!capabilities.collaborate && promptQueue.some((item) => item.status === "pending") && (
+        <div className="mx-auto w-full max-w-3xl px-3 pt-2 sm:px-6">
+          <div className="rounded-2xl bg-card ring-1 ring-border">
+            <QueuedPromptStack
+              promptQueue={promptQueue}
+              cancellingPromptIds={cancellingPromptIds}
+              onRemove={handleRemoveQueuedPrompt}
+              capabilities={capabilities}
+            />
+          </div>
+        </div>
+      )}
       {!capabilities.collaborate && capabilities.read && (
         <div className="hidden border-t border-border-muted p-4 md:block">
           <ActionBar
@@ -421,6 +427,14 @@ function SessionContent({
             onStopExecution: stopExecution,
           }}
           skillSuggestions={skillSuggestions}
+          queue={
+            <QueuedPromptStack
+              promptQueue={promptQueue}
+              cancellingPromptIds={cancellingPromptIds}
+              onRemove={handleRemoveQueuedPrompt}
+              capabilities={capabilities}
+            />
+          }
           attachments={{
             items: sessionAttachments.attachments,
             error: sessionAttachments.attachmentError,
