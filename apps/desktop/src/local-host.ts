@@ -8,6 +8,7 @@ import {
   CHECK_IN_INTERVAL_MS,
   CHECK_IN_TIMEOUT_MS,
   isOwnBootstrapUrl,
+  fullAccessEnvironment,
   lifetimeMs,
   parseCheckIn,
   parseSessionEnvironment,
@@ -17,6 +18,7 @@ import {
   type HostCommand,
   type SessionFolders,
   type SessionPorts,
+  type UserEnvironment,
 } from "./local-protocol";
 
 /** More launches than this at once are refused; each runtime is an agent plus its tools. */
@@ -49,6 +51,11 @@ export interface LocalHostDeps {
   /** Remove what must not outlive the runtime (its secrets). */
   cleanUp: (folders: SessionFolders) => Promise<void>;
   start: (venvBin: string, env: Record<string, string>, folders: SessionFolders) => RunningRuntime;
+  /**
+   * Your own environment when sessions here have full access, or null when they run isolated.
+   * Full access also lifts the time limit: such a session runs until it is stopped.
+   */
+  userEnvironment: () => Promise<UserEnvironment | null>;
   fetch: typeof fetch;
   log: (message: string) => void;
   onChange: () => void;
@@ -201,15 +208,20 @@ export class LocalHost {
     const lifetime = lifetimeMs(session.env);
     if (lifetime === null) throw new Error("bootstrap response has no lifetime");
 
+    const user = await this.deps.userEnvironment();
     const folders = sessionFolders(this.deps.sessionsDir, command.sessionId);
     await this.deps.prepareFolders(folders);
+    const env = runtimeEnvironment(session.env, folders, venvBin, await this.deps.allocatePorts());
     const runtime = this.deps.start(
       venvBin,
-      runtimeEnvironment(session.env, folders, venvBin, await this.deps.allocatePorts()),
+      user ? { ...env, ...fullAccessEnvironment(user) } : env,
       folders
     );
     const entry: Running = { sandboxId: command.sandboxId, runtime, folders };
-    entry.lifetimeTimer = setTimeout(() => void this.stop(command.sessionId), lifetime);
+    if (!user) {
+      entry.lifetimeTimer = setTimeout(() => void this.stop(command.sessionId), lifetime);
+    }
+    this.deps.log(`launching ${command.sessionId}${user ? " with full access" : ""}`);
     this.running.set(command.sessionId, entry);
     this.deps.log(`started ${command.sessionId}`);
     void runtime.exited.then(async () => {

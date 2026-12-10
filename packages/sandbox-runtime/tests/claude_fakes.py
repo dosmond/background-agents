@@ -178,6 +178,7 @@ class Harness:
             tools=None,
             add_dirs=overrides.pop("add_dirs", ()),
             claude_md_excludes=overrides.pop("claude_md_excludes", ()),
+            user=overrides.pop("user", None),
         )
         binary = tmp_path / "claude-bin"
         binary.write_text("#!/bin/sh\n")
