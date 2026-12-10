@@ -2,6 +2,7 @@ import type {
   HarnessId,
   InstallationRepository,
   ModelPreferences,
+  SandboxBackend,
   SessionDiffState,
   SessionListResponse,
   SessionSnapshot,
@@ -94,6 +95,7 @@ export interface CreateSessionInput {
   model?: string;
   reasoningEffort?: string;
   title?: string;
+  sandboxBackend?: SandboxBackend;
 }
 
 /** The control-plane routes a personal access token may call (see the control plane README). */
@@ -144,6 +146,13 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
         content: prompt,
       });
       return created;
+    },
+    /** Where to load a screenshot or video from. The request needs the token as a header. */
+    mediaSource(sessionId: string, artifactId: string) {
+      return {
+        uri: `${connection.controlPlaneUrl}/sessions/${id(sessionId)}/media/${id(artifactId)}`,
+        headers: { Authorization: `Bearer ${connection.token}` },
+      };
     },
     listRepos() {
       return json<{ repos: InstallationRepository[] }>(connection, "GET", "/repos");

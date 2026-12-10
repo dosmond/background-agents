@@ -147,6 +147,8 @@ sessionMediaStreamRoutes.get(
     authorization: requireSession("read", {
       actorlessGrants: [{ service: "slack-bot" }],
     }),
+    // The phone app shows the agent's screenshots in the conversation.
+    personalAccessTokens: "accept",
   }),
   (c) => dispatchSession(c, handleMediaGet)
 );

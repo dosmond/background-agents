@@ -7,12 +7,14 @@ steer agents, review changes, and start new work from your phone.
 
 - **Sessions**: everything you can see, grouped into what's working now and recent work, with
   search, archive and unread markers. Refreshes every few seconds while an agent is running.
-- **Session view**: the conversation with streamed agent text, collapsible tool calls, errors and
-  pushes; a composer to prompt or queue a follow-up; Stop while the agent works; archive or open the
-  session in the browser.
+- **Session view**: the conversation with streamed agent text, collapsible tool calls, the agent's
+  screenshots (tap to view full screen; videos open in the browser), errors and pushes; a composer
+  to prompt or queue a follow-up; Stop while the agent works; archive or open the session in the
+  browser.
 - **Changes**: the files the session changed, with per-file line diffs.
-- **New session**: pick a repository, the agent (Claude Agent or OpenCode) and a model, and describe
-  the task. Claude Agent sessions can use a connected Claude subscription.
+- **New session**: pick a repository, where it runs (the cloud, or your Mac while the desktop app is
+  open), the agent (Claude Agent or OpenCode) and a model, and describe the task. Claude Agent
+  sessions can use a connected Claude subscription.
 
 ## How it connects
 
@@ -41,7 +43,8 @@ An Owner must allow the app once, on the web under **Settings → Access tokens*
 
 Without that, the consent page says the app is not allowed. As a fallback, create an access token on
 the web with the sessions and repositories permissions and choose **Use an access token instead** in
-the app.
+the app. Starting sessions on your Mac also needs the sandbox access permission; a sign-in from
+before the app asked for it has to be repeated.
 
 ## Development
 

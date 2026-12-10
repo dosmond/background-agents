@@ -21,6 +21,9 @@ export type SandboxStatus =
 
 export type HarnessId = "opencode" | "claude" | "codex";
 
+/** Where a session runs: the deployment's sandboxes, or its owner's computer. */
+export type SandboxBackend = "cloud" | "local";
+
 export interface SessionListItem {
   id: string;
   title: string | null;
@@ -119,6 +122,7 @@ export type SandboxEvent =
   | {
       type: "artifact";
       artifactType: string;
+      artifactId?: string;
       url: string;
       metadata?: Record<string, unknown>;
       timestamp: number;

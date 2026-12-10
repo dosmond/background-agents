@@ -16,6 +16,7 @@ import { Button, ErrorBanner, Mono } from "@/components/ui";
 import type { HarnessId, InstallationRepository } from "@/lib/api-types";
 import { useApi } from "@/lib/auth";
 import { HARNESS_LABELS, modelDisplayName } from "@/lib/format";
+import { createSessionErrorMessage, useSandboxBackendChoice } from "@/lib/sandbox-backend";
 import { colors, radius, spacing } from "@/lib/theme";
 
 /** Harnesses offered here; Codex is left to the web app until it has a model picker of its own. */
@@ -43,6 +44,7 @@ export default function NewSessionScreen() {
   const [repo, setRepo] = useState<InstallationRepository | null>(null);
   const [harness, setHarness] = useState<HarnessId>("claude");
   const [model, setModel] = useState<string | null>(null);
+  const [backend, setBackend] = useSandboxBackendChoice();
   const [prompt, setPrompt] = useState("");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,13 +87,14 @@ export default function NewSessionScreen() {
           repoName: repo.name,
           harness,
           model: model ?? undefined,
+          sandboxBackend: backend,
         },
         prompt.trim()
       );
       router.dismiss();
       router.push({ pathname: "/sessions/[id]", params: { id: sessionId } });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not start the session");
+      setError(createSessionErrorMessage(cause, backend));
       setCreating(false);
     }
   };
@@ -151,6 +154,19 @@ export default function NewSessionScreen() {
             ) : null}
           </View>
         )}
+
+        <Text style={styles.label}>Runs on</Text>
+        <View style={styles.chips}>
+          <Chip label="Cloud" selected={backend === "cloud"} onPress={() => setBackend("cloud")} />
+          <Chip
+            label="This Mac"
+            selected={backend === "local"}
+            onPress={() => setBackend("local")}
+          />
+        </View>
+        {backend === "local" ? (
+          <Text style={styles.hint}>Your Mac needs to be awake with the desktop app open.</Text>
+        ) : null}
 
         <Text style={styles.label}>Agent</Text>
         <View style={styles.chips}>
@@ -263,4 +279,5 @@ const styles = StyleSheet.create({
     textAlignVertical: "top",
   },
   error: { color: colors.diffRemoveText, fontSize: 14, marginTop: spacing.sm },
+  hint: { color: colors.textFaint, fontSize: 12 },
 });

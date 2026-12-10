@@ -15,6 +15,14 @@ export type TimelineItem =
     }
   | { kind: "error"; key: string; message: string; timestamp: number }
   | {
+      kind: "media";
+      key: string;
+      artifactId: string;
+      mediaType: "screenshot" | "video";
+      caption: string;
+      timestamp: number;
+    }
+  | {
       kind: "notice";
       key: string;
       message: string;
@@ -178,7 +186,22 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
         break;
       }
       case "artifact": {
-        if (e.artifactType === "pr") {
+        if ((e.artifactType === "screenshot" || e.artifactType === "video") && e.artifactId) {
+          const caption = (e.metadata as { caption?: unknown } | undefined)?.caption;
+          upsert({
+            kind: "media",
+            key: `media:${String(e.artifactId)}`,
+            artifactId: String(e.artifactId),
+            mediaType: e.artifactType,
+            caption:
+              typeof caption === "string" && caption.trim()
+                ? caption.trim()
+                : e.artifactType === "video"
+                  ? "Video recording"
+                  : "Screenshot",
+            timestamp,
+          });
+        } else if (e.artifactType === "pr") {
           upsert({
             kind: "notice",
             key: `pr:${eventId}`,

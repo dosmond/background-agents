@@ -77,6 +77,8 @@ describe("mobileAuthConfig", () => {
       tokenEndpoint: `${ORIGIN}/oauth/token`,
     });
     expect(config.scope.split(" ")).toContain("sessions.read");
+    // Starting sessions on the person's own computer from the phone.
+    expect(config.scope.split(" ")).toContain("sessions.sandbox_access");
   });
 });
 
