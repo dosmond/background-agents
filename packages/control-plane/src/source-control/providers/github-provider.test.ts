@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GitHubSourceControlProvider } from "./github-provider";
+import { GitHubSourceControlProvider, checkRunState } from "./github-provider";
 import { SourceControlProviderError } from "../errors";
 import type { CredentialScope } from "../types";
 
@@ -1779,6 +1779,146 @@ describe("credential scopes", () => {
     await expect(
       provider.getPullRequest({ owner: "acme", name: "web", number: 7 }, repositoryScope)
     ).rejects.toMatchObject({ httpStatus: 502, errorType: "transient" });
+    expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("getPullRequestDetails", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetCachedInstallationToken.mockResolvedValue("installation-token");
+  });
+
+  it("reads the PR, then the check runs and commit statuses on its head", async () => {
+    mockFetchWithTimeout
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          ...basePullResponse,
+          title: "Add the PR card",
+          additions: 120,
+          deletions: 7,
+          mergeable: true,
+        })
+      )
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          check_runs: [
+            { name: "Test", status: "completed", conclusion: "success", html_url: "https://ci/1" },
+            { name: "Lint", status: "in_progress", conclusion: null, details_url: "https://ci/2" },
+          ],
+        })
+      )
+      .mockResolvedValueOnce(
+        makeJsonResponse({
+          statuses: [{ context: "deploy", state: "error", target_url: null }],
+        })
+      );
+
+    const provider = new GitHubSourceControlProvider({ appConfig: fakeAppConfig });
+    const details = await provider.getPullRequestDetails(
+      { owner: "acme", name: "web", number: 7 },
+      repositoryScope
+    );
+
+    expect(details).toMatchObject({
+      title: "Add the PR card",
+      additions: 120,
+      deletions: 7,
+      mergeable: true,
+      checks: [
+        { name: "Test", state: "success", url: "https://ci/1" },
+        { name: "Lint", state: "pending", url: "https://ci/2" },
+        { name: "deploy", state: "failure", url: null },
+      ],
+    });
+    expect(details.snapshot.headSha).toBe("abc123");
+    const urls = mockFetchWithTimeout.mock.calls.map(([url]) => String(url));
+    expect(urls[1]).toContain("/repos/acme/web/commits/abc123/check-runs");
+    expect(urls[2]).toContain("/repos/acme/web/commits/abc123/status");
+  });
+
+  it("reports the checks as unknown when neither list can be read", async () => {
+    mockFetchWithTimeout
+      .mockResolvedValueOnce(makeJsonResponse(basePullResponse))
+      .mockResolvedValueOnce(makeJsonResponse({ message: "Resource not accessible" }, 403))
+      .mockResolvedValueOnce(makeJsonResponse({ message: "Resource not accessible" }, 403));
+
+    const provider = new GitHubSourceControlProvider({ appConfig: fakeAppConfig });
+    const details = await provider.getPullRequestDetails(
+      { owner: "acme", name: "web", number: 7 },
+      repositoryScope
+    );
+
+    expect(details.checks).toBeNull();
+    expect(details.mergeable).toBeNull();
+  });
+});
+
+describe("checkRunState", () => {
+  it("treats anything unfinished as pending and cancellations as failures", () => {
+    expect(checkRunState("queued", null)).toBe("pending");
+    expect(checkRunState("completed", "success")).toBe("success");
+    expect(checkRunState("completed", "cancelled")).toBe("failure");
+    expect(checkRunState("completed", "timed_out")).toBe("failure");
+    expect(checkRunState("completed", "skipped")).toBe("neutral");
+  });
+});
+
+describe("mergePullRequest", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("merges with the caller's token at the expected head", async () => {
+    mockFetchWithTimeout.mockResolvedValueOnce(makeJsonResponse({ merged: true, sha: "def456" }));
+
+    const provider = new GitHubSourceControlProvider({ appConfig: fakeAppConfig });
+    const result = await provider.mergePullRequest(
+      { authType: "oauth", token: "user-token" },
+      { owner: "acme", name: "web", number: 7, expectedHeadSha: "abc123" }
+    );
+
+    expect(result).toEqual({ merged: true, sha: "def456" });
+    const [url, init] = mockFetchWithTimeout.mock.calls[0];
+    expect(url).toBe("https://api.github.com/repos/acme/web/pulls/7/merge");
+    expect(init.method).toBe("PUT");
+    expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer user-token");
+    expect(JSON.parse(String(init?.body))).toEqual({ sha: "abc123", merge_method: "merge" });
+  });
+
+  it("falls back to the next merge method the repository allows", async () => {
+    mockFetchWithTimeout
+      .mockResolvedValueOnce(
+        makeJsonResponse({ message: "Merge commits are not allowed on this repository." }, 405)
+      )
+      .mockResolvedValueOnce(makeJsonResponse({ merged: true, sha: "def456" }));
+
+    const provider = new GitHubSourceControlProvider({ appConfig: fakeAppConfig });
+    await provider.mergePullRequest(
+      { authType: "oauth", token: "user-token" },
+      { owner: "acme", name: "web", number: 7, expectedHeadSha: "abc123" }
+    );
+
+    expect(JSON.parse(String(mockFetchWithTimeout.mock.calls[1][1]?.body)).merge_method).toBe(
+      "squash"
+    );
+  });
+
+  it("does not retry a refusal that isn't about the merge method", async () => {
+    mockFetchWithTimeout.mockResolvedValueOnce(
+      makeJsonResponse({ message: "Head branch was modified." }, 409)
+    );
+
+    const provider = new GitHubSourceControlProvider({ appConfig: fakeAppConfig });
+    const err = await provider
+      .mergePullRequest(
+        { authType: "oauth", token: "user-token" },
+        { owner: "acme", name: "web", number: 7, expectedHeadSha: "abc123" }
+      )
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(SourceControlProviderError);
+    expect((err as SourceControlProviderError).httpStatus).toBe(409);
     expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
   });
 });

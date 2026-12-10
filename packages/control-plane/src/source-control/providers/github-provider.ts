@@ -8,7 +8,11 @@
 import { z } from "zod";
 import { MAX_GITHUB_AUTOFIX_REVIEW_COMMENTS } from "@open-inspect/shared/types/github-autofix";
 import type { InstallationRepository } from "@open-inspect/shared/types/repository-catalog";
-import type { PullRequestStatus } from "@open-inspect/shared/types/artifacts";
+import type {
+  PullRequestCheck,
+  PullRequestCheckState,
+  PullRequestStatus,
+} from "@open-inspect/shared/types/artifacts";
 import type {
   SourceControlProvider,
   SourceControlAuthContext,
@@ -21,6 +25,9 @@ import type {
   CreatePullRequestResult,
   GetPullRequestConfig,
   PullRequestSnapshot,
+  PullRequestDetails,
+  MergePullRequestConfig,
+  MergePullRequestResult,
   BuildManualPullRequestUrlConfig,
   BuildGitPushSpecConfig,
   GitPushSpec,
@@ -89,6 +96,11 @@ export function deriveGitHubPullRequestStatus(
  */
 const githubPullResponseSchema = z.object({
   number: z.number(),
+  title: z.string().optional(),
+  additions: z.number().optional(),
+  deletions: z.number().optional(),
+  // null while GitHub is still computing it.
+  mergeable: z.boolean().nullable().optional(),
   html_url: z.string(),
   url: z.string(),
   state: z.enum(["open", "closed"]),
@@ -111,6 +123,64 @@ const githubPullResponseSchema = z.object({
       .optional(),
   }),
 });
+
+/** Wire shape of GET /repos/{owner}/{repo}/commits/{ref}/check-runs, limited to what a card shows. */
+const githubCheckRunsSchema = z.object({
+  check_runs: z.array(
+    z.object({
+      name: z.string(),
+      status: z.string(),
+      conclusion: z.string().nullable().optional(),
+      html_url: z.string().nullable().optional(),
+      details_url: z.string().nullable().optional(),
+    })
+  ),
+});
+
+/** Wire shape of GET /repos/{owner}/{repo}/commits/{ref}/status (legacy commit statuses). */
+const githubCombinedStatusSchema = z.object({
+  statuses: z.array(
+    z.object({
+      context: z.string(),
+      state: z.string(),
+      target_url: z.string().nullable().optional(),
+    })
+  ),
+});
+
+const githubMergeResponseSchema = z.object({
+  merged: z.boolean(),
+  sha: z.string().nullable().optional(),
+});
+
+/**
+ * A check run's state: anything not completed is still running; failures
+ * include timeouts and cancellations.
+ */
+export function checkRunState(
+  status: string,
+  conclusion: string | null | undefined
+): PullRequestCheckState {
+  if (status !== "completed") return "pending";
+  switch (conclusion) {
+    case "success":
+      return "success";
+    case "failure":
+    case "timed_out":
+    case "cancelled":
+    case "action_required":
+    case "startup_failure":
+      return "failure";
+    default:
+      return "neutral";
+  }
+}
+
+function commitStatusState(state: string): PullRequestCheckState {
+  if (state === "success") return "success";
+  if (state === "failure" || state === "error") return "failure";
+  return "pending";
+}
 
 /** Wire shape of GET /repositories/{id}, limited to the location fields. */
 const githubRepositoryLocationSchema = z.object({
@@ -564,6 +634,126 @@ export class GitHubSourceControlProvider implements SourceControlProvider {
     config: GetPullRequestConfig,
     scope: CredentialScope
   ): Promise<PullRequestSnapshot> {
+    return (await this.readPullRequest(config, scope)).snapshot;
+  }
+
+  async getPullRequestDetails(
+    config: GetPullRequestConfig,
+    scope: CredentialScope
+  ): Promise<PullRequestDetails> {
+    const { data, snapshot } = await this.readPullRequest(config, scope);
+    const checks = snapshot.headSha
+      ? await this.listChecks(scope, snapshot.repoOwner, snapshot.repoName, snapshot.headSha)
+      : null;
+    return {
+      snapshot,
+      title: data.title ?? "",
+      additions: data.additions ?? null,
+      deletions: data.deletions ?? null,
+      mergeable: data.mergeable ?? null,
+      checks,
+    };
+  }
+
+  async mergePullRequest(
+    auth: SourceControlAuthContext,
+    config: MergePullRequestConfig
+  ): Promise<MergePullRequestResult> {
+    // A merge commit first; a repository that disallows it gets the next method it allows.
+    let lastError = "";
+    for (const method of ["merge", "squash", "rebase"] as const) {
+      const response = await fetchWithTimeout(
+        `${GITHUB_API_BASE}/repos/${config.owner}/${config.name}/pulls/${config.number}/merge`,
+        {
+          method: "PUT",
+          headers: {
+            Accept: "application/vnd.github+json",
+            Authorization: `Bearer ${auth.token}`,
+            "User-Agent": this.userAgent,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ sha: config.expectedHeadSha, merge_method: method }),
+        }
+      );
+      if (response.ok) {
+        const data = await parseProviderResponse(
+          response,
+          githubMergeResponseSchema,
+          "Failed to merge pull request"
+        );
+        return { merged: data.merged, sha: data.sha ?? null };
+      }
+      lastError = await response.text();
+      const methodRefused = response.status === 405 && /merge method|not allowed/i.test(lastError);
+      if (!methodRefused) {
+        throw SourceControlProviderError.fromFetchError(
+          `Failed to merge pull request: ${response.status} ${lastError}`,
+          new Error(lastError),
+          response.status
+        );
+      }
+    }
+    throw new SourceControlProviderError(
+      `Failed to merge pull request: no merge method is allowed (${lastError})`,
+      "permanent"
+    );
+  }
+
+  /**
+   * The checks on a commit: check runs (GitHub Actions and other apps) and
+   * legacy commit statuses. null when neither can be read, which is what a
+   * GitHub App without Checks or Commit statuses read access gets.
+   */
+  private async listChecks(
+    scope: CredentialScope,
+    owner: string,
+    name: string,
+    sha: string
+  ): Promise<PullRequestCheck[] | null> {
+    const base = `/repos/${owner}/${name}/commits/${encodeURIComponent(sha)}`;
+    const accept = "application/vnd.github+json";
+    const [runsResponse, statusResponse] = await Promise.all([
+      this.appFetch(`${base}/check-runs?per_page=100`, scope, "list check runs", accept),
+      this.appFetch(`${base}/status?per_page=100`, scope, "read commit status", accept),
+    ]);
+    if (!runsResponse.ok && !statusResponse.ok) return null;
+
+    const checks: PullRequestCheck[] = [];
+    if (runsResponse.ok) {
+      const runs = await parseProviderResponse(
+        runsResponse,
+        githubCheckRunsSchema,
+        "Failed to list check runs"
+      );
+      for (const run of runs.check_runs) {
+        checks.push({
+          name: run.name,
+          state: checkRunState(run.status, run.conclusion),
+          url: run.html_url ?? run.details_url ?? null,
+        });
+      }
+    }
+    if (statusResponse.ok) {
+      const combined = await parseProviderResponse(
+        statusResponse,
+        githubCombinedStatusSchema,
+        "Failed to read commit status"
+      );
+      for (const status of combined.statuses) {
+        checks.push({
+          name: status.context,
+          state: commitStatusState(status.state),
+          url: status.target_url ?? null,
+        });
+      }
+    }
+    return checks;
+  }
+
+  private async readPullRequest(
+    config: GetPullRequestConfig,
+    scope: CredentialScope
+  ): Promise<{ data: z.infer<typeof githubPullResponseSchema>; snapshot: PullRequestSnapshot }> {
     if (!this.appConfig) {
       throw new SourceControlProviderError(
         "GitHub App not configured - cannot get pull request",
@@ -597,7 +787,7 @@ export class GitHubSourceControlProvider implements SourceControlProvider {
     const status = deriveGitHubPullRequestStatus(data);
     const repositoryExternalId = data.base.repo?.id;
 
-    return {
+    const snapshot: PullRequestSnapshot = {
       number: data.number,
       url: data.html_url,
       lifecycleState: status.lifecycleState,
@@ -617,6 +807,7 @@ export class GitHubSourceControlProvider implements SourceControlProvider {
       mergedAt: parseProviderTimestamp(data.merged_at),
       closedAt: parseProviderTimestamp(data.closed_at),
     };
+    return { data, snapshot };
   }
 
   private fetchPullRequest(

@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(284);
+    expect(routes).toHaveLength(286);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(218);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(284);
+    expect(new Set(paths).size).toBe(220);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(286);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -556,6 +556,13 @@ describe("route policy table", () => {
       kind: "active-user",
       allOf: [{ kind: "session", action: "read" }],
     });
+    // Anyone who can read a session sees its PR cards; merging one needs lifecycle rights.
+    expect(
+      routeFor("GET", "/sessions/session-1/pull-requests/status")?.authorization
+    ).toMatchObject({ kind: "active-user", allOf: [{ kind: "session", action: "read" }] });
+    expect(
+      routeFor("POST", "/sessions/session-1/pull-requests/artifact-1/merge")?.authorization
+    ).toMatchObject({ kind: "active-user", allOf: [{ kind: "session", action: "lifecycle" }] });
     expect(routeFor("POST", "/sessions/session-1/stop")?.authorization).toMatchObject({
       service: { kind: "actor", actorlessGrants: [{ service: "linear-bot" }] },
     });

@@ -26,6 +26,8 @@ function stubProvider(
     listTree: () => notUsedHere("listTree"),
     readBlob: () => notUsedHere("readBlob"),
     getPullRequest: () => notUsedHere("getPullRequest"),
+    getPullRequestDetails: () => notUsedHere("getPullRequestDetails"),
+    mergePullRequest: () => notUsedHere("mergePullRequest"),
     createCommitStatus: () => notUsedHere("createCommitStatus"),
     generatePushAuth: () => notUsedHere("generatePushAuth"),
     generateCredentialHelperAuth: () => notUsedHere("generateCredentialHelperAuth"),

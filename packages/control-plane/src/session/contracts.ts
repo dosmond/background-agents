@@ -101,6 +101,8 @@ export const SessionInternalPaths = {
   // strings, so the artifact id cannot ride in the path.
   pullRequestArtifactSnapshot: "/internal/pull-request-artifact-snapshot",
   pullRequestsRefresh: "/internal/pull-requests-refresh",
+  pullRequestsStatus: "/internal/pull-requests-status",
+  pullRequestMerge: "/internal/pull-request-merge",
   wsToken: "/internal/ws-token",
   archive: "/internal/archive",
   unarchive: "/internal/unarchive",

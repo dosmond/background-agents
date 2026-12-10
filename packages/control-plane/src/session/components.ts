@@ -143,6 +143,8 @@ import { WsTokenHandler } from "./http/handlers/ws-token.handler";
 import { SessionLifecycleHandler } from "./http/handlers/session-lifecycle.handler";
 import { SessionBudgetHandler } from "./http/handlers/session-budget.handler";
 import { PullRequestHandler } from "./http/handlers/pull-request.handler";
+import { PullRequestCardHandler } from "./http/handlers/pull-request-card.handler";
+import { PullRequestCardService } from "./pull-request-card";
 import { ParticipantsHandler } from "./http/handlers/participants.handler";
 import { MessageService } from "./services/message.service";
 import { createAlarmHandler } from "./alarm/handler";
@@ -889,6 +891,28 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     () => schedulePullRequestRefresh("manual")
   );
 
+  const pullRequestCardHandler = new PullRequestCardHandler(
+    () =>
+      new PullRequestCardService({
+        repository: sessionCoreRepository,
+        artifactRepository,
+        sourceControlProvider: sourceControlProvider(),
+        resolveCredentialScope,
+        resolveUserGitHubToken: async (userId) => {
+          if (scmProviderName !== "github") return null;
+          if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return null;
+          return resolveCurrentGitHubAccessToken(
+            new UserStore(db),
+            () => getUserAuth(env, db).api,
+            userId,
+            null
+          );
+        },
+        onMerged: () => schedulePullRequestRefresh("manual"),
+        log,
+      })
+  );
+
   const participantsHandler = new ParticipantsHandler(participantRepository);
 
   // Tier 9 — the read models, connection admission, and the server stack.
@@ -1008,6 +1032,8 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     pullRequestArtifactSnapshot: (request, url) =>
       pullRequestHandler.pullRequestArtifactSnapshot(request, url),
     pullRequestsRefresh: () => pullRequestHandler.refreshPullRequests(),
+    pullRequestsStatus: () => pullRequestCardHandler.status(),
+    pullRequestMerge: (request) => pullRequestCardHandler.merge(request),
     wsToken: (request, _url, requestLog) => wsTokenHandler.generateWsToken(request, requestLog),
     updateTitle: (request) => sessionLifecycleHandler.updateTitle(request),
     budget: (request) => sessionBudgetHandler.update(request),

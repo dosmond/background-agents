@@ -81,6 +81,8 @@ function stubSourceControlProvider(): SourceControlProvider {
     resolveCommit: () => notUsedHere("resolveCommit"),
     listTree: () => notUsedHere("listTree"),
     readBlob: () => notUsedHere("readBlob"),
+    getPullRequestDetails: () => notUsedHere("getPullRequestDetails"),
+    mergePullRequest: () => notUsedHere("mergePullRequest"),
     createCommitStatus: () => notUsedHere("createCommitStatus"),
     buildManualPullRequestUrl: (config) =>
       `https://github.com/${config.owner}/${config.name}/pull/new/${config.targetBranch}...${config.sourceBranch}`,

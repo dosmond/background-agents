@@ -5,7 +5,10 @@
  */
 
 import type { InstallationRepository } from "@open-inspect/shared/types/repository-catalog";
-import type { PullRequestLifecycleState } from "@open-inspect/shared/types/artifacts";
+import type {
+  PullRequestCheck,
+  PullRequestLifecycleState,
+} from "@open-inspect/shared/types/artifacts";
 import type { CredentialScope } from "./credential-scope";
 import type { BackgroundTasks } from "../platform-ports";
 
@@ -303,6 +306,32 @@ export interface GetPullRequestConfig {
  * flows into the D1 record and DO artifact without a mapping layer;
  * lifecycleState/isDraft structurally satisfy PullRequestStatus.
  */
+/** A pull request as its card in the session view shows it. */
+export interface PullRequestDetails {
+  snapshot: PullRequestSnapshot;
+  title: string;
+  additions: number | null;
+  deletions: number | null;
+  /** null while the provider is still computing mergeability. */
+  mergeable: boolean | null;
+  /** null when the checks could not be listed (for example, no Checks permission). */
+  checks: PullRequestCheck[] | null;
+}
+
+export interface MergePullRequestConfig {
+  owner: string;
+  name: string;
+  number: number;
+  /** The merge is refused if the head moved since the person looked at it. */
+  expectedHeadSha: string;
+}
+
+export interface MergePullRequestResult {
+  merged: boolean;
+  /** The merge commit, when the provider reports one. */
+  sha: string | null;
+}
+
 export interface PullRequestSnapshot {
   number: number;
   /** Web URL of the pull request */
@@ -529,6 +558,34 @@ export interface SourceControlProvider {
     config: GetPullRequestConfig,
     scope: CredentialScope
   ): Promise<PullRequestSnapshot>;
+
+  /**
+   * Read a pull request with what its card in the session view shows: title,
+   * size, mergeability, and the CI checks on its head commit.
+   *
+   * App-authenticated, like getPullRequest. Providers without support throw a
+   * permanent error.
+   *
+   * @throws SourceControlProviderError
+   */
+  getPullRequestDetails(
+    config: GetPullRequestConfig,
+    scope: CredentialScope
+  ): Promise<PullRequestDetails>;
+
+  /**
+   * Merge a pull request, only if its head is still `expectedHeadSha`.
+   *
+   * Uses the caller's auth so the merge is attributed to the person who asked
+   * for it when they have a usable OAuth token. Providers without support
+   * throw a permanent error.
+   *
+   * @throws SourceControlProviderError
+   */
+  mergePullRequest(
+    auth: SourceControlAuthContext,
+    config: MergePullRequestConfig
+  ): Promise<MergePullRequestResult>;
 
   /**
    * Generate authentication for git push operations.
