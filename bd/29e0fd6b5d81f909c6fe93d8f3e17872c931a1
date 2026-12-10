@@ -1,0 +1,24 @@
+apps/desktop/src/cli/cli-support.test.ts
+  s_3e245be56df099::t_66dc403365d15c 7,25-29
+  s_3e245be56df099::t_f38fcb10f54086 30-32
+apps/desktop/src/cli/main.ts
+  s_3e245be56df099::t_66dc403365d15c 10,47,59,274
+apps/desktop/src/cli/args.ts
+  s_3e245be56df099::t_66dc403365d15c 12-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bd29e0fd6b5d81f909c6fe93d8f3e17872c931a1",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
