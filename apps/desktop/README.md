@@ -42,8 +42,14 @@ While it is on, the app checks in with the control plane every few seconds. For 
   bin, state, secrets) and starts the runtime there, logging to `runtime.log`. Everything lives
   under `~/.danstack-ai` because a Mac's "Application Support" path has a space, which breaks
   scripts' `#!` lines and many repositories' build scripts;
-- stops the runtime when the session stops, at the end of its lifetime, or when the app quits, then
-  deletes its secrets and home folders.
+- stops the runtime when the session stops or at the end of its lifetime, then deletes its secrets
+  and home folders.
+
+Quitting or restarting the app doesn't stop sessions: each runtime runs in its own process and talks
+to the control plane directly. The app records each one in the session's `runtime.json` and picks it
+back up on its next start, including its time limit. Each build of the runtime gets its own
+virtualenv under `~/.danstack-ai/runtime/`, so an app update never replaces the one a running
+session uses; older ones are removed once no session runs from them.
 
 At most four sessions run at once. Agents run as your user account: see the caveats in
 docs/LOCAL_SANDBOXES.md.

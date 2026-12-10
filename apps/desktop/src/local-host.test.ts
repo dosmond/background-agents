@@ -145,6 +145,76 @@ describe("LocalHost", () => {
     await host.shutdown();
   });
 
+  it("leaves runtimes running when the app quits", async () => {
+    const { host, runtimes } = setup({ checkIns: [{ commands: [launch("s1")] }] });
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.sessionIds).toEqual(["s1"]));
+    await host.detach();
+    await vi.advanceTimersByTimeAsync(2 * 3_600_000);
+    expect(runtimes[0].terminate).not.toHaveBeenCalled();
+    expect(host.sessionIds).toEqual([]);
+  });
+
+  it("records when a session must stop, and none with full access", async () => {
+    vi.setSystemTime(1_000_000);
+    const isolated = setup({ checkIns: [{ commands: [launch("s1")] }] });
+    isolated.host.setEnabled(true);
+    await vi.waitFor(() => expect(isolated.host.sessionIds).toEqual(["s1"]));
+    const record = vi.mocked(isolated.deps.start).mock.calls[0][3];
+    expect(record).toMatchObject({ sandboxId: "x-s1", venvBin: "/venv/bin" });
+    // An hour from launch (waiting for the launch moves the fake clock a little).
+    expect(record.deadline! - 1_000_000).toBeGreaterThanOrEqual(3_600_000);
+    expect(record.deadline! - 1_000_000).toBeLessThan(3_700_000);
+    await isolated.host.shutdown();
+
+    const full = setup({ checkIns: [{ commands: [launch("s2")] }], user: USER });
+    full.host.setEnabled(true);
+    await vi.waitFor(() => expect(full.host.sessionIds).toEqual(["s2"]));
+    expect(vi.mocked(full.deps.start).mock.calls[0][3].deadline).toBeNull();
+    await full.host.shutdown();
+  });
+
+  it("picks up a running session after a restart, keeping its time limit", async () => {
+    vi.setSystemTime(0);
+    const { host, deps } = setup();
+    const runtime = fakeRuntime();
+    host.adopt([
+      {
+        sessionId: "s1",
+        sandboxId: "x-s1",
+        venvBin: "/venv/bin",
+        deadline: 60_000,
+        folders: { root: "/data/sessions/s1" } as never,
+        runtime,
+      },
+    ]);
+    expect(host.sessionIds).toEqual(["s1"]);
+    expect(host.runtimesInUse).toEqual(["/venv/bin"]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(runtime.terminate).toHaveBeenCalled();
+    await vi.waitFor(() => expect(host.sessionIds).toEqual([]));
+    expect(deps.cleanUp).toHaveBeenCalled();
+  });
+
+  it("stops a picked-up session when the server asks", async () => {
+    const stop = { kind: "stop", id: "c1", sessionId: "s1", sandboxId: "x-s1" };
+    const { host } = setup({ checkIns: [{ commands: [stop] }] });
+    const runtime = fakeRuntime();
+    host.adopt([
+      {
+        sessionId: "s1",
+        sandboxId: "x-s1",
+        venvBin: "/venv/bin",
+        deadline: null,
+        folders: { root: "/data/sessions/s1" } as never,
+        runtime,
+      },
+    ]);
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(runtime.terminate).toHaveBeenCalled());
+    await host.shutdown();
+  });
+
   it("never sends a bootstrap token anywhere but the deployment", async () => {
     const { host, deps, requests } = setup({
       checkIns: [

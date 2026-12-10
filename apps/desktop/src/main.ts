@@ -491,12 +491,12 @@ if (!app.requestSingleInstanceLock()) {
   app.on("activate", () => showWindow());
   app.on("before-quit", (event) => {
     quitting = true;
-    // Stop the sessions running here before exiting, so no agent outlives the app.
-    if (localHost?.host.sessionIds.length) {
+    // Sessions running here keep running; the next launch picks them back up.
+    if (localHost) {
       event.preventDefault();
       const host = localHost;
       localHost = undefined;
-      void host.shutdown().finally(() => app.quit());
+      void host.detach().finally(() => app.quit());
     }
   });
   app.on("will-quit", () => globalShortcut.unregisterAll());

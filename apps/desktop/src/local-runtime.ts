@@ -5,17 +5,18 @@
 
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync } from "node:fs";
+import { closeSync, existsSync, openSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createServer } from "node:net";
 import { promisify } from "node:util";
 
-import type { RunningRuntime } from "./local-host";
+import type { RunningRuntime, RuntimeRecord } from "./local-host";
 import {
   loginShellProbe,
   parseLoginShellOutput,
   userVariables,
+  sessionFolders,
   type SessionFolders,
   type SessionPorts,
   type UserEnvironment,
@@ -115,11 +116,13 @@ export async function runtimeSourceStamp(sourceDir: string): Promise<string> {
  * resolves to the virtualenv's bin directory. `stamp` identifies the build (`runtimeSourceStamp`).
  */
 export async function ensureRuntimeInstalled(
-  venvDir: string,
+  runtimesDir: string,
   sourceDir: string,
   stamp: string,
   log: (message: string) => void
 ): Promise<string> {
+  // One virtualenv per build, so updating the app never replaces one a running session uses.
+  const venvDir = path.join(runtimesDir, stamp.slice(0, 16));
   const bin = path.join(venvDir, "bin");
   const stampFile = path.join(venvDir, "openinspect-runtime-stamp");
   const installed = await readFile(stampFile, "utf8").catch(() => null);
@@ -151,8 +154,27 @@ export async function ensureRuntimeInstalled(
   return bin;
 }
 
-/** Records a running runtime's process, so a crashed app can stop it on its next start. */
-const PID_FILE = "runtime.pid";
+/** Remove every installed runtime but the ones in `keep` (virtualenv bin directories). */
+export async function pruneRuntimes(runtimesDir: string, keep: Iterable<string>): Promise<void> {
+  const kept = new Set([...keep].map((bin) => path.dirname(bin)));
+  let entries: string[];
+  try {
+    entries = await readdir(runtimesDir);
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const full = path.join(runtimesDir, entry);
+    if (!kept.has(full)) await rm(full, { recursive: true, force: true });
+  }
+}
+
+/** Left by app versions whose runtimes stopped with the app; such a runtime is stopped. */
+const LEGACY_PID_FILE = "runtime.pid";
+/** What the app needs to pick a runtime back up after it restarts (`RuntimeRecord` plus pid). */
+const RECORD_FILE = "runtime.json";
+/** How often an adopted runtime, which isn't this process's child, is checked for exit. */
+const ADOPTED_POLL_MS = 2_000;
 
 /** Whether `pid` is still a sandbox runtime (pids are reused, so never trust the file alone). */
 async function isRuntimeProcess(pid: number): Promise<boolean> {
@@ -164,35 +186,90 @@ async function isRuntimeProcess(pid: number): Promise<boolean> {
   }
 }
 
+function signal(pid: number, name: NodeJS.Signals): void {
+  try {
+    process.kill(pid, name);
+  } catch {
+    // Already gone.
+  }
+}
+
+/** A runtime this app run didn't start: it can be signalled, and is polled for its exit. */
+export function adoptRuntime(pid: number, pollMs = ADOPTED_POLL_MS): RunningRuntime {
+  const exited = new Promise<void>((resolve) => {
+    const timer = setInterval(() => {
+      void isRuntimeProcess(pid).then((alive) => {
+        if (alive) return;
+        clearInterval(timer);
+        resolve();
+      });
+    }, pollMs);
+  });
+  return {
+    terminate: () => signal(pid, "SIGTERM"),
+    kill: () => signal(pid, "SIGKILL"),
+    exited,
+  };
+}
+
+export interface FoundRuntime extends RuntimeRecord {
+  sessionId: string;
+  pid: number;
+  folders: SessionFolders;
+}
+
+async function readRecord(root: string): Promise<(RuntimeRecord & { pid: number }) | null> {
+  try {
+    const value = JSON.parse(await readFile(path.join(root, RECORD_FILE), "utf8")) as Record<
+      string,
+      unknown
+    >;
+    const { pid, sandboxId, venvBin, deadline } = value;
+    if (!Number.isInteger(pid) || (pid as number) <= 0) return null;
+    if (typeof sandboxId !== "string" || typeof venvBin !== "string") return null;
+    if (deadline !== null && typeof deadline !== "number") return null;
+    return { pid: pid as number, sandboxId, venvBin, deadline };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * After the app crashed or was killed: stop runtimes it left running and remove every session's
- * secrets and home, which the runtime's normal exit would have removed.
+ * When the app starts: the sessions whose runtimes are still running, which it picks back up.
+ * Sessions whose runtime is gone lose their secrets and home, as on a normal exit; a runtime from
+ * an app version that didn't record it is stopped.
  */
-export async function reapAbandonedSessions(
+export async function findRunningSessions(
   sessionsDir: string,
   log: (message: string) => void
-): Promise<void> {
+): Promise<FoundRuntime[]> {
   let entries: string[];
   try {
     entries = await readdir(sessionsDir);
   } catch {
-    return;
+    return [];
   }
+  const found: FoundRuntime[] = [];
   for (const entry of entries) {
-    const root = path.join(sessionsDir, entry);
-    const pid = Number(await readFile(path.join(root, PID_FILE), "utf8").catch(() => ""));
-    if (Number.isInteger(pid) && pid > 0 && (await isRuntimeProcess(pid))) {
-      log(`stopping a runtime left running for ${entry}`);
-      try {
-        process.kill(pid, "SIGTERM");
-      } catch {
-        // Already gone.
-      }
+    const folders = sessionFolders(sessionsDir, entry);
+    const root = folders.root;
+    const record = await readRecord(root);
+    if (record && (await isRuntimeProcess(record.pid))) {
+      found.push({ ...record, sessionId: entry, folders });
+      continue;
     }
-    await rm(path.join(root, PID_FILE), { force: true });
-    await rm(path.join(root, "secrets"), { recursive: true, force: true });
-    await rm(path.join(root, "home"), { recursive: true, force: true });
+    const legacyPid = Number(
+      await readFile(path.join(root, LEGACY_PID_FILE), "utf8").catch(() => "")
+    );
+    if (Number.isInteger(legacyPid) && legacyPid > 0 && (await isRuntimeProcess(legacyPid))) {
+      log(`stopping a runtime left running for ${entry}`);
+      signal(legacyPid, "SIGTERM");
+    }
+    await rm(path.join(root, LEGACY_PID_FILE), { force: true });
+    await rm(path.join(root, RECORD_FILE), { force: true });
+    await cleanUpFolders(folders);
   }
+  return found;
 }
 
 export async function prepareFolders(folders: SessionFolders): Promise<void> {
@@ -215,32 +292,40 @@ export async function cleanUpFolders(folders: SessionFolders): Promise<void> {
   await rm(folders.home, { recursive: true, force: true });
 }
 
+/**
+ * Start a session's runtime in its own process group, logging straight to a file, so it keeps
+ * running when the app quits; its record lets the next app run pick it back up.
+ */
 export function startRuntime(
   venvBin: string,
   env: Record<string, string>,
-  folders: SessionFolders
+  folders: SessionFolders,
+  record: RuntimeRecord
 ): RunningRuntime {
-  const logFile = createWriteStream(path.join(folders.root, "runtime.log"), {
-    flags: "a",
-    mode: 0o600,
-  });
-  const child = spawn(path.join(venvBin, "python"), ["-m", "sandbox_runtime.entrypoint"], {
-    cwd: folders.workspace,
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  child.stdout?.pipe(logFile);
-  child.stderr?.pipe(logFile);
+  const log = openSync(path.join(folders.root, "runtime.log"), "a", 0o600);
+  let child;
+  try {
+    child = spawn(path.join(venvBin, "python"), ["-m", "sandbox_runtime.entrypoint"], {
+      cwd: folders.workspace,
+      env,
+      detached: true,
+      stdio: ["ignore", log, log],
+    });
+  } finally {
+    closeSync(log);
+  }
+  child.unref();
   const exited = new Promise<void>((resolve) => {
     child.once("exit", () => resolve());
     child.once("error", () => resolve());
   });
-  const pidFile = path.join(folders.root, PID_FILE);
-  if (child.pid) void writeFile(pidFile, String(child.pid), { mode: 0o600 }).catch(() => {});
-  void exited.then(async () => {
-    logFile.end();
-    await rm(pidFile, { force: true });
-  });
+  const recordFile = path.join(folders.root, RECORD_FILE);
+  if (child.pid) {
+    void writeFile(recordFile, JSON.stringify({ ...record, pid: child.pid }), {
+      mode: 0o600,
+    }).catch(() => {});
+  }
+  void exited.then(() => rm(recordFile, { force: true }));
   return {
     terminate: () => child.kill("SIGTERM"),
     kill: () => child.kill("SIGKILL"),
