@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { parseRepo } from "./args";
+import { defaultHarness, parseRepo } from "./args";
 import { ApiError, createApi, type Api, type SessionStatus } from "./api";
 import {
   deleteCredentials,
@@ -44,7 +44,7 @@ Usage:
   danstack repos                                   List repositories sessions can use
   danstack list [--status <s>] [--limit <n>]       List recent sessions
   danstack new [--repo <owner/name>] [--local] [-m <text> | -f <file> | stdin]
-               [--branch <b>] [--model <m>] [--harness claude|opencode|codex]
+               [--branch <b>] [--model <m>] [--harness <h>]
                [--title <t>] [--wait]              Start a session
   danstack send <id> [-m <text> | -f <file> | stdin] [--wait]
                                                    Send a message to a session
@@ -56,6 +56,7 @@ Usage:
 
 Options:
   --json      Print machine-readable JSON (list, show, new, send, wait, repos)
+  --harness   claude (default), opencode or codex
   --local     Run the session on this computer (needs the desktop app with local sessions on)
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 not signed in, 4 the session failed, 5 wait timed out.`;
@@ -270,7 +271,7 @@ async function run(argv: string[]): Promise<void> {
         ...(values.repo ? repoOrUsage(values.repo) : {}),
         branch: values.branch,
         model: values.model,
-        harness: values.harness,
+        harness: values.harness ?? defaultHarness(values.model),
         title: values.title,
         sandboxBackend: values.local ? "local" : undefined,
       });

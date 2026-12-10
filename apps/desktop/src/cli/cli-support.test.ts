@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { CLI_SHIM_MARKER, cliShim, installCli } from "../cli-install";
-import { parseRepo } from "./args";
+import { defaultHarness, parseRepo } from "./args";
 import { normalizeOrigin, readCredentials, writeCredentials } from "./config";
 import { authorizationUrl, createPkcePair, loopbackRedirectUri } from "./login";
 import { createHash } from "node:crypto";
@@ -19,6 +19,14 @@ describe("parseRepo", () => {
 
   it("refuses values without both parts", () => {
     for (const bad of ["r", "/r", "o/"]) expect(() => parseRepo(bad)).toThrow(/owner\/name/);
+  });
+});
+
+describe("defaultHarness", () => {
+  it("uses Claude Agent unless the model is from another provider", () => {
+    expect(defaultHarness(undefined)).toBe("claude");
+    expect(defaultHarness("anthropic/claude-sonnet-5-5")).toBe("claude");
+    expect(defaultHarness("openai/gpt-5.4")).toBe("opencode");
   });
 });
 
