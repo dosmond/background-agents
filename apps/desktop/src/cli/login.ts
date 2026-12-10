@@ -5,11 +5,12 @@
  */
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { API_REQUEST_TIMEOUT_MS } from "./api";
-import type { Credentials } from "./config";
+import { writePrivateFile, type Credentials } from "./config";
 
 /** How long to wait for the person to finish signing in in the browser. */
 export const LOGIN_TIMEOUT_MS = 5 * 60_000;
@@ -20,6 +21,8 @@ export interface CliAuthConfig {
   controlPlaneUrl: string;
   clientId: string;
   redirectUri: string;
+  /** For approving on another device. Absent on deployments from before it existed. */
+  remoteRedirectUri?: string;
   authorizationEndpoint: string;
   tokenEndpoint: string;
   scope: string;
@@ -153,6 +156,16 @@ export async function loginWithBrowser(
   const code = params.get("code");
   if (!code) throw new Error("Sign-in returned no authorization code.");
 
+  return exchangeCode(webOrigin, config, code, redirectUri, pkce.verifier);
+}
+
+async function exchangeCode(
+  webOrigin: string,
+  config: CliAuthConfig,
+  code: string,
+  redirectUri: string,
+  verifier: string
+): Promise<Credentials> {
   const response = await fetch(config.tokenEndpoint, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
@@ -161,7 +174,7 @@ export async function loginWithBrowser(
       code,
       redirect_uri: redirectUri,
       client_id: config.clientId,
-      code_verifier: pkce.verifier,
+      code_verifier: verifier,
     }).toString(),
     signal: AbortSignal.timeout(API_REQUEST_TIMEOUT_MS),
   });
@@ -179,6 +192,64 @@ export async function loginWithBrowser(
     appName: config.appName,
     token: body.access_token,
   };
+}
+
+/** How long a started remote sign-in waits for its code. */
+export const REMOTE_LOGIN_TTL_MS = 10 * 60_000;
+
+/** A remote sign-in waiting for the code: kept on this computer only, with the PKCE verifier. */
+interface PendingLogin {
+  webOrigin: string;
+  config: CliAuthConfig;
+  redirectUri: string;
+  verifier: string;
+  expiresAt: number;
+}
+
+/**
+ * Step one of signing in from another device: returns the link to open there. Its approval page
+ * shows a one-time code, which `finishRemoteLogin` exchanges using the verifier saved here.
+ */
+export async function startRemoteLogin(webOrigin: string, pendingFile: string): Promise<string> {
+  const config = await fetchCliAuthConfig(webOrigin);
+  if (!config.remoteRedirectUri) {
+    throw new Error(`${webOrigin} does not support signing in from another device yet.`);
+  }
+  const pkce = createPkcePair();
+  const pending: PendingLogin = {
+    webOrigin,
+    config,
+    redirectUri: config.remoteRedirectUri,
+    verifier: pkce.verifier,
+    expiresAt: Date.now() + REMOTE_LOGIN_TTL_MS,
+  };
+  writePrivateFile(pendingFile, JSON.stringify(pending));
+  return authorizationUrl(
+    config,
+    config.remoteRedirectUri,
+    pkce.challenge,
+    base64url(randomBytes(16))
+  );
+}
+
+export async function finishRemoteLogin(code: string, pendingFile: string): Promise<Credentials> {
+  let pending: PendingLogin;
+  try {
+    pending = JSON.parse(readFileSync(pendingFile, "utf8")) as PendingLogin;
+  } catch {
+    throw new Error("No sign-in is waiting for a code. Run `danstack login --remote` first.");
+  }
+  rmSync(pendingFile, { force: true });
+  if (Date.now() > pending.expiresAt) {
+    throw new Error("That sign-in expired. Run `danstack login --remote` again.");
+  }
+  return exchangeCode(
+    pending.webOrigin,
+    pending.config,
+    code.trim(),
+    pending.redirectUri,
+    pending.verifier
+  );
 }
 
 /** Sign in with a token the person created in Settings → Access tokens. */

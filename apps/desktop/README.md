@@ -63,6 +63,7 @@ app's own Node, so nothing else needs installing. Moving the app updates it on t
 
 ```bash
 danstack login                      # signs in through your browser (uses this app's server)
+danstack login --remote             # or approve on your phone, then: danstack login --code <code>
 danstack new --repo owner/name -m "Fix the flaky login test" --wait
 danstack new --repo owner/name --local -f brief.md   # run on this computer
 danstack list

@@ -23,6 +23,15 @@ const CLI_AUTH_BASE_PATH = "/native-auth/cli";
  */
 export const CLI_LOOPBACK_REDIRECT_URI = "http://127.0.0.1/callback";
 
+/**
+ * Where the code goes when the person approves on another device (`danstack login --remote`): a
+ * page on this origin that shows the code to copy back to the computer. The code is single-use,
+ * short-lived and useless without the PKCE verifier that never leaves that computer.
+ */
+function cliRemoteRedirectUri(origin: string): string {
+  return `${origin}${CLI_AUTH_BASE_PATH}/callback`;
+}
+
 /** Permissions the mobile app asks for: read and steer sessions, start them on repositories. */
 const MOBILE_APP_SCOPE = [
   "sessions.read",
@@ -102,7 +111,7 @@ export function cliClientMetadata(origin: string, appName: string) {
   return {
     client_id: cliClientId(origin),
     client_name: `${appName} command line`,
-    redirect_uris: [CLI_LOOPBACK_REDIRECT_URI],
+    redirect_uris: [CLI_LOOPBACK_REDIRECT_URI, cliRemoteRedirectUri(origin)],
     grant_types: ["authorization_code"],
     response_types: ["code"],
     token_endpoint_auth_method: "none",
@@ -117,10 +126,29 @@ export function cliAuthConfig(origin: string, appName: string, controlPlaneUrl: 
     controlPlaneUrl: controlPlaneUrl.replace(/\/+$/, ""),
     clientId: cliClientId(origin),
     redirectUri: CLI_LOOPBACK_REDIRECT_URI,
+    remoteRedirectUri: cliRemoteRedirectUri(origin),
     authorizationEndpoint: `${origin}/oauth/authorize`,
     tokenEndpoint: `${origin}/oauth/token`,
     scope: CLI_SCOPE,
   };
+}
+
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The page `/native-auth/cli/callback` shows: the code to copy, or why sign-in failed. */
+export function cliRemoteCallbackPage(search: URLSearchParams, appName: string): string {
+  const code = search.get("code");
+  const error = search.get("error");
+  const body =
+    code && !error
+      ? `<h1>Approved</h1><p>Copy this code into the terminal or chat that asked for it:</p>
+<pre id="code">${escapeHtml(code)}</pre>
+<button onclick="navigator.clipboard.writeText(document.getElementById('code').textContent).then(()=>this.textContent='Copied')">Copy code</button>
+<p class="note">It works once, for a few minutes, and only on the computer that started the sign-in.</p>`
+      : `<h1>Sign-in didn't finish</h1><p>${escapeHtml(search.get("error_description") ?? error ?? "No code was returned.")}</p>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(appName)} sign-in</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:32px 20px;background:#0b0b0d;color:#ececec}main{max-width:32rem;margin:0 auto}h1{font-size:20px}pre{white-space:pre-wrap;word-break:break-all;background:#1a1b1f;border:1px solid #2a2b31;border-radius:10px;padding:14px;font-size:15px}button{font:inherit;padding:10px 16px;border-radius:8px;border:0;background:#ececec;color:#0b0b0d}.note{color:#9a9aa2;font-size:14px}</style></head>
+<body><main>${body}</main></body></html>`;
 }
 
 /** Only these authorization-response parameters are forwarded to the app. */

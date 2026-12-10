@@ -4,6 +4,7 @@ import {
   CLI_LOOPBACK_REDIRECT_URI,
   cliAuthConfig,
   cliClientMetadata,
+  cliRemoteCallbackPage,
   MOBILE_APP_CALLBACK_URL,
   mobileAuthConfig,
   mobileCallbackTarget,
@@ -30,7 +31,10 @@ describe("cliClientMetadata", () => {
   it("is a public client that receives the code on a loopback listener", () => {
     const metadata = cliClientMetadata(ORIGIN, "Acme");
     expect(metadata.client_id).toBe(`${ORIGIN}/native-auth/cli/client.json`);
-    expect(metadata.redirect_uris).toEqual([CLI_LOOPBACK_REDIRECT_URI]);
+    expect(metadata.redirect_uris).toEqual([
+      CLI_LOOPBACK_REDIRECT_URI,
+      `${ORIGIN}/native-auth/cli/callback`,
+    ]);
     expect(new URL(CLI_LOOPBACK_REDIRECT_URI).hostname).toBe("127.0.0.1");
     expect(metadata.token_endpoint_auth_method).toBe("none");
     expect(metadata.scope.split(" ")).toContain("sessions.sandbox_access");
@@ -43,6 +47,23 @@ describe("cliClientMetadata", () => {
     expect(cliAuthConfig(ORIGIN, "Acme", "https://cp.example/").clientId).toBe(
       cliClientMetadata(ORIGIN, "Acme").client_id
     );
+  });
+});
+
+describe("cliRemoteCallbackPage", () => {
+  it("shows the code, escaped", () => {
+    const page = cliRemoteCallbackPage(new URLSearchParams({ code: "abc<script>" }), "Acme");
+    expect(page).toContain("abc&#60;script&#62;");
+    expect(page).not.toContain("abc<script>");
+  });
+
+  it("shows why sign-in failed instead of a code", () => {
+    const page = cliRemoteCallbackPage(
+      new URLSearchParams({ error: "access_denied", error_description: "Denied", code: "x" }),
+      "Acme"
+    );
+    expect(page).toContain("Denied");
+    expect(page).not.toContain('id="code"');
   });
 });
 

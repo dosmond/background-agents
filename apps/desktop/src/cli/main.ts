@@ -13,11 +13,12 @@ import {
   deleteCredentials,
   desktopAppOrigin,
   normalizeOrigin,
+  pendingLoginPath,
   readCredentials,
   writeCredentials,
   type Credentials,
 } from "./config";
-import { loginWithBrowser, loginWithToken } from "./login";
+import { finishRemoteLogin, loginWithBrowser, loginWithToken, startRemoteLogin } from "./login";
 import {
   buildTranscript,
   formatSessionList,
@@ -36,6 +37,8 @@ const HELP = `danstack — start and steer Danstack AI sessions from the termina
 
 Usage:
   danstack login [--server <url>] [--with-token]   Sign in (browser, or a token on stdin)
+  danstack login --remote [--server <url>]         Sign in by approving on another device;
+  danstack login --code <code>                       then finish with the code it shows
   danstack logout                                  Forget the saved sign-in
   danstack whoami                                  Show the server you're signed in to
   danstack repos                                   List repositories sessions can use
@@ -161,6 +164,8 @@ async function run(argv: string[]): Promise<void> {
       options: {
         server: { type: "string" },
         "with-token": { type: "boolean" },
+        remote: { type: "boolean" },
+        code: { type: "string" },
         json: { type: "boolean" },
         status: { type: "string" },
         limit: { type: "string" },
@@ -198,11 +203,25 @@ async function run(argv: string[]): Promise<void> {
 
   switch (command) {
     case "login": {
+      if (values.code !== undefined) {
+        const credentials = await finishRemoteLogin(values.code, pendingLoginPath());
+        await createApi(credentials).listSessions({ limit: 1 });
+        writeCredentials(credentials);
+        out(`Signed in to ${credentials.appName} at ${credentials.webOrigin}.`);
+        return;
+      }
       const server = values.server ?? positionals[0] ?? desktopAppOrigin();
       if (!server) {
         throw new UsageError("Which server? Run `danstack login --server <your web app address>`.");
       }
       const origin = normalizeOrigin(server);
+      if (values.remote) {
+        const url = await startRemoteLogin(origin, pendingLoginPath());
+        out(
+          `Open this link on any device and approve:\n${url}\n\nThen run \`danstack login --code <code>\` with the code it shows (within 10 minutes).`
+        );
+        return;
+      }
       const credentials = values["with-token"]
         ? await loginWithToken(origin, await readStdin())
         : await loginWithBrowser(origin, err);
