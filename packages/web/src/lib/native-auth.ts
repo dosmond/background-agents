@@ -32,18 +32,20 @@ function cliRemoteRedirectUri(origin: string): string {
   return `${origin}${CLI_AUTH_BASE_PATH}/callback`;
 }
 
-/** Permissions the mobile app asks for: read and steer sessions, start them on repositories. */
-const MOBILE_APP_SCOPE = [
+/**
+ * Permissions the mobile app and the command-line tool ask for: read and steer sessions, and start
+ * them on repositories, in the cloud or on the person's own computer.
+ */
+const NATIVE_APP_SCOPE = [
   "sessions.read",
   "sessions.create",
   "sessions.collaborate",
   "sessions.lifecycle",
   "repositories.read",
   "repositories.use",
+  // Running a session on the person's own computer.
+  "sessions.sandbox_access",
 ].join(" ");
-
-/** The command-line tool also starts sessions on this computer's local sandbox. */
-const CLI_SCOPE = `${MOBILE_APP_SCOPE} sessions.sandbox_access`;
 
 export const NATIVE_AUTH_RESPONSE_HEADERS = {
   "Cache-Control": "no-store",
@@ -85,7 +87,7 @@ export function mobileClientMetadata(origin: string, appName: string) {
     grant_types: ["authorization_code"],
     response_types: ["code"],
     token_endpoint_auth_method: "none",
-    scope: MOBILE_APP_SCOPE,
+    scope: NATIVE_APP_SCOPE,
   };
 }
 
@@ -98,7 +100,7 @@ export function mobileAuthConfig(origin: string, appName: string, controlPlaneUr
     redirectUri: mobileRedirectUri(origin),
     authorizationEndpoint: `${origin}/oauth/authorize`,
     tokenEndpoint: `${origin}/oauth/token`,
-    scope: MOBILE_APP_SCOPE,
+    scope: NATIVE_APP_SCOPE,
   };
 }
 
@@ -115,7 +117,7 @@ export function cliClientMetadata(origin: string, appName: string) {
     grant_types: ["authorization_code"],
     response_types: ["code"],
     token_endpoint_auth_method: "none",
-    scope: CLI_SCOPE,
+    scope: NATIVE_APP_SCOPE,
   };
 }
 
@@ -129,7 +131,7 @@ export function cliAuthConfig(origin: string, appName: string, controlPlaneUrl: 
     remoteRedirectUri: cliRemoteRedirectUri(origin),
     authorizationEndpoint: `${origin}/oauth/authorize`,
     tokenEndpoint: `${origin}/oauth/token`,
-    scope: CLI_SCOPE,
+    scope: NATIVE_APP_SCOPE,
   };
 }
 

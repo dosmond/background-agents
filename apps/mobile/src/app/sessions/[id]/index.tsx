@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MediaCard, MediaViewer, type MediaItem } from "@/components/media";
 import { EmptyState, ErrorBanner, Mono, Pill, StatusDot } from "@/components/ui";
 import type { SessionDiffFile } from "@/lib/api-types";
 import { useApi } from "@/lib/auth";
@@ -55,8 +56,18 @@ function ToolRow({ item }: { item: Extract<TimelineItem, { kind: "tool" }> }) {
   );
 }
 
-function TimelineRow({ item }: { item: TimelineItem }) {
+function TimelineRow({
+  item,
+  sessionId,
+  onOpenMedia,
+}: {
+  item: TimelineItem;
+  sessionId: string;
+  onOpenMedia(item: MediaItem): void;
+}) {
   switch (item.kind) {
+    case "media":
+      return <MediaCard sessionId={sessionId} item={item} onPress={() => onOpenMedia(item)} />;
     case "user":
       return (
         <View style={styles.userBubble}>
@@ -236,6 +247,7 @@ export default function SessionScreen() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<MediaItem | null>(null);
   const listRef = useRef<FlatList<TimelineItem>>(null);
 
   const session = data?.session;
@@ -325,6 +337,15 @@ export default function SessionScreen() {
     );
   }
 
+  // The app has no video player yet, so a recording opens in the web app.
+  const openMedia = (item: MediaItem) => {
+    if (item.mediaType === "screenshot") setViewing(item);
+    else
+      void WebBrowser.openBrowserAsync(
+        `${connection.webOrigin}/session/${encodeURIComponent(session.id)}`
+      );
+  };
+
   const repo = repoLabel(session);
   const queued = data?.promptQueue.filter((item) => item.status === "pending") ?? [];
 
@@ -374,7 +395,9 @@ export default function SessionScreen() {
           ref={listRef}
           data={timeline}
           keyExtractor={(item) => item.key}
-          renderItem={({ item }) => <TimelineRow item={item} />}
+          renderItem={({ item }) => (
+            <TimelineRow item={item} sessionId={session.id} onOpenMedia={openMedia} />
+          )}
           contentContainerStyle={styles.timeline}
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
           refreshControl={
@@ -454,6 +477,10 @@ export default function SessionScreen() {
             </Pressable>
           )}
         </View>
+      ) : null}
+
+      {viewing ? (
+        <MediaViewer sessionId={session.id} item={viewing} onClose={() => setViewing(null)} />
       ) : null}
     </KeyboardAvoidingView>
   );

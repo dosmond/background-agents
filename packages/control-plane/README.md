@@ -880,8 +880,8 @@ Two independent checks bound what a token can do, and both must pass:
   its grant or its owner, and loses a permission as soon as its owner does. A suspended owner's
   tokens are refused.
 
-Routes that accept tokens today are the ones the MCP server's tools use. `router.policy.test.ts`
-pins this list, so adding to it is a visible change:
+Routes that accept tokens today are the ones the MCP server's tools and the native apps use.
+`router.policy.test.ts` pins this list, so adding to it is a visible change:
 
 - reading sessions: `GET /sessions` and `/sessions/:id{,/events,/messages,/diff}`
 - creating a session (`POST /sessions`) and prompting one (`POST /sessions/:id/prompt`)
@@ -898,6 +898,8 @@ pins this list, so adding to it is a visible change:
 - creating an automation (`POST /automations`) and triggering one (`POST /automations/:id/trigger`)
 - skill import and re-import, with their previews
 - reading one file of a session diff: `GET /sessions/:id/diff/:revisionId/files/:fileId`
+- reading a session's screenshots and videos: `GET /sessions/:id/media/:artifactId`
+- a computer collecting the sessions it should run: `POST /local-host/check-in`
 
 #### Hosted MCP server
 

@@ -107,4 +107,33 @@ describe("summarizeToolArgs", () => {
     expect(summarizeToolArgs({ filePath: "src/a.ts", other: "x" })).toBe("src/a.ts");
     expect(summarizeToolArgs({})).toBe("");
   });
+
+  it("shows the agent's screenshots and videos, captioned", () => {
+    const items = buildTimeline([
+      envelope({
+        type: "artifact",
+        artifactType: "screenshot",
+        artifactId: "a1",
+        url: "sessions/s/media/a1.png",
+        metadata: { caption: "The new settings page" },
+      }),
+      envelope({
+        type: "artifact",
+        artifactType: "video",
+        artifactId: "a2",
+        url: "sessions/s/media/a2.mp4",
+      }),
+      // Without an id there is nothing to load.
+      envelope({ type: "artifact", artifactType: "screenshot", url: "sessions/s/media/a3.png" }),
+    ]);
+    expect(items).toMatchObject([
+      {
+        kind: "media",
+        artifactId: "a1",
+        mediaType: "screenshot",
+        caption: "The new settings page",
+      },
+      { kind: "media", artifactId: "a2", mediaType: "video", caption: "Video recording" },
+    ]);
+  });
 });
