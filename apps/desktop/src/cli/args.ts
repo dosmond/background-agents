@@ -9,3 +9,13 @@ export function parseRepo(value: string): { repoOwner: string; repoName: string 
   }
   return { repoOwner: value.slice(0, at), repoName: value.slice(at + 1) };
 }
+
+/**
+ * The harness for a session that names none: Claude Agent, which can use a connected Claude
+ * subscription (the server's own default, OpenCode, needs an API key for Anthropic models). A
+ * model from another provider goes to OpenCode, since Claude Agent runs Anthropic models only.
+ * Matches the mobile app's default (apps/mobile/src/app/new.tsx).
+ */
+export function defaultHarness(model: string | undefined): "claude" | "opencode" {
+  return model && !model.startsWith("anthropic/") ? "opencode" : "claude";
+}
