@@ -48,6 +48,25 @@ While it is on, the app checks in with the control plane every few seconds. For 
 At most four sessions run at once. Agents run as your user account: see the caveats in
 docs/LOCAL_SANDBOXES.md.
 
+### Full access
+
+With **Full access** on (in the same window), a session's agent runs as your own Claude Code, the
+way it would in your terminal:
+
+- your installed `claude`, signed in with your own Claude login (no API key or connected account
+  from the server is passed to it);
+- your home folder, so `~/.claude` (memory, skills, settings, `CLAUDE.md`), `~/.gitconfig` and your
+  tools' logins (`gh`, `eas`, and so on) apply;
+- your login shell's PATH, read once per app run from `$SHELL -l -i`;
+- every tool without per-call prompts, including your own MCP servers and skills;
+- no time limit: it runs until stopped.
+
+The runtime itself still keeps its own files in the session's folders, so it never writes to your
+home folder; only the agent process gets your environment, plus `USER`, `LOGNAME`, `SHELL`, `TMPDIR`
+and `LANG` (Claude Code finds its Keychain login by your account name). It applies to the Claude
+harness. Only you can start or prompt a session on your Mac, but with full access its agent can do
+anything you can, so leave it off if others can start sessions as you.
+
 Settings live in the `Agents` folder under the OS app-data directory (for example
 `~/Library/Application Support/Agents` on macOS), the app's name before it became Danstack AI, so
 existing installs keep their saved server and sign-in.
