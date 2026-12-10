@@ -74,6 +74,7 @@ function ComposerHarness({
   blockedReason,
   canManageLifecycle = true,
   harness = "opencode",
+  onStopExecution = vi.fn(),
 }: {
   initialValue?: string;
   isProcessing?: boolean;
@@ -85,6 +86,7 @@ function ComposerHarness({
   blockedReason?: string;
   canManageLifecycle?: boolean;
   harness?: "opencode" | "claude";
+  onStopExecution?: () => void;
 }) {
   const [value, setValue] = useState(initialValue);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -111,7 +113,7 @@ function ComposerHarness({
         onSubmit: vi.fn(),
         onValueChange: setValue,
         onKeyDown: vi.fn(),
-        onStopExecution: vi.fn(),
+        onStopExecution,
       }}
       skillSuggestions={{
         status: "ready",
@@ -195,9 +197,7 @@ describe("SessionPromptComposer", () => {
     expect(screen.getByText("Uploading…")).toBeInTheDocument();
     expect(screen.queryByText("Waiting...")).not.toBeInTheDocument();
     expect(screen.getByText("Queue")).toBeInTheDocument();
-    expect(
-      screen.getByTitle("Stop current prompt; queued prompts will continue")
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop the agent" })).toBeInTheDocument();
     expect(screen.getByTitle("Queue follow-up; runs after the current prompt")).toBeDisabled();
     expect(input).toHaveClass("min-w-48", "flex-1");
     expect(input).not.toHaveClass("pr-24");
@@ -219,9 +219,22 @@ describe("SessionPromptComposer", () => {
       <ComposerHarness initialValue="Queued prompt" isProcessing canManageLifecycle={false} />
     );
 
-    expect(
-      screen.queryByTitle("Stop current prompt; queued prompts will continue")
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop the agent" })).not.toBeInTheDocument();
+  });
+
+  it("turns the send button into Stop while the agent works with nothing typed", () => {
+    const onStop = vi.fn();
+    render(<ComposerHarness initialValue="" isProcessing onStopExecution={onStop} />);
+    expect(screen.queryByText("Queue")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop the agent" }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops the agent on Escape while it works", () => {
+    const onStop = vi.fn();
+    render(<ComposerHarness initialValue="draft" isProcessing onStopExecution={onStop} />);
+    fireEvent.keyDown(screen.getByPlaceholderText("Add a follow-up..."), { key: "Escape" });
+    expect(onStop).toHaveBeenCalledTimes(1);
   });
 
   it("shows an inline submission error", () => {

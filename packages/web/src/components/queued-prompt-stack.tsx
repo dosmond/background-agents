@@ -18,17 +18,22 @@ export function QueuedPromptStack({
   const pendingPrompts = promptQueue.filter((item) => item.status === "pending");
   if (pendingPrompts.length === 0) return null;
 
+  // Sits at the top of the composer card, so it shares the composer's width and surface.
   return (
-    <section aria-label="Queued prompts" className="mx-auto w-full min-w-0 max-w-4xl px-4 pt-3">
-      <div className="max-h-48 overflow-y-auto rounded-t-xl border border-b-0 border-border bg-card/95 px-3 pb-3 pt-2 shadow-[0_-8px_30px_-22px_rgba(0,0,0,0.45)] backdrop-blur-xs">
-        <ol className="divide-y divide-border-muted">
+    <section aria-label="Queued prompts" className="border-b border-border-muted">
+      <div className="flex items-center justify-between px-4 pt-2.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70">
+        <span>Queued · {pendingPrompts.length}</span>
+        <span className="normal-case tracking-normal">Runs after the current turn</span>
+      </div>
+      <div className="max-h-40 overflow-y-auto px-2 pb-1.5 pt-1">
+        <ol>
           {pendingPrompts.map((prompt) => (
             <li
               key={prompt.messageId}
-              className="flex min-w-0 items-start gap-2 py-2.5 first:pt-1.5"
+              className="group flex min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-foreground/[0.04]"
             >
-              <ClockIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/70" />
-              <p className="min-w-0 flex-1 whitespace-pre-wrap wrap-break-word text-sm text-secondary-foreground">
+              <ClockIcon className="mt-[3px] h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
+              <p className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap wrap-break-word text-sm leading-[1.5] text-muted-foreground">
                 {prompt.content}
               </p>
               {capabilities.lifecycle && (
@@ -36,11 +41,11 @@ export function QueuedPromptStack({
                   type="button"
                   onClick={() => onRemove(prompt.messageId)}
                   disabled={cancellingPromptIds.has(prompt.messageId)}
-                  className="shrink-0 rounded p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-wait disabled:opacity-50"
+                  className="flex size-[22px] shrink-0 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.07] hover:text-foreground disabled:cursor-wait disabled:opacity-50"
                   aria-label={`Remove queued prompt: ${prompt.content}`}
                   title="Remove queued prompt"
                 >
-                  <XIcon className="h-4 w-4" />
+                  <XIcon className="h-3.5 w-3.5" />
                 </button>
               )}
             </li>
