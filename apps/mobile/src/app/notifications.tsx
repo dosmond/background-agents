@@ -21,7 +21,7 @@ import {
   type NotificationPreferences,
 } from "@/lib/notifications";
 import { hasPushPermission, registerForPush } from "@/lib/push";
-import { colors, radius, spacing } from "@/lib/theme";
+import { colors, radius, spacing, type } from "@/lib/theme";
 
 function ToggleRow({
   label,
@@ -152,7 +152,7 @@ export default function NotificationsScreen() {
         />
       </View>
 
-      <Text style={styles.section}>NOTIFY ME WHEN</Text>
+      <Text style={styles.section}>Notify me when</Text>
       <View style={styles.card}>
         {NOTIFICATION_KINDS.map((kind) => (
           <ToggleRow
@@ -177,31 +177,30 @@ const styles = StyleSheet.create({
   centered: { alignItems: "center", justifyContent: "center", padding: spacing.lg },
   content: { padding: spacing.lg, paddingBottom: 64 },
   section: {
-    color: colors.textFaint,
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    marginTop: spacing.lg,
+    ...type.label,
+    color: colors.textMuted,
+    marginTop: spacing.xl,
     marginBottom: spacing.sm,
+    marginLeft: spacing.xs,
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
     overflow: "hidden",
   },
   row: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 11,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  rowLabel: { color: colors.text, fontSize: 15 },
-  rowDetail: { color: colors.textMuted, fontSize: 12, marginTop: 2, lineHeight: 16 },
+  rowLabel: { ...type.callout, color: colors.text },
+  rowDetail: { ...type.caption, color: colors.textMuted, marginTop: 2 },
   notice: {
     backgroundColor: colors.surfaceRaised,
     borderRadius: radius.md,
