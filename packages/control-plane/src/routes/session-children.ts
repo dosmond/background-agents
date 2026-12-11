@@ -7,7 +7,9 @@ import {
   childFollowUpPromptRequestSchema,
   sendPromptResponseSchema,
   type CancelChildSessionRequest,
+  type ChildSessionDetail,
 } from "@open-inspect/shared/types/session-api";
+import { DEFAULT_CHILD_SESSION_KIND } from "@open-inspect/shared/types/child-results";
 import { DEFAULT_MAX_CONCURRENT_CHILD_SESSIONS } from "@open-inspect/shared/types/integrations";
 import { childSessionListResponseSchema } from "@open-inspect/shared/types/sessions";
 import {
@@ -161,27 +163,31 @@ export async function handleGetChild(
   if (!parentId || !childId) return error("Parent and child session IDs required");
 
   const sessionStore = new SessionIndexStore(ctx.db);
-  const isChild = await sessionStore.isChildOf(childId, parentId);
-  if (!isChild) {
+  const child = await sessionStore.get(childId);
+  if (!child || child.parentSessionId !== parentId) {
     return error("Child session not found", 404);
   }
   if (ctx.principal?.kind === "sandbox") {
-    const [parent, child] = await Promise.all([
-      sessionStore.get(parentId),
-      sessionStore.get(childId),
-    ]);
-    if (!parent || !child || !(await sandboxChildAccess(ctx, parent)(child, "read"))) {
+    const parent = await sessionStore.get(parentId);
+    if (!parent || !(await sandboxChildAccess(ctx, parent)(child, "read"))) {
       return error("Child session not found", 404);
     }
   }
 
   const url = new URL(request.url);
-  return ctx.sessionRuntime.fetch(
+  const response = await ctx.sessionRuntime.fetch(
     childId,
     SessionInternalPaths.childSummary,
     undefined,
     url.search
   );
+  if (!response.ok) return response;
+  // The child's runtime does not know its kind; the index does.
+  const detail = (await response.json()) as ChildSessionDetail;
+  return json({
+    ...detail,
+    session: { ...detail.session, kind: child.childKind ?? DEFAULT_CHILD_SESSION_KIND },
+  });
 }
 
 export async function handlePromptChild(

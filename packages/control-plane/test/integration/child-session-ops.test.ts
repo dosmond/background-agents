@@ -194,7 +194,7 @@ describe("Child session operations (list, get, cancel)", () => {
 
       expect(res.status).toBe(200);
       const body = await res.json<{
-        session: { id: string; title: string; status: string; repoOwner: string };
+        session: { id: string; title: string; status: string; repoOwner: string; kind: string };
         sandbox: { status: string } | null;
         artifacts: unknown[];
         recentEvents: Array<{ type: string }>;
@@ -202,6 +202,7 @@ describe("Child session operations (list, get, cancel)", () => {
 
       expect(body.session).toBeDefined();
       expect(body.session.repoOwner).toBe("acme");
+      expect(body.session.kind).toBe("owned");
       expect(body.sandbox).not.toBeNull();
       expect(body.artifacts).toEqual(expect.any(Array));
       expect(body.recentEvents).toEqual(expect.any(Array));

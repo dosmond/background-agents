@@ -10,7 +10,7 @@ import { attachSessionListMetadata } from "./session-list-metadata";
 import type { SessionInboxCursor } from "./session-inbox-cursor";
 import { readStateFromRow, unreadSql, viewerReadStateRowSchema } from "./session-read-state";
 import { assertD1QueryParameterLimit } from "./query-limits";
-import { sessionRowSchema } from "./session-row";
+import { resolveChildKind, sessionRowSchema } from "./session-row";
 import type { SqlDatabase, SqlStatement } from "./sql-database";
 import { z } from "zod";
 
@@ -77,6 +77,7 @@ function toListItem(row: InboxSessionRow): ScopedInboxSession {
     status: row.status,
     parentSessionId: row.parent_session_id,
     spawnSource: row.spawn_source,
+    childKind: resolveChildKind(row),
     environmentId: row.environment_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -238,6 +239,8 @@ export class SessionInboxStore {
               SELECT child.id
               FROM requested_sessions
               JOIN eligible_sessions child ON child.parent_session_id = requested_sessions.id
+              -- A handoff child is its own inbox item, read on its own.
+              WHERE child.child_kind IS NOT 'handoff'
             )`
         }
          INSERT INTO session_read_states
@@ -291,19 +294,25 @@ export class SessionInboxStore {
     return {
       sql: `WITH RECURSIVE ${eligible.sql},
             -- Filtering can hide an ancestor. Re-root each resulting visible subtree
-            -- while retaining the persisted root for uninterrupted lineages.
+            -- while retaining the persisted root for uninterrupted lineages. A handoff
+            -- child belongs to the person, so it heads its own item like a top-level
+            -- session instead of listing under the agent that spawned it.
             rerooted_sessions(id, effective_root_session_id) AS (
               SELECT eligible.id, eligible.id
               FROM eligible_sessions eligible
               WHERE eligible.parent_session_id IS NOT NULL
-                AND NOT EXISTS (
-                  SELECT 1 FROM eligible_sessions parent
-                  WHERE parent.id = eligible.parent_session_id
+                AND (
+                  eligible.child_kind = 'handoff'
+                  OR NOT EXISTS (
+                    SELECT 1 FROM eligible_sessions parent
+                    WHERE parent.id = eligible.parent_session_id
+                  )
                 )
               UNION
               SELECT child.id, rerooted_sessions.effective_root_session_id
               FROM rerooted_sessions
               JOIN eligible_sessions child ON child.parent_session_id = rerooted_sessions.id
+              WHERE child.child_kind IS NOT 'handoff'
             ),
             effective_sessions AS (
               SELECT eligible_sessions.*,

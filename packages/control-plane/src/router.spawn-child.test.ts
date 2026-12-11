@@ -715,6 +715,49 @@ describe("handleSpawnChild prompt enqueue handling", () => {
     });
   });
 
+  it.each([
+    ["handoff", "handoff"],
+    ["owned", "owned"],
+    // A sandbox runtime that predates kinds sends none; its children stay owned.
+    [undefined, "owned"],
+  ] as const)("persists a %s spawn kind as %s", async (requested, stored) => {
+    const store = makeStore("canonical-user-123");
+    vi.mocked(SessionIndexStore).mockImplementation(function () {
+      return store as never;
+    });
+    const { env } = makeSuccessfulEnv(spawnContext as never);
+
+    const response = await makeRequest(env, {
+      title: "Child task",
+      prompt: "Do the thing",
+      ...(requested ? { kind: requested } : {}),
+    });
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({ kind: stored });
+    expect(store.create.mock.calls[0]?.[0]).toMatchObject({
+      parentSessionId: parentId,
+      childKind: stored,
+    });
+  });
+
+  it("refuses an unknown spawn kind before creating anything", async () => {
+    const store = makeStore("canonical-user-123");
+    vi.mocked(SessionIndexStore).mockImplementation(function () {
+      return store as never;
+    });
+    const { env } = makeSuccessfulEnv(spawnContext as never);
+
+    const response = await makeRequest(env, {
+      title: "Child task",
+      prompt: "Do the thing",
+      kind: "delegated",
+    });
+
+    expect(response.status).toBe(400);
+    expect(store.create).not.toHaveBeenCalled();
+  });
+
   it("preserves the provider default when the parent has no snapshotted timeout", async () => {
     const store = makeStore("canonical-user-123");
     vi.mocked(SessionIndexStore).mockImplementation(function () {

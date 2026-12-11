@@ -4,6 +4,11 @@ import {
   harnessIdSchema,
 } from "@open-inspect/shared/harnesses";
 import { sessionStatusSchema, spawnSourceSchema } from "@open-inspect/shared/types/sessions";
+import {
+  childSessionKindSchema,
+  DEFAULT_CHILD_SESSION_KIND,
+  type ChildSessionKind,
+} from "@open-inspect/shared/types/child-results";
 import { sessionVisibilitySchema } from "@open-inspect/shared/types/teams";
 import { z } from "zod";
 
@@ -22,6 +27,8 @@ export const sessionRowSchema = z.object({
   root_session_id: z.string().nullable(),
   spawn_source: spawnSourceSchema,
   spawn_depth: z.number(),
+  /** NULL for sessions without a parent, and for children that predate kinds (read as owned). */
+  child_kind: childSessionKindSchema.nullable().optional(),
   automation_id: z.string().nullable(),
   automation_run_id: z.string().nullable(),
   scm_login: z.string().nullable(),
@@ -52,6 +59,14 @@ export function parseSessionRow(row: unknown): SessionRow | null {
   return parsed.data;
 }
 
+/** A row's child kind: null without a parent, owned for a child stored without one. */
+export function resolveChildKind(
+  row: Pick<SessionRow, "parent_session_id" | "child_kind">
+): ChildSessionKind | null {
+  if (!row.parent_session_id) return null;
+  return row.child_kind ?? DEFAULT_CHILD_SESSION_KIND;
+}
+
 export function toSessionFields(row: SessionRow) {
   return {
     id: row.id,
@@ -65,6 +80,7 @@ export function toSessionFields(row: SessionRow) {
     status: row.status,
     parentSessionId: row.parent_session_id,
     spawnSource: row.spawn_source,
+    childKind: resolveChildKind(row),
     spawnDepth: row.spawn_depth,
     automationId: row.automation_id,
     automationRunId: row.automation_run_id,

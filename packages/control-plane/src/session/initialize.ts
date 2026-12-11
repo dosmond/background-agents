@@ -4,6 +4,7 @@ import type { SessionMemoryPin } from "../memory/types";
 import type { Env } from "../types";
 import type { RequestContext } from "../routes/shared";
 import type { SpawnSource } from "@open-inspect/shared/types/sessions";
+import type { ChildSessionKind } from "@open-inspect/shared/types/child-results";
 import type { SessionVisibility } from "@open-inspect/shared/types/teams";
 import type { RepositoryRef } from "@open-inspect/shared/types/repositories";
 import {
@@ -85,6 +86,8 @@ export interface SessionInitInput {
   // Lineage
   parentSessionId?: string | null;
   spawnSource?: SpawnSource;
+  /** Whom a child works for; ignored without a parent. */
+  childKind?: ChildSessionKind;
   spawnDepth?: number;
   automationId?: string | null;
   automationRunId?: string | null;
@@ -193,6 +196,7 @@ export async function initializeSession(
     status: "created",
     parentSessionId: input.parentSessionId,
     spawnSource: input.spawnSource,
+    childKind: input.childKind,
     spawnDepth: input.spawnDepth,
     automationId: input.automationId,
     automationRunId: input.automationRunId,
