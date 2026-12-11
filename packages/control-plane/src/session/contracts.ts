@@ -122,6 +122,7 @@ export const SessionInternalPaths = {
   budget: "/internal/budget",
   cancel: "/internal/cancel",
   childSessionUpdate: "/internal/child-session-update",
+  sessionMessage: "/internal/session-message",
   diffState: "/internal/diff-state",
   diffStore: "/internal/diff-store",
   diffFailure: "/internal/diff-failure",

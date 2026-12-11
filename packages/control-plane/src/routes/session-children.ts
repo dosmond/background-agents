@@ -18,10 +18,12 @@ import {
   type ChildAdmissionLease,
   type SessionEntry,
 } from "../db/session-index";
-import { SessionCollaboratorStore } from "../db/session-collaborators";
-import { TeamMembershipStore } from "../db/team-memberships";
-import { AuthorizationError, AuthorizationService } from "../authorization/service";
-import { checkSessionAccess, type SessionAction, type SessionViewer } from "@open-inspect/shared";
+import type { SessionAction, SessionViewer } from "@open-inspect/shared";
+import {
+  readActivePromptAuthor,
+  userViewer,
+  viewerMayAccessSession,
+} from "./sandbox-acting-viewer";
 import {
   evaluateSessionAdmission,
   teamsEnforcementMode,
@@ -67,55 +69,12 @@ function sandboxChildAccess(
       return true;
 
     viewerPromise ??= (async () => {
-      let author = activeAuthor;
-      if (!author) {
-        const response = await ctx.sessionRuntime.fetch(
-          parent.id,
-          SessionInternalPaths.activePromptAuthor
-        );
-        if (!response.ok) return null;
-        const parsed = activePromptAuthorSchema.safeParse(await response.json());
-        if (!parsed.success) return null;
-        author = parsed.data;
-      }
-      const userId = author.canonicalUserId;
-      if (!userId) return null;
-      let authorization;
-      try {
-        authorization = await new AuthorizationService(ctx.db).getEffectiveAuthorization(userId);
-      } catch (cause) {
-        if (cause instanceof AuthorizationError) return null;
-        throw cause;
-      }
-      return {
-        kind: "user" as const,
-        userId,
-        roleKey: authorization.role.key,
-        permissions: authorization.permissions,
-        suspended: authorization.suspendedAt !== null,
-        memberships: await new TeamMembershipStore(ctx.db).listForUser(userId),
-      };
+      const author = activeAuthor ?? (await readActivePromptAuthor(ctx, parent.id));
+      const userId = author?.canonicalUserId;
+      return userId ? userViewer(ctx, userId) : null;
     })();
     const viewer = await viewerPromise;
-    if (!viewer || viewer.kind !== "user") return false;
-    const collaboratorIds = await new SessionCollaboratorStore(ctx.db).listUserIds(child.id);
-    if (
-      child.visibility === "private" &&
-      child.userId !== viewer.userId &&
-      !collaboratorIds.includes(viewer.userId)
-    )
-      return false;
-    return checkSessionAccess(
-      viewer,
-      {
-        id: child.id,
-        ownerUserId: child.userId ?? null,
-        ownerTeamId: child.ownerTeamId,
-        visibility: child.visibility,
-        collaboratorIds,
-      },
-      action
-    ).allowed;
+    return viewer ? viewerMayAccessSession(ctx, viewer, child, action) : false;
   };
 }
 

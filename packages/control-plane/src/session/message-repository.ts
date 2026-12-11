@@ -313,6 +313,23 @@ export class MessageRepository {
     return parseMessageRows(result.toArray())[0] ?? null;
   }
 
+  /**
+   * How many messages session `senderSessionId`'s agent delivered here since `sinceMs`. Read off
+   * the messages themselves, so the loop guard needs no storage of its own.
+   */
+  countSessionMessagesFrom(senderSessionId: string, sinceMs: number): number {
+    const result = this.sql.exec(
+      `SELECT COUNT(*) AS count FROM messages
+       WHERE source = 'session_message' AND created_at >= ?
+         AND json_extract(origin_context, '$.sender.kind') = 'session'
+         AND json_extract(origin_context, '$.sender.sessionId') = ?`,
+      sinceMs,
+      senderSessionId
+    );
+    const row = result.toArray()[0] as { count?: number } | undefined;
+    return Number(row?.count ?? 0);
+  }
+
   getAutofixMessageId(feedbackKey: string): string | null {
     const result = this.sql.exec(
       `SELECT id FROM messages WHERE autofix_feedback_key = ? LIMIT 1`,

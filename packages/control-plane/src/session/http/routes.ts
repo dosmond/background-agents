@@ -62,6 +62,7 @@ export interface SessionInternalRouteHandlers {
   parentPrompt: SessionInternalRouteHandler;
   cancel: SessionInternalRouteHandler;
   childSessionUpdate: SessionInternalRouteHandler;
+  sessionMessage: SessionInternalRouteHandler;
   diffState: SessionInternalRouteHandler;
   diffStore: SessionInternalRouteHandler;
   diffFailure: SessionInternalRouteHandler;
@@ -170,6 +171,7 @@ export function createSessionInternalRoutes(
       path: SessionInternalPaths.childSessionUpdate,
       handler: handlers.childSessionUpdate,
     },
+    { method: "POST", path: SessionInternalPaths.sessionMessage, handler: handlers.sessionMessage },
     { method: "GET", path: SessionInternalPaths.diffState, handler: handlers.diffState },
     { method: "POST", path: SessionInternalPaths.diffStore, handler: handlers.diffStore },
     { method: "POST", path: SessionInternalPaths.diffFailure, handler: handlers.diffFailure },
