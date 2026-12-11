@@ -1,4 +1,7 @@
-import { toolCallIdentityKey } from "@open-inspect/shared/types/sandbox-events";
+import {
+  subagentIdentityKey,
+  toolCallIdentityKey,
+} from "@open-inspect/shared/types/sandbox-events";
 import type { SandboxEvent } from "@open-inspect/shared/types/sandbox-events";
 import {
   eventTimelineCursorFromRow,
@@ -11,6 +14,7 @@ import { eventRowSchema, SessionStorageIntegrityError, type EventRow } from "./t
 type TokenEvent = Extract<SandboxEvent, { type: "token" }>;
 type ToolCallEvent = Extract<SandboxEvent, { type: "tool_call" }>;
 type ExecutionCompleteEvent = Extract<SandboxEvent, { type: "execution_complete" }>;
+type SubagentEvent = Extract<SandboxEvent, { type: "subagent" }>;
 type UpsertableEventType = TokenEvent["type"] | ExecutionCompleteEvent["type"];
 
 const NEXT_TIMELINE_SEQUENCE_SQL = "(SELECT COALESCE(MAX(timeline_sequence), 0) + 1 FROM events)";
@@ -137,6 +141,23 @@ export class EventRepository {
       event.type,
       JSON.stringify(event),
       messageId,
+      createdAt
+    );
+  }
+
+  /**
+   * One row per subagent holding its latest report. The row keeps the time and
+   * timeline position of the first report, so the subagent sits where it began.
+   */
+  upsertSubagentEvent(event: SubagentEvent, createdAt: number): void {
+    this.sql.exec(
+      `INSERT INTO events (id, type, data, message_id, created_at, timeline_sequence)
+       VALUES (?, ?, ?, ?, ?, ${NEXT_TIMELINE_SEQUENCE_SQL})
+       ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
+      `subagent:${subagentIdentityKey(event)}`,
+      event.type,
+      JSON.stringify(event),
+      event.messageId,
       createdAt
     );
   }

@@ -25,6 +25,7 @@ function createProcessor() {
   const streaming = {
     handleToken: vi.fn(),
     handleToolCall: vi.fn(),
+    handleSubagent: vi.fn(),
     recordTimelineEvent: vi.fn(),
   };
   const runtime = { handleHeartbeat: vi.fn() };
@@ -310,4 +311,41 @@ describe("SessionSandboxEventProcessor event diagnostics", () => {
       }
     }
   );
+});
+
+describe("SessionSandboxEventProcessor subagent reports", () => {
+  it("routes reports to the streaming family without acking or logging the description", async () => {
+    const h = createProcessor();
+    const event = {
+      type: "subagent",
+      sandboxId: "sb-1",
+      timestamp: 1000,
+      messageId: "msg-1",
+      taskCallId: "task-1",
+      phase: "progress",
+      status: "running",
+      description: "secret-description",
+      startedAtMs: 1_700_000_000_000,
+      toolUses: 2,
+      lastToolName: "Read",
+    } satisfies SandboxEvent;
+
+    await h.processor.processSandboxEvent(event);
+
+    expect(h.streaming.handleSubagent).toHaveBeenCalledExactlyOnceWith(
+      event,
+      expect.objectContaining({ messageId: "msg-1" })
+    );
+    expect(h.send).not.toHaveBeenCalled();
+    expect(h.log.info).toHaveBeenCalledWith(
+      "sandbox.event.processed",
+      expect.objectContaining({
+        event_type: "subagent",
+        task_call_id: "task-1",
+        phase: "progress",
+        status: "running",
+      })
+    );
+    expect(JSON.stringify(h.log.info.mock.calls)).not.toContain("secret-description");
+  });
 });
