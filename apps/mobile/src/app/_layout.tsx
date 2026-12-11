@@ -77,6 +77,7 @@ function RootStack() {
               options={{ title: "Sessions", headerLargeTitle: true }}
             />
             <Stack.Screen name="sessions/[id]/index" options={{ title: "" }} />
+            <Stack.Screen name="sessions/[id]/agents/[taskId]" options={{ title: "Subagent" }} />
             <Stack.Screen
               name="sessions/[id]/diff"
               options={{ title: "Changes", presentation: "modal" }}
