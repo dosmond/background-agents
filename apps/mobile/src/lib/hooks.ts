@@ -1,10 +1,16 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 import { ApiError } from "./api";
-import type { SessionListItem, SessionSnapshot, SessionStatus } from "./api-types";
+import type {
+  ChildSessionSummary,
+  SessionListItem,
+  SessionSnapshot,
+  SessionStatus,
+} from "./api-types";
 import { useApi } from "./auth";
+import { deriveSubagents, subagentFeed } from "./subagents";
 
 /** Poll interval while the agent is working, so streamed text feels live. */
 export const ACTIVE_POLL_INTERVAL_MS = 1_500;
@@ -24,11 +30,15 @@ interface PolledResource<T> {
 /**
  * Load `load` now, then again every `intervalFor(data)` milliseconds while the screen is focused
  * and the app is in the foreground. A 401 signs the user out: the token was revoked or expired.
+ *
+ * `intervalFor` may return `null` to stop polling. A change of `wakeKey` loads again at once and
+ * resumes polling without clearing the data (a change of `key` clears it).
  */
 function usePolledResource<T>(
   load: () => Promise<T>,
-  intervalFor: (data: T | null) => number,
-  key: string
+  intervalFor: (data: T | null) => number | null,
+  key: string,
+  wakeKey = ""
 ): PolledResource<T> {
   const { signOut } = useApi();
   const [data, setData] = useState<T | null>(null);
@@ -74,7 +84,8 @@ function usePolledResource<T>(
         if (cancelled) return;
         if (foreground) await fetchOnce();
         if (cancelled) return;
-        timer = setTimeout(tick, intervalRef.current(dataRef.current));
+        const interval = intervalRef.current(dataRef.current);
+        if (interval !== null) timer = setTimeout(tick, interval);
       };
       void tick();
 
@@ -92,7 +103,7 @@ function usePolledResource<T>(
         subscription.remove();
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fetchOnce, key])
+    }, [fetchOnce, key, wakeKey])
   );
 
   const refresh = useCallback(async () => {
@@ -158,4 +169,89 @@ export function statusTone(status: SessionStatus): "running" | "success" | "dang
   if (status === "completed") return "success";
   if (status === "failed") return "danger";
   return "muted";
+}
+
+/** How often a live elapsed time ticks. */
+export const ELAPSED_TICK_INTERVAL_MS = 1_000;
+
+/** The current time, ticking every `ELAPSED_TICK_INTERVAL_MS` while `active`. */
+export function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), ELAPSED_TICK_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [active]);
+  return now;
+}
+
+/**
+ * A session's subagents and child sessions. The subagent reports are polled at the active cadence
+ * while the session works, and once more when it stops; they are merged with any the snapshot's
+ * timeline already holds, along with its `task` calls for runtimes that send no reports.
+ */
+export function useSubagents(sessionId: string, snapshot: SessionSnapshot | null) {
+  const { api } = useApi();
+  const working = isWorking(snapshot);
+  const resource = usePolledResource(
+    async () => {
+      const [reports, children] = await Promise.all([
+        api.listAllEvents(sessionId, { type: "subagent" }),
+        // A failed child list should not hide the subagents.
+        api.listChildren(sessionId).then(
+          (result) => result.children,
+          (cause: unknown) => {
+            if (cause instanceof ApiError && cause.isUnauthorized) throw cause;
+            return [] as ChildSessionSummary[];
+          }
+        ),
+      ]);
+      return { reports: reports.map((row) => row.data), children };
+    },
+    () => (working ? ACTIVE_POLL_INTERVAL_MS : null),
+    `subagents:${sessionId}`,
+    String(working)
+  );
+
+  const reports = resource.data?.reports;
+  const subagents = useMemo(
+    () =>
+      deriveSubagents(
+        [
+          ...(snapshot?.timeline.events ?? []).map(
+            (envelope) => envelope.event as Record<string, unknown>
+          ),
+          ...(reports ?? []),
+        ],
+        { working }
+      ),
+    [snapshot, reports, working]
+  );
+  return { subagents, children: resource.data?.children ?? [], refresh: resource.refresh };
+}
+
+/**
+ * One subagent's feed: its tool calls and the `task` call that ran it, polled at the active
+ * cadence while the subagent runs, and once more when it stops.
+ */
+export function useSubagentFeed(
+  sessionId: string,
+  messageId: string,
+  taskCallId: string,
+  running: boolean
+) {
+  const { api } = useApi();
+  return usePolledResource(
+    async () => {
+      const rows = await api.listAllEvents(sessionId, { type: "tool_call", messageId });
+      return subagentFeed(
+        rows.map((row) => row.data),
+        taskCallId
+      );
+    },
+    () => (running ? ACTIVE_POLL_INTERVAL_MS : null),
+    `subagent-feed:${sessionId}:${messageId}:${taskCallId}`,
+    String(running)
+  );
 }

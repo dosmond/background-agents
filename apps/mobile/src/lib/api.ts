@@ -1,6 +1,8 @@
 import type {
+  ChildSessionSummary,
   HarnessId,
   InstallationRepository,
+  ListEventsResponse,
   ModelPreferences,
   SandboxBackend,
   SessionDiffState,
@@ -12,6 +14,12 @@ import type { NotificationPreferences } from "./notifications";
 
 /** How long one control-plane request may take before the app reports it as failed. */
 export const API_REQUEST_TIMEOUT_MS = 20_000;
+
+/** The largest page `GET /sessions/:id/events` returns. */
+export const EVENTS_PAGE_LIMIT = 200;
+
+/** Pages `listAllEvents` reads before it stops, so one huge session cannot stall a poll. */
+export const EVENTS_MAX_PAGES = 5;
 
 /** A deployment this app has signed in to. */
 export interface Connection {
@@ -101,6 +109,23 @@ export interface CreateSessionInput {
 
 /** The control-plane routes a personal access token may call (see the control plane README). */
 export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "token">) {
+  /** One page of stored events, newest first. `type` and `messageId` narrow it. */
+  const listEvents = (
+    sessionId: string,
+    options: { type?: string; messageId?: string; limit?: number; cursor?: string } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (options.type) query.set("type", options.type);
+    if (options.messageId) query.set("message_id", options.messageId);
+    query.set("limit", String(options.limit ?? EVENTS_PAGE_LIMIT));
+    if (options.cursor) query.set("cursor", options.cursor);
+    return json<ListEventsResponse>(
+      connection,
+      "GET",
+      `/sessions/${id(sessionId)}/events?${query}`
+    );
+  };
+
   return {
     listSessions(options: { status?: SessionStatus; limit?: number; offset?: number } = {}) {
       const query = new URLSearchParams();
@@ -129,6 +154,34 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
     },
     rename(sessionId: string, title: string) {
       return json<unknown>(connection, "PATCH", `/sessions/${id(sessionId)}/title`, { title });
+    },
+    listEvents,
+    /**
+     * Every stored event matching `options`, oldest first, following the cursor for at most
+     * `maxPages` pages (the newest ones).
+     */
+    async listAllEvents(
+      sessionId: string,
+      options: { type?: string; messageId?: string },
+      maxPages = EVENTS_MAX_PAGES
+    ) {
+      const rows: ListEventsResponse["events"] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < maxPages; page++) {
+        const result = await listEvents(sessionId, { ...options, cursor });
+        rows.push(...result.events);
+        if (!result.hasMore || !result.cursor) break;
+        cursor = result.cursor;
+      }
+      return rows.reverse();
+    },
+    /** Sessions this one spawned with `spawn_child`. */
+    listChildren(sessionId: string) {
+      return json<{ children: ChildSessionSummary[] }>(
+        connection,
+        "GET",
+        `/sessions/${id(sessionId)}/children`
+      );
     },
     getDiff(sessionId: string) {
       return json<SessionDiffState>(connection, "GET", `/sessions/${id(sessionId)}/diff`);
