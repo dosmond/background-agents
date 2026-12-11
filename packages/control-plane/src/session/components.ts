@@ -110,6 +110,8 @@ import { ScmCredentialsService } from "./scm-credentials-service";
 import { ParticipantService } from "./participant-service";
 import { resolveCurrentGitHubAccessToken } from "./identity";
 import { CallbackNotificationService } from "./callback-notification-service";
+import type { NotificationKind } from "@open-inspect/shared/types/push-notifications";
+import { notifySessionOwner, type NotificationDetail } from "../notifications/notify-session-owner";
 import { completeGitHubReviewStatus } from "./github-review-status";
 import { UserEnvResolver } from "./user-env-resolver";
 import { resolveSessionRepoId } from "./repo-id-resolution";
@@ -438,6 +440,34 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     getSessionId: () => resolvePublicSessionId(sessionCoreRepository.getSession(), durableObjectId),
   });
 
+  // Push notifications to the owner's phone. Sending reads D1 once and runs in the background, so
+  // it never delays or fails the session.
+  const notifyOwner = (kind: NotificationKind, detail?: NotificationDetail): void => {
+    const session = sessionCoreRepository.getSession();
+    // A child session reports to the agent that spawned it, not to the person.
+    if (!session || session.parent_session_id) return;
+    const target = {
+      id: resolvePublicSessionId(session, durableObjectId),
+      title: session.title,
+    };
+    backgroundTasks.submit(
+      () =>
+        notifySessionOwner(
+          {
+            db,
+            // Bound so a Worker's global fetch is not called with a foreign `this`.
+            fetch: (input, init) => fetch(input, init),
+            log,
+            expoAccessToken: env.EXPO_ACCESS_TOKEN,
+          },
+          kind,
+          target,
+          detail
+        ),
+      { name: "push.notify_owner", context: { kind } }
+    );
+  };
+
   const statusService = new SessionStatusService(
     backgroundTasks,
     log,
@@ -450,7 +480,17 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     new SessionStatusProjectionStore(db),
     // Parent notifications have no request of their own: each is one hop
     // under this child's trace, with its own request id.
-    createSessionRuntimeClientForTrace(env, durableObjectId)
+    createSessionRuntimeClientForTrace(env, durableObjectId),
+    (status, previous) => {
+      // Only the end of a running turn: a reconcile that re-derives an idle status is not news.
+      if (previous !== "active") return;
+      if (status === "completed") notifyOwner("turn_finished");
+      // A turn the cost limit stopped already told the owner it needs them (needs_input below).
+      if (status === "failed" && sessionCoreRepository.getSession()?.budget_exhausted !== 1) {
+        const error = messageRepository.getLatestTerminalMessage()?.error_message;
+        notifyOwner("session_failed", error ? { body: error } : undefined);
+      }
+    }
   );
 
   const titleService = new SessionTitleService({
@@ -656,7 +696,8 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     messenger,
     executionStop,
     () => messageQueue.processMessageQueue(),
-    generateId
+    generateId,
+    (warning) => notifyOwner("needs_input", { body: `${warning} Raise the limit to continue.` })
   );
 
   const updateLastActivity = (timestamp: number) => lifecycleManager.updateLastActivity(timestamp);
@@ -884,6 +925,10 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
         appName: resolveAppName(env),
         sessionPullRequests: sessionPullRequestStore,
         resolveScmSettings: (repo) => resolveScmSettings(db, repo),
+        onPullRequestOpened: (pr) =>
+          notifyOwner("pr_opened", {
+            body: `${pr.repoOwner}/${pr.repoName}#${pr.number}: ${pr.title}`,
+          }),
       });
 
       return pullRequestService.createPullRequest(input);

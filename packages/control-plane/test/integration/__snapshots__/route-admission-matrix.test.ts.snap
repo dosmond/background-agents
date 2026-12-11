@@ -299,6 +299,10 @@ exports[`route admission matrix > admits the workspace owner through every brows
   "DELETE /members/:id/personal-access-tokens owner=200",
   "GET /local-host/status owner=200",
   "POST /local-host/check-in owner=400",
+  "POST /push-devices owner=400",
+  "DELETE /push-devices/:token owner=400",
+  "GET /notification-preferences owner=200",
+  "PUT /notification-preferences owner=400",
 ]
 `;
 
@@ -592,6 +596,10 @@ exports[`route admission matrix > rejects every credentialed route anonymously b
   "DELETE /members/:id/personal-access-tokens anonymous=401",
   "GET /local-host/status anonymous=401",
   "POST /local-host/check-in anonymous=401",
+  "POST /push-devices anonymous=401",
+  "DELETE /push-devices/:token anonymous=401",
+  "GET /notification-preferences anonymous=401",
+  "PUT /notification-preferences anonymous=401",
 ]
 `;
 

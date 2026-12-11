@@ -258,3 +258,28 @@ describe("SessionPullRequestService in-flight creation claims", () => {
     expect(harness.artifacts).toHaveLength(repositories.length);
   });
 });
+
+describe("SessionPullRequestService opened pull request observer", () => {
+  it("reports a newly opened pull request once, and nothing when creation fails", async () => {
+    const harness = createTestHarness();
+    const onPullRequestOpened = vi.fn();
+    harness.deps.onPullRequestOpened = onPullRequestOpened;
+    vi.mocked(harness.deps.pushBranchToRemote).mockResolvedValueOnce({
+      success: false,
+      error: "Failed to push branch: boom",
+    });
+
+    await harness.createPullRequest();
+    expect(onPullRequestOpened).not.toHaveBeenCalled();
+
+    await harness.createPullRequest(createInput({ title: "Fix login" }));
+    expect(onPullRequestOpened).toHaveBeenCalledTimes(1);
+    expect(onPullRequestOpened).toHaveBeenCalledWith({
+      number: 42,
+      url: "https://github.com/acme/web/pull/42",
+      title: "Fix login",
+      repoOwner: "acme",
+      repoName: "web",
+    });
+  });
+});

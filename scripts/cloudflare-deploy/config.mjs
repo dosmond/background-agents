@@ -188,6 +188,9 @@ export function readSettings(env) {
     slackSigningSecret: str("SLACK_SIGNING_SECRET"),
     slackBotDefaultModel: str("SLACK_BOT_DEFAULT_MODEL"),
 
+    // Optional: only needed when the Expo project enforces push security.
+    expoAccessToken: str("EXPO_ACCESS_TOKEN"),
+
     enableGithubBot: bool("ENABLE_GITHUB_BOT"),
     githubWebhookSecret: str("GH_WEBHOOK_SECRET"),
     githubBotUsername: str("GH_BOT_USERNAME"),
@@ -734,6 +737,8 @@ function controlPlaneSecrets(s) {
     BOAT_API_KEY: secret(s.boatApiKey),
     // Authorizes the agent-initiated `slack-notify` endpoint.
     SLACK_BOT_TOKEN: secret(s.slackBotToken),
+    // Authenticates push notifications to the mobile app through Expo.
+    EXPO_ACCESS_TOKEN: secret(s.expoAccessToken),
   };
 }
 
