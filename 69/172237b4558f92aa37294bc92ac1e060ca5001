@@ -1,0 +1,52 @@
+packages/control-plane/src/session/child-result.test.ts
+  s_3e245be56df099::t_c24326e28df678 1-221
+packages/control-plane/src/session/message-queue.test.ts
+  s_3e245be56df099::t_6f7cab3e4015fb 1662-1688
+packages/control-plane/src/session/components.ts
+  s_3e245be56df099::t_2e817bcfb06967 138-139,495-496,835-844
+packages/control-plane/src/session/http/handlers/child-sessions.handler.ts
+  s_3e245be56df099::t_da4fb810402905 20-21,34-35,85-86,233-240
+  s_3e245be56df099::t_744872fa2fdbf1 241
+packages/control-plane/src/session/execution-stop-coordinator.ts
+  s_3e245be56df099::t_03ae95577e1c01 13-15,37
+packages/control-plane/src/session/child-result-forwarder.test.ts
+  s_3e245be56df099::t_caeee7a4d520d6 1-135
+packages/control-plane/src/session/message-queue.ts
+  s_3e245be56df099::t_288b36eda8abd2 829,832-835
+  s_3e245be56df099::t_08a25d5fe1c357 853,857-892
+  s_3e245be56df099::t_55ac42a476657c 22-24,1104
+  s_3e245be56df099::t_1ec4066297c555 21,893-894
+packages/control-plane/src/session/session-status-service.test.ts
+  s_3e245be56df099::t_0eafc10f2b4c84 141-222
+packages/control-plane/src/session/session-status-service.ts
+  s_3e245be56df099::t_1081f33a2f7831 25-28,58-63,230-231,248-262,346,360,369,378-379,384
+packages/control-plane/src/session/message-queue-types.ts
+  s_3e245be56df099::t_8ab46a7f65116e 28-29
+packages/control-plane/test/integration/child-result-forwarding.test.ts
+  s_3e245be56df099::t_e3076235a9a3a9 1-267
+  s_3e245be56df099::t_7924c35a24f006 268-270
+packages/control-plane/src/session/message-repository.ts
+  s_3e245be56df099::t_fb4802190e16eb 597-608
+packages/control-plane/src/session/child-result-forwarder.ts
+  s_3e245be56df099::t_d4172934f7cc7b 40-41,116-118,123
+  s_3e245be56df099::t_86d363fc0ad306 1-39,42-115,119-122,124-132
+  s_3e245be56df099::t_c9899c4a080326 133
+packages/control-plane/src/session/child-result.ts
+  s_3e245be56df099::t_af2f0b8e2817fd 1-180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "69172237b4558f92aa37294bc92ac1e060ca5001",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "unknown"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
