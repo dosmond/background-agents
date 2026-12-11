@@ -14,6 +14,7 @@ import functools
 import json
 import mimetypes
 import subprocess
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -406,6 +407,56 @@ class OpenInspectTools:
         return text_result(
             f'Child "{child_id}" now belongs to the user. It appears in their session list, and '
             "its results no longer come back to you."
+        )
+
+    # --- messages between sessions ---------------------------------------
+
+    async def send_message(self, args: Mapping[str, Any]) -> ToolResult:
+        target = str(args.get("sessionId") or "").strip()
+        text = args.get("text")
+        if not target:
+            return error_result("send-message requires sessionId: the session to message.")
+        if not isinstance(text, str) or not text.strip():
+            return error_result("send-message requires text: the message to send.")
+        # The id makes a retry deliver once; a caller retrying after a lost answer passes it back.
+        message_id = str(args.get("messageId") or uuid.uuid4().hex)
+        body: dict[str, Any] = {
+            "targetSessionId": target,
+            "content": text,
+            "messageId": message_id,
+        }
+        if args.get("urgent"):
+            body["urgent"] = True
+        try:
+            response = await self.client.request("POST", "/send-message", json_body=body)
+        except httpx.HTTPError as error:
+            return error_result(
+                f"Could not reach the control plane to send the message: {error}. It may or may "
+                f'not have been delivered; to retry safely, call send-message again with messageId "{message_id}".'
+            )
+        if response.status_code >= 400:
+            return error_result(
+                f"Message not sent: {error_text(response)} (HTTP {response.status_code})"
+            )
+        result = response.json()
+        recipient = result.get("recipient") or {}
+        title = recipient.get("title") or "Untitled session"
+        name = f'"{title}" ({recipient.get("id") or target})'
+        if result.get("deduplicated"):
+            first = f"This message was already delivered to {name}; nothing new was sent."
+        elif result.get("delivery") == "queued":
+            first = f"Message queued for {name}. It is busy, so the message runs after its current work."
+        else:
+            first = f"Message delivered to {name}; it started that session's next turn."
+        return text_result(
+            "\n".join(
+                [
+                    first,
+                    f"Message ID: {message_id}",
+                    "Do not wait for a reply: carry on with your own work. If the other session "
+                    "replies, its reply arrives on its own as a message to you.",
+                ]
+            )
         )
 
     async def get_child_status(self, args: Mapping[str, Any]) -> ToolResult:
@@ -923,6 +974,44 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
                 },
             },
             handlers.get_child_status,
+        )
+    )
+    tools.append(
+        ToolDefinition(
+            "send-message",
+            "Send a short message to another ongoing session, addressed by its session id (a "
+            "message you received names its sender's id; the user may give you others). Delivery "
+            "is automatic: the message waits in that session's queue while its agent is busy and "
+            "starts its next turn when it is idle. Never wait or poll for a reply; carry on with "
+            "your own work, and a reply, if any, arrives on its own as a message to you. Use it to "
+            "share information another session needs, not to hand out new work. If you are an "
+            "owned child session, do not message your parent: your final reply reaches it "
+            "automatically at the end of each run (set urgent only if it must know something "
+            "before you finish). Messages between the same two sessions are capped per hour; if a "
+            "send is refused for that, stop and ask the user.",
+            {
+                "type": "object",
+                "properties": {
+                    "sessionId": {
+                        "type": "string",
+                        "description": "The id of the session to message, as a received message or the user gave it.",
+                    },
+                    "text": {
+                        "type": "string",
+                        "description": "The message, as plain text, at most 16 KiB. The recipient has none of your context, so say what it needs to know.",
+                    },
+                    "urgent": {
+                        "type": "boolean",
+                        "description": "Only for an owned child messaging its own parent before its run ends. Omit otherwise.",
+                    },
+                    "messageId": {
+                        "type": "string",
+                        "description": "Only when retrying a send whose result was lost: the Message ID that attempt reported, so it is delivered once.",
+                    },
+                },
+                "required": ["sessionId", "text"],
+            },
+            handlers.send_message,
         )
     )
     if config.has_repository:
