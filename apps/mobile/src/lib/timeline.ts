@@ -49,6 +49,21 @@ function toolStatus(status: string | undefined): "running" | "done" | "error" {
 }
 
 /**
+ * The compact row of one `tool_call` event. `previous` is the same call's earlier row, whose
+ * output is kept when a later status update carries none.
+ */
+export function toolItem(event: Record<string, unknown>, previous?: ToolItem): ToolItem {
+  return {
+    kind: "tool",
+    key: `tool:${String(event.callId)}`,
+    ...toolLabel(String(event.tool ?? "tool"), event.args as Record<string, unknown> | undefined),
+    status: toolStatus(event.status as string | undefined),
+    output: (event.output as string | undefined) ?? previous?.output,
+    timestamp: typeof event.timestamp === "number" ? event.timestamp : 0,
+  };
+}
+
+/**
  * Fold a session's timeline into display rows.
  *
  * - `token` events carry the cumulative text of one message part, so only the latest per
@@ -103,16 +118,7 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
         if (e.isSubtask) break;
         const key = `tool:${String(e.callId)}`;
         const previous = indexByKey.has(key) ? items[indexByKey.get(key)!] : undefined;
-        upsert({
-          kind: "tool",
-          key,
-          ...toolLabel(String(e.tool ?? "tool"), e.args as Record<string, unknown> | undefined),
-          status: toolStatus(e.status as string | undefined),
-          output:
-            (e.output as string | undefined) ??
-            (previous?.kind === "tool" ? previous.output : undefined),
-          timestamp,
-        });
+        upsert(toolItem(e, previous?.kind === "tool" ? previous : undefined));
         break;
       }
       case "tool_result": {

@@ -192,3 +192,62 @@ export interface InstallationRepository {
 export interface ModelPreferences {
   enabledModels: string[];
 }
+
+export type SubagentStatus = "running" | "completed" | "failed" | "stopped";
+
+/**
+ * The latest report of one in-process subagent (a `task` call). The control plane keeps one row
+ * per (messageId, taskCallId) holding its latest report. Mirrors `subagentStateShape` in
+ * `packages/shared/src/types/sandbox-events.ts`.
+ */
+export interface SubagentEvent {
+  type: "subagent";
+  messageId: string;
+  taskCallId: string;
+  phase: "started" | "progress" | "finished";
+  status: SubagentStatus;
+  description?: string;
+  /** The kind of subagent, such as `Explore` or `general-purpose`. */
+  subagentType?: string;
+  /** Runs past its `task` call's result, so that result does not end it. */
+  background?: boolean;
+  /** Wall-clock start, epoch milliseconds. */
+  startedAtMs: number;
+  toolUses?: number;
+  lastToolName?: string;
+  totalTokens?: number;
+  /** How long the subagent ran; on `finished` only. */
+  durationMs?: number;
+  /** When this report was sent; epoch seconds, like every sandbox event. */
+  timestamp: number;
+}
+
+/** One stored event as `GET /sessions/:id/events` lists it; `data` is the event itself. */
+export interface EventRow {
+  id: string;
+  type: string;
+  data: Record<string, unknown>;
+  messageId: string | null;
+  createdAt: number;
+}
+
+/** A page of stored events, newest first. */
+export interface ListEventsResponse {
+  events: EventRow[];
+  /** Present when `hasMore`; pass it back to read the next, older page. */
+  cursor?: string;
+  hasMore: boolean;
+}
+
+/** A session this one spawned (`spawn_child`), as `GET /sessions/:id/children` lists it. */
+export interface ChildSessionSummary {
+  id: string;
+  title: string | null;
+  repoOwner: string | null;
+  repoName: string | null;
+  status: SessionStatus;
+  parentSessionId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  activeDurationMs?: number;
+}
