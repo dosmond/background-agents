@@ -50,7 +50,7 @@ def parse_harness_id(value: object) -> HarnessId:
 
 # Runtime-neutral bridge event dict (``token``, ``tool_call``, ``step_start``,
 # ``step_finish``, ``context_compacted``, ``session_title``, ``error``,
-# ``warning``). Never ``execution_complete``.
+# ``warning``, ``subagent``). Never ``execution_complete``.
 BridgeEvent = dict[str, Any]
 EventSink = Callable[[BridgeEvent], Awaitable[None]]
 

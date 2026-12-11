@@ -22,6 +22,7 @@ from claude_agent_sdk import (
     RateLimitInfo,
     StreamEvent,
     SystemMessage,
+    TaskStartedMessage,
     TextBlock,
     ToolResultBlock,
     ToolUseBlock,
@@ -768,6 +769,39 @@ class TestTranslation:
         assert outcome.success is True and outcome.message_cost_usd == pytest.approx(0.2)
         assert len(events) == 1 and events[0]["type"] == "step_finish"
         assert "tokens" not in events[0]
+
+    @pytest.mark.asyncio
+    async def test_stream_ending_mid_subagent_reports_it_stopped(self, tmp_path: Path) -> None:
+        h = Harness(
+            tmp_path,
+            turns=[
+                [
+                    AssistantMessage(
+                        content=[
+                            ToolUseBlock(id="call-agent", name="Agent", input={"description": "d"})
+                        ],
+                        model="m",
+                        session_id="sess",
+                    ),
+                    TaskStartedMessage(
+                        subtype="task_started",
+                        data={},
+                        task_id="task",
+                        description="d",
+                        uuid="u",
+                        session_id="sess",
+                        tool_use_id="call-agent",
+                    ),
+                ]
+            ],
+        )
+        await h.harness.open()
+        await h.harness.create_session()
+        events, outcome = await _run(h.harness)
+
+        assert outcome.success is False and "stream ended" in (outcome.error or "")
+        subagents = [(e["phase"], e["status"]) for e in events if e["type"] == "subagent"]
+        assert subagents == [("started", "running"), ("finished", "stopped")]
 
 
 class TestCostBaseline:
