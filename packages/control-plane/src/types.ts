@@ -38,6 +38,8 @@ export interface EnvConfig {
   SERVICE_AUTH_SECRET_GITHUB_BOT?: string;
   SERVICE_AUTH_SECRET_LINEAR_BOT?: string;
   SLACK_BOT_TOKEN?: string; // Slack bot token for agent-initiated chat.postMessage calls
+  // Expo access token for push notifications; only needed when the Expo project enforces push security.
+  EXPO_ACCESS_TOKEN?: string;
 
   // GitHub App secrets (for git operations)
   GITHUB_APP_ID?: string;

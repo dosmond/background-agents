@@ -19,6 +19,7 @@ import {
   type Connection,
 } from "./api";
 import { createPkcePair, randomState } from "./pkce";
+import { unregisterForPush } from "./push";
 
 const CONNECTION_KEY = "open-inspect.connection.v1";
 
@@ -172,6 +173,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async (notice?: string) => {
+    // Stop this phone receiving the account's notifications while the token still works.
+    const saved = await loadConnection().catch(() => null);
+    if (saved) await unregisterForPush(createApi(saved)).catch(() => {});
     await SecureStore.deleteItemAsync(CONNECTION_KEY);
     setState({ status: "signed-out", notice });
   }, []);

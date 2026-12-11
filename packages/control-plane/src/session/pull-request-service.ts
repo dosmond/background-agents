@@ -168,6 +168,17 @@ export interface PullRequestServiceDeps {
   sessionPullRequests: Pick<SessionPullRequestStore, "upsert">;
   /** Resolves SCM policy for the pull request's target repository. */
   resolveScmSettings: (repo: RepoIdentity) => Promise<ScmSettings>;
+  /** Told once per newly opened pull request (not when an open one is updated). */
+  onPullRequestOpened?: (pullRequest: OpenedPullRequest) => void;
+}
+
+/** A pull request this session just opened. */
+export interface OpenedPullRequest {
+  number: number;
+  url: string;
+  title: string;
+  repoOwner: string;
+  repoName: string;
 }
 
 /**
@@ -429,6 +440,13 @@ export class SessionPullRequestService {
           createdAt: now,
           updatedAt: now,
         },
+      });
+      this.deps.onPullRequestOpened?.({
+        number: prResult.id,
+        url: prResult.webUrl,
+        title: input.title,
+        repoOwner: targetRepo.repoOwner,
+        repoName: targetRepo.repoName,
       });
 
       return {

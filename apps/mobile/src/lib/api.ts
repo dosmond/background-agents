@@ -8,6 +8,7 @@ import type {
   SessionSnapshot,
   SessionStatus,
 } from "./api-types";
+import type { NotificationPreferences } from "./notifications";
 
 /** How long one control-plane request may take before the app reports it as failed. */
 export const API_REQUEST_TIMEOUT_MS = 20_000;
@@ -163,6 +164,31 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
     },
     getModelPreferences() {
       return json<ModelPreferences>(connection, "GET", "/model-preferences");
+    },
+    /** Receive push notifications about your sessions on this device. */
+    registerPushDevice(token: string, platform: "android" | "ios") {
+      return json<{ registered: boolean }>(connection, "POST", "/push-devices", {
+        token,
+        platform,
+      });
+    },
+    unregisterPushDevice(token: string) {
+      return json<{ removed: boolean }>(connection, "DELETE", `/push-devices/${id(token)}`);
+    },
+    getNotificationPreferences() {
+      return json<{ preferences: NotificationPreferences }>(
+        connection,
+        "GET",
+        "/notification-preferences"
+      );
+    },
+    setNotificationPreferences(preferences: NotificationPreferences) {
+      return json<{ preferences: NotificationPreferences }>(
+        connection,
+        "PUT",
+        "/notification-preferences",
+        { preferences }
+      );
     },
   };
 }

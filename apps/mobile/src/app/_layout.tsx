@@ -4,6 +4,7 @@ import Stack from "expo-router/stack";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 
+import { PushNotifications } from "@/components/push-notifications";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { colors } from "@/lib/theme";
 
@@ -58,6 +59,7 @@ function RootStack() {
       <ThemeProvider value={theme}>
         <StatusBar style="light" />
         <AuthGate />
+        <PushNotifications />
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: colors.background },
@@ -81,6 +83,10 @@ function RootStack() {
             />
             <Stack.Screen name="new" options={{ title: "New session", presentation: "modal" }} />
             <Stack.Screen name="settings" options={{ title: "Settings", presentation: "modal" }} />
+            <Stack.Screen
+              name="notifications"
+              options={{ title: "Notifications", presentation: "modal" }}
+            />
           </Stack.Protected>
         </Stack>
       </ThemeProvider>

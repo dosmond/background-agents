@@ -41,7 +41,9 @@ export class SessionBudgetService {
     private readonly messenger: SessionMessenger,
     private readonly executionStop: Pick<ExecutionStopCoordinator, "prepare" | "deliver">,
     private readonly processMessageQueue: () => Promise<void>,
-    private readonly generateId: () => string
+    private readonly generateId: () => string,
+    /** Told, with the warning shown in the session, when the cost limit pauses the session. */
+    private readonly onExhausted: (warning: string) => void = () => {}
   ) {}
 
   async ingestStepFinish(
@@ -161,6 +163,8 @@ export class SessionBudgetService {
   async deliverTransition(transition: BudgetTransition): Promise<void> {
     if (transition.warningEvent) {
       this.messenger.broadcast({ type: "sandbox_event", event: transition.warningEvent });
+      // A warning is persisted only when the limit is first reached, so this fires once per pause.
+      this.onExhausted(transition.warningEvent.message);
     }
     if (transition.statusChanged) this.broadcastStatus();
     if (transition.stopPreparation) {

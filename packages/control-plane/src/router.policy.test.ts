@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(288);
+    expect(routes).toHaveLength(292);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(222);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(288);
+    expect(new Set(paths).size).toBe(225);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(292);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -1042,6 +1042,7 @@ describe("personal access token reach", () => {
         "GET /local-host/status",
         "GET /me/teams",
         "GET /model-preferences",
+        "GET /notification-preferences",
         "GET /repos",
         "GET /sessions",
         "GET /sessions/:id",
@@ -1058,7 +1059,10 @@ describe("personal access token reach", () => {
         "POST /automations/:id/trigger",
         "PATCH /sessions/:id/title",
         "PUT /integration-settings/:id",
+        "PUT /notification-preferences",
         "DELETE /integration-settings/:id",
+        "DELETE /push-devices/:token",
+        "POST /push-devices",
         "POST /local-host/check-in",
         "POST /sessions",
         "POST /sessions/:id/archive",
@@ -1083,6 +1087,26 @@ describe("personal access token reach", () => {
       kind: "active-user",
       allOf: [{ kind: "permission", permission: "sessions.sandbox_access" }],
     });
+  });
+
+  it("admits the mobile app's push routes with sessions.read, for people and their tokens", () => {
+    // A notification says no more about a session than reading it does, and every app sign-in
+    // holds sessions.read. Each route is keyed by the caller's own user id.
+    for (const [method, path] of [
+      ["POST", "/push-devices"],
+      ["DELETE", "/push-devices/:token"],
+      ["GET", "/notification-preferences"],
+      ["PUT", "/notification-preferences"],
+    ] as const) {
+      const route = routeFor(method, path);
+      expect(route?.personalAccessTokens, `${method} ${path}`).toBe("accept");
+      expect(route?.authentication, `${method} ${path}`).toEqual({ kind: "user" });
+      expect(route?.authorization, `${method} ${path}`).toMatchObject({
+        kind: "active-user",
+        allOf: [{ kind: "permission", permission: "sessions.read" }],
+        service: { kind: "deny" },
+      });
+    }
   });
 
   it("admits tokens to global integration settings only with the integration permissions", () => {

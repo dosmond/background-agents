@@ -32,6 +32,7 @@ import { keyboardShortcutRoutes } from "./keyboard-shortcuts";
 import { mcpServerRoutes } from "./mcp-servers";
 import { personalAccessTokenAdminRoutes } from "./personal-access-token-admin";
 import { localHostRoutes } from "./local-host";
+import { pushNotificationRoutes } from "./push-notifications";
 import { personalAccessTokenRoutes } from "./personal-access-tokens";
 import { memoryRoutes } from "./memories";
 import { modelPreferencesRoutes } from "./model-preferences";
@@ -171,4 +172,7 @@ export const catalog: readonly RouteModule[] = [
 
   // The desktop app's check-in for sessions that run on its owner's computer
   localHostRoutes,
+
+  // The mobile app's push devices and notification preferences
+  pushNotificationRoutes,
 ];

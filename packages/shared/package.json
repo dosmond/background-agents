@@ -242,6 +242,10 @@
       "import": "./dist/types/keyboard-shortcuts.js",
       "types": "./dist/types/keyboard-shortcuts.d.ts"
     },
+    "./types/push-notifications": {
+      "import": "./dist/types/push-notifications.js",
+      "types": "./dist/types/push-notifications.d.ts"
+    },
     "./types/session-folders": {
       "import": "./dist/types/session-folders.js",
       "types": "./dist/types/session-folders.d.ts"

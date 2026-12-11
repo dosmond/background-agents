@@ -43,7 +43,15 @@ export class SessionStatusService {
     private readonly sessionIndex: SessionIndexProjections,
     private readonly statusProjection: Pick<SessionStatusProjectionStore, "project">,
     /** Reaches the parent session's runtime for the child rollup. */
-    private readonly sessions: SessionRuntimeClient
+    private readonly sessions: SessionRuntimeClient,
+    /**
+     * Told after a transition commits, with the status it left. Not told for a cancel, which the
+     * person did themselves.
+     */
+    private readonly onTransition: (
+      status: SessionStatus,
+      previous: SessionStatus
+    ) => void = () => {}
   ) {}
 
   /**
@@ -85,6 +93,7 @@ export class SessionStatusService {
 
     const updatedAt = Math.max(Date.now(), session.updated_at + 1);
     this.repository.updateSessionStatus(session.id, status, updatedAt);
+    this.onTransition(status, session.status);
     return this.projectTransition(
       session,
       publicSessionId,

@@ -102,3 +102,39 @@ describe("SessionStatusService.reconcileAfterExecution", () => {
     );
   });
 });
+
+describe("SessionStatusService transition observer", () => {
+  function observed(current: "active" | "completed") {
+    const onTransition = vi.fn();
+    const service = new SessionStatusService(
+      createTestBackgroundTasks(),
+      createLogger("control-plane"),
+      {
+        getSession: () => createMockSession({ status: current }),
+        updateSessionStatus: vi.fn(),
+      } as unknown as SessionCoreRepository,
+      {} as MessageRepository,
+      {} as ArtifactRepository,
+      { getSessionTotals: vi.fn() },
+      { broadcast: vi.fn(), sendToSandbox: vi.fn() } as SessionMessenger,
+      { finalizeChildAdmission: vi.fn(), updateMetrics: vi.fn() },
+      { project: vi.fn(async () => true) },
+      { fetch: vi.fn() } as SessionRuntimeClient,
+      onTransition
+    );
+    return { service, onTransition };
+  }
+
+  it("reports a committed change with the status it left", () => {
+    const { service, onTransition } = observed("active");
+    void service.beginTransition("failed");
+    expect(onTransition).toHaveBeenCalledWith("failed", "active");
+  });
+
+  it("stays quiet when the status does not change or the person cancels", async () => {
+    const { service, onTransition } = observed("completed");
+    await service.transition("completed");
+    await service.cancel(() => {});
+    expect(onTransition).not.toHaveBeenCalled();
+  });
+});
