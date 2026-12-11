@@ -554,6 +554,28 @@ The runtime tool is installed when a sandbox starts from a runtime image that in
 restored from a snapshot created before this capability shipped keeps the older captured runtime and
 will not see `send-child-prompt` until it starts in a fresh sandbox built from the newer runtime.
 
+### Messages Between Sessions
+
+An agent can send a short message to any other ongoing session its person can collaborate on, with
+the `send-message` tool (a person can do the same through the `send_session_message` MCP tool).
+Delivery is automatic: the message is queued into the recipient's prompt queue with source
+`session_message`, so it waits while the recipient is mid-turn and starts a turn when it is idle.
+The text names the sender's session id, so the recipient can reply with `send-message`, and says
+that a reply is optional and the sender is not waiting.
+
+- **Sender**: always the authenticated caller. A sandbox token sends as its own session, with the
+  access of the person whose prompt is running; a person's token sends as that person.
+- **Deduplication**: each message is queued under a key made of its sender and message id, so a
+  retried send is delivered once.
+- **Loop guard**: one session's agent can deliver at most 10 messages to another session per hour.
+  The recipient counts them from its own messages table, so the guard costs no writes. A person's
+  messages do not count.
+- **Owned children** already report to their parent at the end of each run, so a message from an
+  owned child to its own parent is refused unless it is marked `urgent`.
+- **Setting**: "Session messages" (web settings, and the mobile app's Settings) is `automatic` by
+  default. When the sender's or the recipient's owner turns it off, agents can message only their
+  own parent and children. A person who never changes it has no row in D1.
+
 ---
 
 ## The Agent
