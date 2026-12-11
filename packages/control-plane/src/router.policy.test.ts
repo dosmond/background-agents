@@ -619,8 +619,9 @@ describe("route policy table", () => {
       authentication: { kind: "user" },
       authorization: { kind: "active-user", allOf: [{ kind: "session", action: "lifecycle" }] },
     });
-    expect(routeFor("POST", "/sessions/child/take-over")).not.toHaveProperty(
-      "personalAccessTokens"
+    expect(routeFor("POST", "/sessions/child/take-over")).toHaveProperty(
+      "personalAccessTokens",
+      "accept"
     );
     expect(routeFor("POST", "/internal/github-event")?.authorization).toMatchObject({
       kind: "service",
@@ -1089,6 +1090,7 @@ describe("personal access token reach", () => {
         "POST /sessions/:id/archive",
         "POST /sessions/:id/prompt",
         "POST /sessions/:id/stop",
+        "POST /sessions/:id/take-over",
         "POST /sessions/:id/unarchive",
         "POST /skills/:id/reimport",
         "POST /skills/:id/reimport/preview",

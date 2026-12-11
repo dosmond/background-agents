@@ -355,11 +355,13 @@ describe("Child session operations (list, get, cancel)", () => {
         "great-grandchild-ops"
       );
 
+      // Running owned descendants make the cancel need confirmation; see child-ownership.test.ts.
       const res = await SELF.fetch(
         `https://test.local/sessions/${pName}/children/${childName}/cancel`,
         {
           method: "POST",
           headers: { Authorization: `Bearer ${sandboxToken}` },
+          body: JSON.stringify({ force: true }),
         }
       );
 
@@ -387,7 +389,7 @@ describe("Child session operations (list, get, cancel)", () => {
             Authorization: `Bearer ${sandboxToken}`,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ cancelNested: false }),
+          body: JSON.stringify({ cancelNested: false, force: true }),
         }
       );
 
@@ -431,6 +433,7 @@ describe("Child session operations (list, get, cancel)", () => {
         {
           method: "POST",
           headers: { Authorization: `Bearer ${sandboxToken}` },
+          body: JSON.stringify({ force: true }),
         }
       );
 
@@ -578,7 +581,7 @@ describe("Child session operations (list, get, cancel)", () => {
         const directOnly = await SELF.fetch(url, {
           method: "POST",
           headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({ cancelNested: false }),
+          body: JSON.stringify({ cancelNested: false, force: true }),
         });
         expect(directOnly.status).toBe(200);
         expect((await store.get(childName))?.status).toBe("cancelled");

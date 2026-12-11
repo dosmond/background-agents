@@ -359,13 +359,6 @@ export async function handleCancelChild(
   }
   const cancelNested = body.cancelNested ?? true;
 
-  // The cancelled child is itself a parent: closing it strands the owned children working for
-  // it, so that takes an explicit confirmation.
-  if (!body.force) {
-    const running = await sessionStore.listRunningOwnedDescendants(childId);
-    if (running.length > 0) return ownedChildrenRunningResponse("cancel", running);
-  }
-
   const descendantIds = cancelNested ? await sessionStore.listActiveDescendantIds(childId) : [];
   for (const descendantId of descendantIds) {
     if (canAccess) {
@@ -383,6 +376,14 @@ export async function handleCancelChild(
         );
       }
     }
+  }
+
+  // The cancelled child is itself a parent: closing it strands the owned children working for
+  // it, so that takes an explicit confirmation. Checked after access, so a refusal never reveals
+  // descendants the caller cannot see.
+  if (!body.force) {
+    const running = await sessionStore.listRunningOwnedDescendants(childId);
+    if (running.length > 0) return ownedChildrenRunningResponse("cancel", running);
   }
 
   // Deepest first, the child last: no session is cancelled while work it is waiting on still runs.
@@ -546,7 +547,12 @@ sessionChildRoutes.post(
 // People only: an agent hands a child over with the release route above.
 sessionChildRoutes.post(
   "/sessions/:id/take-over",
-  admit({ ...SCM_AGNOSTIC_HUMAN_USER_ROUTE, authorization: requireSession("lifecycle") }),
+  admit({
+    ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
+    authorization: requireSession("lifecycle"),
+    // A person's token (the mobile app) may take over too; sandboxes and services may not.
+    personalAccessTokens: "accept",
+  }),
   (c) => dispatchSession(c, handleTakeOverChild)
 );
 sessionChildRoutes.post(
