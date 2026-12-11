@@ -7,6 +7,7 @@ import {
   childFollowUpPromptRequestSchema,
   sendPromptResponseSchema,
   type CancelChildSessionRequest,
+  childOwnershipResponseSchema,
   type ChildSessionDetail,
 } from "@open-inspect/shared/types/session-api";
 import { DEFAULT_CHILD_SESSION_KIND } from "@open-inspect/shared/types/child-results";
@@ -40,6 +41,7 @@ import {
   requireAll,
   requireSession,
   sessionRequirement,
+  SCM_AGNOSTIC_HUMAN_USER_ROUTE,
   SCM_AGNOSTIC_SANDBOX_ROUTE,
 } from "./shared";
 import { type SessionRouteContext, dispatchSession } from "./session-route";
@@ -415,6 +417,95 @@ export async function handleCancelChild(
   return response;
 }
 
+/**
+ * Hand a child to the person: it stops reporting to its parent and lists as their own session.
+ * The parent's clients are told so their child list shows the new owner.
+ */
+async function handOffChild(
+  ctx: SessionRouteContext,
+  sessionStore: SessionIndexStore,
+  child: SessionEntry,
+  event: "session.child_taken_over" | "session.child_released"
+): Promise<Response> {
+  const changed = await sessionStore.handOffChild(child.id);
+  logger.info(event, {
+    event,
+    parent_id: child.parentSessionId,
+    child_id: child.id,
+    changed,
+    request_id: ctx.request_id,
+    trace_id: ctx.trace_id,
+  });
+  const parentId = child.parentSessionId;
+  if (changed && parentId) {
+    ctx.executionCtx.submit(
+      () =>
+        ctx.sessionRuntime
+          .fetch(parentId, SessionInternalPaths.childSessionUpdate, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              childSessionId: child.id,
+              status: child.status,
+              title: child.title,
+            }),
+          })
+          .catch((cause: unknown) => {
+            logger.error("session.notify_parent_handoff.failed", { error: cause });
+          }),
+      {
+        name: "session.notify_parent_handoff",
+        context: { parent_id: parentId, child_id: child.id, trace_id: ctx.trace_id },
+      }
+    );
+  }
+  return json(
+    childOwnershipResponseSchema.parse({ sessionId: child.id, childKind: "handoff", changed })
+  );
+}
+
+/** The parent agent hands one of its children to the person (the `release-child` tool). */
+export async function handleReleaseChild(
+  _request: Request,
+  _env: Env,
+  params: { id: string; childId: string },
+  ctx: SessionRouteContext
+): Promise<Response> {
+  const parentId = params.id;
+  const childId = params.childId;
+  if (!parentId || !childId) return error("Parent and child session IDs required");
+
+  const sessionStore = new SessionIndexStore(ctx.db);
+  const child = await sessionStore.get(childId);
+  if (!child || child.parentSessionId !== parentId) return error("Child session not found", 404);
+  if (ctx.principal?.kind === "sandbox") {
+    const parent = await sessionStore.get(parentId);
+    if (!parent || !(await sandboxChildAccess(ctx, parent)(child, "lifecycle"))) {
+      return error("Child session not found", 404);
+    }
+  }
+  return handOffChild(ctx, sessionStore, child, "session.child_released");
+}
+
+/** A person takes over a child an agent owns: it becomes theirs and stops reporting back. */
+export async function handleTakeOverChild(
+  _request: Request,
+  _env: Env,
+  params: { id: string },
+  ctx: SessionRouteContext
+): Promise<Response> {
+  const sessionStore = new SessionIndexStore(ctx.db);
+  const child = await sessionStore.get(params.id);
+  if (!child) return error("Session not found", 404);
+  if (!child.parentSessionId) {
+    return json(
+      { error: "Only a child session can be taken over", code: "not_a_child_session" },
+      409
+    );
+  }
+  return handOffChild(ctx, sessionStore, child, "session.child_taken_over");
+}
+
 export const sessionChildRoutes = new Hono<ControlPlaneHonoEnv>();
 
 sessionChildRoutes.get(
@@ -445,6 +536,23 @@ sessionChildRoutes.post(
     ),
   }),
   (c) => dispatchSession(c, handleCancelChild)
+);
+sessionChildRoutes.post(
+  "/sessions/:id/children/:childId/release",
+  admit({
+    ...GITHUB_SANDBOX_FALLBACK_ROUTE,
+    authorization: requireAll(
+      sessionRequirement("read"),
+      sessionRequirement("lifecycle", "childId")
+    ),
+  }),
+  (c) => dispatchSession(c, handleReleaseChild)
+);
+// People only: an agent hands a child over with the release route above.
+sessionChildRoutes.post(
+  "/sessions/:id/take-over",
+  admit({ ...SCM_AGNOSTIC_HUMAN_USER_ROUTE, authorization: requireSession("lifecycle") }),
+  (c) => dispatchSession(c, handleTakeOverChild)
 );
 sessionChildRoutes.post(
   "/sessions/:id/children/:childId/prompt",
