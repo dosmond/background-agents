@@ -328,6 +328,8 @@ export default function SessionScreen() {
     () => buildThread(buildTimeline(data?.timeline.events ?? []), { working }),
     [data, working]
   );
+  // The running work row already shows what the agent is doing; the footer covers the gaps.
+  const showsLiveWork = timeline.some((row) => row.kind === "work" && row.running);
   const canPrompt = session?.capabilities?.canCollaborate ?? true;
   const archived = session?.status === "archived";
 
@@ -501,7 +503,7 @@ export default function SessionScreen() {
                   <Text style={styles.userText}>{item.content}</Text>
                 </View>
               ))}
-              {working ? (
+              {working && !showsLiveWork ? (
                 <View style={styles.notice}>
                   <StatusDot tone="running" size={6} />
                   <Text style={styles.noticeText}>
