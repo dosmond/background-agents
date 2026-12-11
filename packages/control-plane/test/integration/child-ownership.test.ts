@@ -1,17 +1,19 @@
 /**
  * Who a child works for, through the deployed Worker against real D1 and session Durable
- * Objects: a person takes over an owned child and the parent agent releases one.
+ * Objects: a person takes over an owned child, the parent agent releases one, and closing a
+ * parent while owned children run needs confirmation.
  */
 import { TEST_MODELS } from "@open-inspect/shared/models";
 import type { ChildSessionKind } from "@open-inspect/shared/types/child-results";
 import type { SessionStatus } from "@open-inspect/shared/types/sessions";
 import { SELF, env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionIndexStore } from "../../src/db/session-index";
 import { cleanD1Tables } from "./cleanup";
 import {
   initNamedSessionDO,
   initSession,
+  queryDO,
   seedSandboxAuth,
   serviceFetch,
   waitForSandboxStatus,
@@ -121,5 +123,96 @@ describe("taking over and releasing children", () => {
       changed: true,
     });
     expect((await store().get(child.id))?.childKind).toBe("handoff");
+  });
+});
+
+describe("closing a parent while owned children run", () => {
+  const sessionStatus = async (stub: DurableObjectStub) =>
+    (await queryDO<{ status: string }>(stub, "SELECT status FROM session"))[0]?.status;
+
+  it("refuses to archive until confirmed, then cancels the running children deepest first", async () => {
+    const parent = await parentSession();
+    const child = await childSession(parent.sessionName);
+    const grandchild = await childSession(child.id, { depth: 2 });
+    await childSession(parent.sessionName, { status: "completed" });
+    // A handoff child is the person's own work and does not hold the parent open.
+    const handoff = await childSession(parent.sessionName, { kind: "handoff" });
+
+    const refused = await post(`/sessions/${parent.sessionName}/archive`);
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toEqual({
+      error: expect.stringContaining('"force": true'),
+      code: "owned_children_running",
+      runningChildren: [
+        { id: grandchild.id, title: `Child ${grandchild.id}` },
+        { id: child.id, title: `Child ${child.id}` },
+      ],
+    });
+    expect(await sessionStatus(parent.stub)).not.toBe("archived");
+
+    const forced = await post(`/sessions/${parent.sessionName}/archive`, { force: true });
+    expect(forced.status).toBe(200);
+    await expect(forced.json()).resolves.toMatchObject({ outcome: "archived" });
+    expect(await sessionStatus(parent.stub)).toBe("archived");
+    expect(await sessionStatus(child.stub)).toBe("cancelled");
+    expect(await sessionStatus(grandchild.stub)).toBe("cancelled");
+    expect(await sessionStatus(handoff.stub)).not.toBe("cancelled");
+    await vi.waitFor(async () =>
+      expect((await store().get(grandchild.id))?.status).toBe("cancelled")
+    );
+  });
+
+  it("archives at once when no owned child is running", async () => {
+    const parent = await parentSession();
+    await childSession(parent.sessionName, { status: "completed" });
+    await childSession(parent.sessionName, { kind: "handoff" });
+
+    const archived = await post(`/sessions/${parent.sessionName}/archive`);
+    expect(archived.status).toBe(200);
+    expect(await sessionStatus(parent.stub)).toBe("archived");
+  });
+
+  it("leaves a parent with running owned children out of a bulk archive", async () => {
+    const parent = await parentSession();
+    await childSession(parent.sessionName);
+
+    const response = await serviceFetch("https://cp.test/sessions/batch-archive", {
+      method: "POST",
+      body: JSON.stringify({ sessionIds: [parent.sessionName] }),
+      initialUserRole: "administrator",
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      results: [],
+      skipped: [{ sessionId: parent.sessionName, reason: "owned_children_running" }],
+    });
+  });
+
+  it("refuses to cancel a child whose own owned children run until forced", async () => {
+    const parent = await parentSession();
+    const child = await childSession(parent.sessionName);
+    const grandchild = await childSession(child.id, { depth: 2 });
+    const sandboxToken = `sb-cancel-${Date.now()}`;
+    await seedSandboxAuth(parent.stub, { authToken: sandboxToken, sandboxId: "sb-cancel" });
+    const cancel = (body: unknown) =>
+      SELF.fetch(`https://cp.test/sessions/${parent.sessionName}/children/${child.id}/cancel`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${sandboxToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    const refused = await cancel({});
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toMatchObject({ code: "owned_children_running" });
+    expect(await sessionStatus(child.stub)).not.toBe("cancelled");
+
+    const forced = await cancel({ force: true });
+    expect(forced.status).toBe(200);
+    await expect(forced.json()).resolves.toEqual({
+      status: "cancelled",
+      cancelledDescendantIds: [grandchild.id],
+    });
+    expect(await sessionStatus(child.stub)).toBe("cancelled");
+    expect(await sessionStatus(grandchild.stub)).toBe("cancelled");
   });
 });

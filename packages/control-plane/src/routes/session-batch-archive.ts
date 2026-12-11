@@ -5,6 +5,7 @@ import {
   type SessionBatchArchiveResponse,
 } from "@open-inspect/shared/types/session-archive";
 import { createLogger } from "../logger";
+import { SessionIndexStore } from "../db/session-index";
 import { admit } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import { archiveSessionBatch } from "../session/batch-archive";
@@ -74,6 +75,15 @@ sessionBatchArchiveRoutes.post(
           }
           if (admission.kind === "action_denied") {
             skipped.push({ sessionId, reason: SKIPPED_REASON_BY_DENIAL[admission.reason] });
+            continue;
+          }
+          // A bulk archive has no way to confirm stranding running owned children, so it
+          // leaves those sessions for a single archive the person can confirm.
+          const running = await new SessionIndexStore(ctx.db).listRunningOwnedDescendants(
+            sessionId
+          );
+          if (running.length > 0) {
+            skipped.push({ sessionId, reason: "owned_children_running" });
             continue;
           }
           eligible.push(sessionId);

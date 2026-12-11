@@ -44,6 +44,7 @@ import {
   SCM_AGNOSTIC_HUMAN_USER_ROUTE,
   SCM_AGNOSTIC_SANDBOX_ROUTE,
 } from "./shared";
+import { cancelSessionsInOrder, ownedChildrenRunningResponse } from "./session-close-guard";
 import { type SessionRouteContext, dispatchSession } from "./session-route";
 
 const logger = createLogger("router:session-children");
@@ -352,11 +353,18 @@ export async function handleCancelChild(
     }
     const parsed = cancelChildSessionRequestSchema.safeParse(parsedJson);
     if (!parsed.success) {
-      return error("cancelNested must be a boolean");
+      return error("cancelNested and force must be booleans");
     }
     body = parsed.data;
   }
   const cancelNested = body.cancelNested ?? true;
+
+  // The cancelled child is itself a parent: closing it strands the owned children working for
+  // it, so that takes an explicit confirmation.
+  if (!body.force) {
+    const running = await sessionStore.listRunningOwnedDescendants(childId);
+    if (running.length > 0) return ownedChildrenRunningResponse("cancel", running);
+  }
 
   const descendantIds = cancelNested ? await sessionStore.listActiveDescendantIds(childId) : [];
   for (const descendantId of descendantIds) {
@@ -377,27 +385,14 @@ export async function handleCancelChild(
     }
   }
 
+  // Deepest first, the child last: no session is cancelled while work it is waiting on still runs.
+  const { cancelledIds: cancelledDescendantIds, failedIds: failedDescendantIds } =
+    await cancelSessionsInOrder(ctx, descendantIds);
   const response = await ctx.sessionRuntime.fetch(childId, SessionInternalPaths.cancel, {
     method: "POST",
   });
   if (!response.ok && response.status !== 409) return response;
   if (!cancelNested) return response;
-
-  const cancelledDescendantIds: string[] = [];
-  const failedDescendantIds: string[] = [];
-  for (const descendantId of descendantIds) {
-    const descendantResponse = await ctx.sessionRuntime.fetch(
-      descendantId,
-      SessionInternalPaths.cancel,
-      { method: "POST" }
-    );
-    if (descendantResponse.ok) {
-      cancelledDescendantIds.push(descendantId);
-    } else if (descendantResponse.status !== 409) {
-      // 409 means the descendant reached a terminal state since the D1 query.
-      failedDescendantIds.push(descendantId);
-    }
-  }
   if (failedDescendantIds.length > 0) {
     return json(
       {

@@ -515,6 +515,7 @@ describe("handleCancelChild", () => {
       "later-success",
       "shallow-failure",
     ]);
+    vi.spyOn(SessionIndexStore.prototype, "listRunningOwnedDescendants").mockResolvedValue([]);
 
     const fetch = vi.fn<SessionRuntimeClient["fetch"]>(async (sessionId) => {
       if (sessionId === "child") return Response.json({ status: "cancelled" });
@@ -537,16 +538,69 @@ describe("handleCancelChild", () => {
       ctx
     );
 
+    // Deepest first, the cancelled child last.
     expect(fetch.mock.calls.map(([sessionId]) => sessionId)).toEqual([
-      "child",
       "deep-failure",
       "later-success",
       "shallow-failure",
+      "child",
     ]);
     expect(response.status).toBe(502);
     await expect(response.json()).resolves.toEqual({
       error: "Nested tasks could not be cancelled: deep-failure, shallow-failure",
       cancelledDescendantIds: ["later-success"],
     });
+  });
+});
+
+describe("cancelling a child that owns running children", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function cancel(body: Record<string, unknown> | null) {
+    vi.spyOn(SessionIndexStore.prototype, "isChildOf").mockResolvedValue(true);
+    vi.spyOn(SessionIndexStore.prototype, "get").mockImplementation(
+      async (id) => ({ id, ownerTeamId: null, visibility: "workspace" }) as never
+    );
+    vi.spyOn(SessionIndexStore.prototype, "listActiveDescendantIds").mockResolvedValue([
+      "grandchild",
+    ]);
+    vi.spyOn(SessionIndexStore.prototype, "listRunningOwnedDescendants").mockResolvedValue([
+      { id: "grandchild", title: "Write docs" },
+    ]);
+    const fetch = vi.fn<SessionRuntimeClient["fetch"]>(async () =>
+      Response.json({ status: "cancelled" })
+    );
+    const ctx = routeContext(fetch);
+    ctx.principal = { kind: "sandbox", sessionId: "parent" };
+    const response = handleCancelChild(
+      new Request("https://test.local/sessions/parent/children/child/cancel", {
+        method: "POST",
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }),
+      {} as Env,
+      routeMatch(
+        "/sessions/parent/children/child/cancel",
+        "/sessions/:id/children/:childId/cancel"
+      ),
+      ctx
+    );
+    return { response, fetch };
+  }
+
+  it("refuses with a 409 naming the running children until confirmed", async () => {
+    const { response, fetch } = cancel(null);
+    const refused = await response;
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toMatchObject({
+      code: "owned_children_running",
+      runningChildren: [{ id: "grandchild", title: "Write docs" }],
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("cancels the running children, then the child, when forced", async () => {
+    const { response, fetch } = cancel({ force: true });
+    expect((await response).status).toBe(200);
+    expect(fetch.mock.calls.map(([sessionId]) => sessionId)).toEqual(["grandchild", "child"]);
   });
 });
