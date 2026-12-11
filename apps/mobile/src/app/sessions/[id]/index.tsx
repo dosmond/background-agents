@@ -93,6 +93,51 @@ function ChildResultBubble({
   );
 }
 
+/** A message from another session (or a person) in its recipient: one line that opens to the text. */
+function SessionMessageBubble({
+  senderName,
+  senderSessionId,
+  urgent,
+  content,
+}: {
+  senderName: string;
+  senderSessionId?: string;
+  urgent: boolean;
+  content: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      accessibilityLabel={`Message from ${senderName}${urgent ? ", urgent" : ""}`}
+      onPress={() => setOpen((value) => !value)}
+      style={styles.childResult}
+    >
+      <View style={styles.childResultHeader}>
+        <Icon name={open ? "chevronDown" : "chevronRight"} size={14} color={colors.textFaint} />
+        <Text style={styles.childResultTitle} numberOfLines={1}>
+          Message from {senderName}
+        </Text>
+        {urgent ? <Text style={styles.childResultOutcome}>Urgent</Text> : null}
+        {senderSessionId ? (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`Open ${senderName}`}
+            hitSlop={8}
+            onPress={() =>
+              router.push({ pathname: "/sessions/[id]", params: { id: senderSessionId } })
+            }
+          >
+            <Text style={styles.sessionMessageLink}>Open</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {open ? <Markdown text={content} /> : null}
+    </Pressable>
+  );
+}
+
 function TimelineRow({
   item,
   sessionId,
@@ -111,6 +156,16 @@ function TimelineRow({
           <ChildResultBubble
             childName={item.childResult.childName}
             outcome={item.childResult.outcome}
+            content={item.content}
+          />
+        );
+      }
+      if (item.sessionMessage) {
+        return (
+          <SessionMessageBubble
+            senderName={item.sessionMessage.senderName}
+            senderSessionId={item.sessionMessage.senderSessionId}
+            urgent={item.sessionMessage.urgent}
             content={item.content}
           />
         );
@@ -841,6 +896,7 @@ const styles = StyleSheet.create({
   childResultHeader: { flexDirection: "row", alignItems: "center", gap: 6 },
   childResultTitle: { ...type.footnote, flex: 1, color: colors.text, fontWeight: "600" },
   childResultOutcome: { ...type.caption, color: colors.textMuted },
+  sessionMessageLink: { ...type.caption, color: colors.accent, fontWeight: "600" },
   ownedBar: {
     flexDirection: "row",
     alignItems: "center",

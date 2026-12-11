@@ -87,6 +87,17 @@ describe("toolLabel", () => {
     ).toBe("2 files");
   });
 
+  it("records a sent message as a quiet line naming the recipient", () => {
+    expect(toolLabel("send-message", { sessionId: "s-2", text: "hi" })).toEqual({
+      name: "Sent a message",
+      label: "to s-2",
+    });
+    expect(toolLabel("send-message", {})).toEqual({
+      name: "Sent a message",
+      label: "to a session",
+    });
+  });
+
   it("names MCP tools by server and tool", () => {
     expect(toolLabel("mcp__github__create_issue", { title: "Bug" })).toEqual({
       name: "github: create_issue",

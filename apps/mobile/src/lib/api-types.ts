@@ -125,6 +125,8 @@ export type SandboxEvent =
       author?: { name: string };
       /** Set when the message is a child session's result, queued into its parent. */
       childResult?: ChildResultOrigin;
+      /** Set when another session's agent, or a person from outside the chat, sent the message. */
+      sessionMessage?: SessionMessageOrigin;
     }
   | { type: "token"; content: string; messageId: string; partId?: string; timestamp: number }
   | {
@@ -290,6 +292,19 @@ export interface ChildResultOrigin {
   personPrompted: boolean;
   truncated: boolean;
 }
+
+/** A message one session's agent, or a person, sent another session. */
+export interface SessionMessageOrigin {
+  kind: "session_message";
+  messageId: string;
+  sender:
+    | { kind: "session"; sessionId: string; title: string | null }
+    | { kind: "person"; userId: string };
+  urgent?: boolean;
+}
+
+/** Whether agents may message sessions beyond their own parent and children. */
+export type SessionMessageMode = "automatic" | "off";
 
 /** A session this one spawned (`spawn_child`), as `GET /sessions/:id/children` lists it. */
 export interface ChildSessionSummary {

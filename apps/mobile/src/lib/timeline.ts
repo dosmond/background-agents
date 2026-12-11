@@ -1,4 +1,9 @@
-import type { ChildResultOrigin, SandboxEvent, TimelineEnvelope } from "./api-types";
+import type {
+  ChildResultOrigin,
+  SandboxEvent,
+  SessionMessageOrigin,
+  TimelineEnvelope,
+} from "./api-types";
 import { formatDuration, toolLabel } from "./tool-labels";
 
 /** One entry of a session's folded event timeline. Built from the raw events. */
@@ -11,6 +16,11 @@ export type TimelineItem =
       author?: string;
       /** Set when the message is a child session's result rather than a person's prompt. */
       childResult?: { childName: string; outcome: "completed" | "failed" | "stopped" };
+      /**
+       * Set when another session (or a person, from outside the chat) sent the message. A
+       * session sender carries its id, so the row can open it.
+       */
+      sessionMessage?: { senderName: string; senderSessionId?: string; urgent: boolean };
       timestamp: number;
     }
   | { kind: "assistant"; key: string; text: string; timestamp: number }
@@ -98,6 +108,7 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
       case "user_message": {
         const author = (e.author as { name?: string } | undefined)?.name;
         const origin = e.childResult as ChildResultOrigin | undefined;
+        const message = e.sessionMessage as SessionMessageOrigin | undefined;
         upsert({
           kind: "user",
           key: `user:${String(e.messageId)}`,
@@ -110,6 +121,18 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
                   childName: origin.childTitle || origin.childSessionId,
                   outcome: origin.outcome,
                 },
+              }
+            : {}),
+          ...(message?.kind === "session_message"
+            ? {
+                sessionMessage:
+                  message.sender.kind === "session"
+                    ? {
+                        senderName: message.sender.title || message.sender.sessionId,
+                        senderSessionId: message.sender.sessionId,
+                        urgent: message.urgent === true,
+                      }
+                    : { senderName: author || "you", urgent: false },
               }
             : {}),
           timestamp,

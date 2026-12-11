@@ -35,6 +35,41 @@ describe("buildTimeline", () => {
     expect(prompt).not.toHaveProperty("childResult");
   });
 
+  it("marks a message from another session, or from a person, apart from a prompt", () => {
+    const fromSession = {
+      kind: "session_message",
+      messageId: "sm1",
+      sender: { kind: "session", sessionId: "s-1", title: "Write docs" },
+      urgent: true,
+    };
+    const fromPerson = {
+      kind: "session_message",
+      messageId: "sm2",
+      sender: { kind: "person", userId: "u-1" },
+    };
+    const [session, person, prompt] = buildTimeline([
+      envelope({
+        type: "user_message",
+        messageId: "m1",
+        content: "[M]",
+        sessionMessage: fromSession,
+      }),
+      envelope({
+        type: "user_message",
+        messageId: "m2",
+        content: "[P]",
+        sessionMessage: fromPerson,
+      }),
+      envelope({ type: "user_message", messageId: "m3", content: "Thanks" }),
+    ]);
+    expect(session).toMatchObject({
+      sessionMessage: { senderName: "Write docs", senderSessionId: "s-1", urgent: true },
+    });
+    expect(person).toMatchObject({ sessionMessage: { senderName: "you", urgent: false } });
+    expect(person).not.toHaveProperty("sessionMessage.senderSessionId");
+    expect(prompt).not.toHaveProperty("sessionMessage");
+  });
+
   it("keeps only the latest cumulative text of a message part, where it started", () => {
     const items = buildTimeline([
       envelope({ type: "user_message", messageId: "m1", content: "Fix the bug" }),
