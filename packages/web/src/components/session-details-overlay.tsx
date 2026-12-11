@@ -51,6 +51,7 @@ export function SessionDetailsOverlay({
   capabilities,
   activeTab,
   onTabChange,
+  onRevealSubagent,
   scope,
 }: SessionDetailsOverlayProps) {
   const [sheetDragY, setSheetDragY] = useState(0);
@@ -184,6 +185,14 @@ export function SessionDetailsOverlay({
       capabilities={capabilities}
       activeTab={activeTab}
       onTabChange={onTabChange}
+      onRevealSubagent={
+        onRevealSubagent &&
+        ((target) => {
+          // The timeline is under the overlay, so close it to show the subagent.
+          closeOverlay();
+          onRevealSubagent(target);
+        })
+      }
       scope={scope}
     />
   );

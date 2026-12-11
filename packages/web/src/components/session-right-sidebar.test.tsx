@@ -925,6 +925,78 @@ describe("SessionRightSidebar", () => {
     expect(screen.getByText("Update the UI")).toBeVisible();
   });
 
+  it("lists subagents in Tasks, flags running ones on the tab, and reveals the chosen one", async () => {
+    const onRevealSubagent = vi.fn();
+    render(
+      inspector({
+        sessionState: { ...SESSION, isProcessing: true },
+        onRevealSubagent,
+        events: [
+          {
+            type: "subagent",
+            sandboxId: "sandbox-1",
+            messageId: "message-1",
+            timestamp: 1,
+            taskCallId: "task-1",
+            phase: "started",
+            status: "running",
+            description: "Map the auth flow",
+            startedAtMs: Date.now(),
+          },
+        ],
+      })
+    );
+    expect(screen.getByRole("img", { name: "Subagents running" })).toBeInTheDocument();
+    selectTab(/Tasks/);
+    expect(screen.getByRole("heading", { name: "Subagents" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /Map the auth flow/ }));
+    expect(onRevealSubagent).toHaveBeenCalledExactlyOnceWith({
+      messageId: "message-1",
+      taskCallId: "task-1",
+    });
+  });
+
+  it("closes the mobile details to reveal a subagent beneath them", async () => {
+    const onRevealSubagent = vi.fn();
+    const onOpenChange = vi.fn();
+    render(
+      <Overlay
+        open
+        onOpenChange={onOpenChange}
+        isPhone={false}
+        sessionId="session-1"
+        sessionState={SESSION}
+        participants={[]}
+        presenceSynced
+        artifacts={[]}
+        onOpenMedia={vi.fn()}
+        capabilities={FULL_CAPABILITIES}
+        onRevealSubagent={onRevealSubagent}
+        events={[
+          {
+            type: "subagent",
+            sandboxId: "sandbox-1",
+            messageId: "message-1",
+            timestamp: 1,
+            taskCallId: "task-1",
+            phase: "finished",
+            status: "completed",
+            description: "Map the auth flow",
+            startedAtMs: 1,
+            durationMs: 1_000,
+          },
+        ]}
+      />
+    );
+    selectTab(/Tasks/);
+    await userEvent.click(screen.getByRole("button", { name: /Map the auth flow/ }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onRevealSubagent).toHaveBeenCalledExactlyOnceWith({
+      messageId: "message-1",
+      taskCallId: "task-1",
+    });
+  });
+
   it("preserves authorized terminal controls and does not leak them into Info", () => {
     const onToggleTerminal = vi.fn();
     render(

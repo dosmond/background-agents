@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import astuple, dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -40,6 +41,18 @@ TASK_TOOL_NAME: Final = "task"
 # First-party MCP tools use the same wire ids as OpenCode; external tools stay qualified.
 OI_TOOL_PREFIX: Final = f"mcp__{OI_TOOL_SERVER_NAME}__"
 MAX_TRACKED_TASKS: Final = 128
+# Subagent progress reports are state snapshots, so dropping some loses nothing.
+SUBAGENT_PROGRESS_MIN_INTERVAL_SECONDS: Final = 5.0
+SUBAGENT_DESCRIPTION_MAX_CHARS: Final = 200
+# Claude task types that are subagents rather than background shells or monitors.
+SUBAGENT_TASK_TYPES: Final = frozenset({"local_agent", "remote_agent"})
+# The SDK's terminal task statuses in the subagent event's vocabulary.
+SUBAGENT_FINISHED_STATUSES: Final = {
+    "completed": "completed",
+    "failed": "failed",
+    "stopped": "stopped",
+    "killed": "stopped",
+}
 AUTHENTICATION_FAILED_MESSAGE: Final = (
     "Anthropic rejected this session's credential. Reconnect the Claude account in "
     "Settings (or check ANTHROPIC_API_KEY) and start a new session."
@@ -76,6 +89,51 @@ class ClaudeTranslation:
 class _MessageText:
     message_id: str | None
     text: str = ""
+
+
+@dataclass
+class _Subagent:
+    """A running subagent's latest known state, reported as ``subagent`` events."""
+
+    task_call_id: str
+    message_id: str
+    started_at: float
+    description: str | None
+    subagent_type: str | None
+    background: bool
+    tool_uses: int | None = None
+    last_tool_name: str | None = None
+    total_tokens: int | None = None
+    reported_at: float = 0.0
+
+    def event(
+        self, phase: str, status: str = "running", duration_ms: int | None = None
+    ) -> BridgeEvent:
+        event: BridgeEvent = {
+            "type": "subagent",
+            "messageId": self.message_id,
+            "taskCallId": self.task_call_id,
+            "phase": phase,
+            "status": status,
+            "startedAtMs": int(self.started_at * 1000),
+        }
+        optional = {
+            "description": self.description,
+            "subagentType": self.subagent_type,
+            "background": self.background or None,
+            "toolUses": self.tool_uses,
+            "lastToolName": self.last_tool_name,
+            "totalTokens": self.total_tokens,
+            "durationMs": duration_ms,
+        }
+        event.update({key: value for key, value in optional.items() if value is not None})
+        return event
+
+
+def _bounded_text(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value.strip()[:SUBAGENT_DESCRIPTION_MAX_CHARS]
 
 
 @dataclass(frozen=True)
@@ -220,7 +278,8 @@ def _canonical_tool_name(name: str) -> str:
 class ClaudeTranslator:
     """Own SDK interpretation and conversation-lived translation state."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+        self._clock = clock
         self.session_id: str | None = None
         self.cost_baseline: float | None = 0.0
         self.usage_baseline: ClaudeUsage | None = ClaudeUsage()
@@ -230,11 +289,95 @@ class ClaudeTranslator:
         self._observed_native_id: str | None = None
         # A reused client can deliver a task's terminal update on a later prompt.
         self._task_parents: dict[str, str] = {}
+        # Running subagents by SDK task id, reported until a terminal status.
+        self._subagents: dict[str, _Subagent] = {}
 
     def reset_tracking(self) -> None:
         """Clear correlation state without changing the running cost baseline."""
         self._observed_native_id = None
         self._task_parents.clear()
+        self._subagents.clear()
+
+    def finish_subagents(self, status: str = "stopped") -> list[BridgeEvent]:
+        """End every tracked subagent, for a turn that failed without a result."""
+        events = [self._finish_subagent(task_id, status) for task_id in list(self._subagents)]
+        return [event for event in events if event is not None]
+
+    def _track_subagent(
+        self, state: ClaudeTurnState, message: TaskStartedMessage | TaskProgressMessage
+    ) -> tuple[_Subagent | None, bool]:
+        """The subagent a task message reports on, and whether it is new.
+
+        A task is a subagent when the ``task`` tool started it. Its first message
+        may be progress when the start was filtered with an injected turn.
+        """
+        if (subagent := self._subagents.get(message.task_id)) is not None:
+            return subagent, False
+        parent_id = self._task_parents.get(message.task_id)
+        task_type = getattr(message, "task_type", None)
+        if parent_id is None or (
+            state.tool_names.get(parent_id) != TASK_TOOL_NAME
+            and task_type not in SUBAGENT_TASK_TYPES
+        ):
+            return None, False
+        args = state.tool_args.get(parent_id, {})
+        subagent = _Subagent(
+            task_call_id=parent_id,
+            message_id=state.message_id,
+            started_at=self._clock(),
+            description=_bounded_text(args.get("description"))
+            or _bounded_text(message.description),
+            subagent_type=_bounded_text(args.get("subagent_type")),
+            background=args.get("run_in_background") is True,
+        )
+        self._subagents[message.task_id] = subagent
+        if len(self._subagents) > MAX_TRACKED_TASKS:
+            self._subagents.pop(next(iter(self._subagents)))
+        return subagent, True
+
+    def _finish_subagent(
+        self, task_id: str, status: str, duration_ms: int | None = None
+    ) -> BridgeEvent | None:
+        subagent = self._subagents.pop(task_id, None)
+        if subagent is None:
+            return None
+        if duration_ms is None:
+            duration_ms = max(int((self._clock() - subagent.started_at) * 1000), 0)
+        return subagent.event("finished", status, duration_ms)
+
+    def _finish_foreground_subagents(
+        self, status: str, *, task_call_id: str | None = None, message_id: str | None = None
+    ) -> list[BridgeEvent]:
+        """End the subagents of a task call or turn that do not outlive their task call."""
+        ending = [
+            task_id
+            for task_id, subagent in self._subagents.items()
+            if not subagent.background
+            and task_call_id in (None, subagent.task_call_id)
+            and message_id in (None, subagent.message_id)
+        ]
+        events = [self._finish_subagent(task_id, status) for task_id in ending]
+        return [event for event in events if event is not None]
+
+    def _subagent_events(
+        self, state: ClaudeTurnState, message: TaskStartedMessage | TaskProgressMessage
+    ) -> list[BridgeEvent]:
+        subagent, started = self._track_subagent(state, message)
+        if subagent is None:
+            return []
+        if isinstance(message, TaskProgressMessage):
+            usage = message.usage if isinstance(message.usage, Mapping) else {}
+            if type(usage.get("tool_uses")) is int:
+                subagent.tool_uses = usage["tool_uses"]
+            if type(usage.get("total_tokens")) is int:
+                subagent.total_tokens = usage["total_tokens"]
+            if message.last_tool_name:
+                subagent.last_tool_name = _canonical_tool_name(message.last_tool_name)
+        now = self._clock()
+        if not started and now - subagent.reported_at < SUBAGENT_PROGRESS_MIN_INTERVAL_SECONDS:
+            return []
+        subagent.reported_at = now
+        return [subagent.event("started" if started else "progress")]
 
     def translate(
         self, state: ClaudeTurnState, message: Message, *, interrupted: bool
@@ -295,6 +438,12 @@ class ClaudeTranslator:
             elif isinstance(message, (TaskNotificationMessage, TaskUpdatedMessage)):
                 if message.status in TERMINAL_TASK_STATUSES:
                     self._task_parents.pop(message.task_id, None)
+                    # A background subagent's end often arrives in an injected turn.
+                    finished = self._finish_subagent(
+                        message.task_id, SUBAGENT_FINISHED_STATUSES[message.status]
+                    )
+                    if finished is not None:
+                        translation.events.append(finished)
             return translation
 
         events = translation.events
@@ -329,6 +478,18 @@ class ClaudeTranslator:
                     fields["last_tool_name"] = message.last_tool_name
             # Omit task summaries, result text, progress descriptions and raw data.
             records.append(TrajectoryRecord("claude." + message.subtype.replace("_", "."), fields))
+            if isinstance(message, TaskNotificationMessage):
+                task_usage: Mapping[str, Any] = message.usage or {}
+                duration = task_usage.get("duration_ms")
+                finished = self._finish_subagent(
+                    message.task_id,
+                    SUBAGENT_FINISHED_STATUSES.get(message.status, "completed"),
+                    duration if type(duration) is int else None,
+                )
+                if finished is not None:
+                    events.append(finished)
+            else:
+                events.extend(self._subagent_events(state, message))
             return translation
 
         if isinstance(message, TaskUpdatedMessage):
@@ -349,6 +510,12 @@ class ClaudeTranslator:
                         },
                     )
                 )
+            if message.status in TERMINAL_TASK_STATUSES:
+                finished = self._finish_subagent(
+                    message.task_id, SUBAGENT_FINISHED_STATUSES[message.status]
+                )
+                if finished is not None:
+                    events.append(finished)
             return translation
 
         if isinstance(message, SystemMessage):
@@ -473,6 +640,12 @@ class ClaudeTranslator:
                             parent_tool_use_id=message.parent_tool_use_id,
                         )
                     )
+                    events.extend(
+                        self._finish_foreground_subagents(
+                            "failed" if block.is_error else "completed",
+                            task_call_id=block.tool_use_id,
+                        )
+                    )
             return translation
 
         if isinstance(message, RateLimitEvent):
@@ -546,6 +719,13 @@ class ClaudeTranslator:
                 num_turns=message.num_turns,
                 total_cost_usd=message.total_cost_usd,
                 tokens=tokens,
+            )
+            # The turn is over, so its foreground subagents are too.
+            events.extend(
+                self._finish_foreground_subagents(
+                    "stopped" if interrupted or message.is_error else "completed",
+                    message_id=state.message_id,
+                )
             )
             if interrupted:
                 translation.outcome = TurnOutcome(

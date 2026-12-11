@@ -29,6 +29,7 @@ function eventLogContext(event: SandboxEventWithAck, messageId: string | null) {
   if ("status" in event) fields.status = event.status;
   if ("success" in event) fields.success = event.success;
   if ("tool" in event) fields.tool = event.tool;
+  if ("phase" in event) fields.phase = event.phase;
   for (const [key, value] of Object.entries(fields)) {
     if (typeof value === "string" && value.length > LOG_METADATA_MAX_CHARS) {
       fields[key] = value.slice(0, LOG_METADATA_MAX_CHARS);
@@ -146,6 +147,9 @@ export class SessionSandboxEventProcessor {
         return;
       case "context_compacted":
         this.streaming.handleContextCompacted(event, context);
+        return;
+      case "subagent":
+        this.streaming.handleSubagent(event, context);
         return;
       case "step_start":
       case "step_finish":

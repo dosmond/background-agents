@@ -838,6 +838,74 @@ describe("Sandbox WebSocket (via SELF.fetch)", () => {
     await closeWebSocket(ws!);
   });
 
+  it("stores one row per subagent holding its latest report", async () => {
+    const name = `ws-sandbox-subagent-${Date.now()}`;
+    const { stub } = await initNamedSession(name);
+    const { ws: clientWs } = await openClientWs(name, { subscribe: true });
+    await seedSandboxAuth(stub, { authToken: SANDBOX_TOKEN, sandboxId: SANDBOX_ID });
+    const { ws: sandboxWs } = await openSandboxWs(name, {
+      authToken: SANDBOX_TOKEN,
+      sandboxId: SANDBOX_ID,
+    });
+    expect(sandboxWs).not.toBeNull();
+    sandboxWs!.accept();
+
+    const base = {
+      type: "subagent",
+      messageId: "msg-subagent-1",
+      taskCallId: "task-1",
+      sandboxId: SANDBOX_ID,
+      description: "Map the auth flow",
+      subagentType: "Explore",
+      startedAtMs: 1_700_000_000_000,
+    } as const;
+    const started = { ...base, phase: "started", status: "running", timestamp: 1 } as const;
+    const progress = {
+      ...base,
+      phase: "progress",
+      status: "running",
+      toolUses: 3,
+      lastToolName: "Grep",
+      timestamp: 2,
+    } as const;
+    const finished = {
+      ...base,
+      phase: "finished",
+      status: "completed",
+      toolUses: 5,
+      durationMs: 4200,
+      timestamp: 3,
+    } as const;
+    const collector = collectMessages(clientWs, {
+      until: (message) =>
+        message.type === "sandbox_event" &&
+        (message.event as { phase?: string }).phase === "finished",
+    });
+    for (const event of [started, progress, finished]) sandboxWs!.send(JSON.stringify(event));
+
+    const broadcasts = (await collector)
+      .filter((message) => message.type === "sandbox_event")
+      .map((message) => message.event);
+    expect(broadcasts).toEqual([started, progress, finished]);
+
+    const rows = await queryDO<{ id: string; type: string; data: string; created_at: number }>(
+      stub,
+      "SELECT id, type, data, created_at FROM events WHERE type = 'subagent'"
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe('subagent:["msg-subagent-1","task-1"]');
+    expect(rows[0].type).toBe("subagent");
+    expect(JSON.parse(rows[0].data)).toEqual(finished);
+
+    const res = await stub.fetch("http://internal/internal/events?type=subagent");
+    expect(res.status).toBe(200);
+    const page = (await res.json()) as { events: Array<{ type: string; data: unknown }> };
+    expect(page.events).toEqual([expect.objectContaining({ type: "subagent", data: finished })]);
+
+    await closeWebSocket(sandboxWs!);
+    await closeWebSocket(clientWs);
+  });
+
   it("preserves token segments around context compaction for replay", async () => {
     const name = `ws-sandbox-compaction-${Date.now()}`;
     const { stub } = await initNamedSession(name);

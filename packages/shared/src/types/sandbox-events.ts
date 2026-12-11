@@ -96,6 +96,37 @@ export const sandboxGenerationSchema = z.object({
   createdAt: z.number().int().positive(),
 });
 
+/** Where a subagent's run is: it began, it reported activity, or it ended. */
+export const subagentPhaseSchema = z.enum(["started", "progress", "finished"]);
+export type SubagentPhase = z.infer<typeof subagentPhaseSchema>;
+
+/** `running` until the `finished` report, which carries one of the others. */
+export const subagentStatusSchema = z.enum(["running", "completed", "failed", "stopped"]);
+export type SubagentStatus = z.infer<typeof subagentStatusSchema>;
+
+/** The longest subagent description a runtime sends. */
+export const SUBAGENT_DESCRIPTION_MAX_CHARS = 200;
+
+const subagentStateShape = {
+  type: z.literal("subagent"),
+  /** The `task` tool call that runs the subagent: the timeline's task group id. */
+  taskCallId: z.string().min(1),
+  phase: subagentPhaseSchema,
+  status: subagentStatusSchema,
+  description: z.string().max(SUBAGENT_DESCRIPTION_MAX_CHARS).optional(),
+  /** The kind of subagent, such as `Explore` or `general-purpose`. */
+  subagentType: z.string().max(SUBAGENT_DESCRIPTION_MAX_CHARS).optional(),
+  /** Runs past its `task` call's result, so that result does not end it. */
+  background: z.boolean().optional(),
+  /** Wall-clock start, epoch milliseconds. */
+  startedAtMs: z.number().nonnegative(),
+  toolUses: z.number().int().nonnegative().optional(),
+  lastToolName: z.string().optional(),
+  totalTokens: z.number().int().nonnegative().optional(),
+  /** How long the subagent ran; on `finished` only. */
+  durationMs: z.number().nonnegative().optional(),
+};
+
 const nonArtifactSandboxEventSchemas = [
   sandboxEventBaseSchema.extend({
     type: z.literal("heartbeat"),
@@ -202,6 +233,12 @@ const nonArtifactSandboxEventSchemas = [
   messageSandboxEventBaseSchema.extend({
     type: z.literal("context_compacted"),
   }),
+  // Lifecycle of one in-process subagent (the runtime-neutral `task` tool).
+  // Each report is the subagent's whole current state, so the latest one per
+  // (messageId, taskCallId) supersedes the rest; the control plane stores only
+  // that one. Live ingest drops unknown union entries, so this entry must
+  // exist before runtimes emit it.
+  messageSandboxEventBaseSchema.extend(subagentStateShape),
   // Push events: repoOwner/repoName identify the repository in a multi-repo
   // session (absent means the session's sole repo). branchName is optional
   // because legacy runtimes emit a key-less push_error on the
@@ -329,6 +366,14 @@ export type SandboxEvent = z.infer<typeof sandboxEventSchema>;
 export type EventType = SandboxEvent["type"];
 
 export type BootProgressEvent = Extract<SandboxEvent, { type: "boot_progress" }>;
+export type SubagentEvent = Extract<SandboxEvent, { type: "subagent" }>;
+
+/** The identity a subagent's reports share: one stored row, one panel entry. */
+export function subagentIdentityKey(
+  event: Pick<SubagentEvent, "messageId" | "taskCallId">
+): string {
+  return JSON.stringify([event.messageId, event.taskCallId]);
+}
 
 /** The boot phase a `boot_progress` event reports: the event without its envelope. */
 export function toSandboxBootPhase(event: BootProgressEvent): SandboxBootPhase {

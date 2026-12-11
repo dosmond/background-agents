@@ -541,6 +541,7 @@ class ClaudeHarness:
                     if translation.outcome is not None:
                         return translation.outcome
             self._needs_reconnect = True
+            await self._stop_subagents(emit)
             return TurnOutcome.failed(
                 "The Claude agent stream ended before the turn completed.",
                 message_cost_usd=None,
@@ -551,6 +552,7 @@ class ClaudeHarness:
         except TimeoutError:
             await self._interrupt_within_budget()
             self._needs_reconnect = True
+            await self._stop_subagents(emit)
             return TurnOutcome.failed(f"Prompt exceeded max duration of {max_duration:.0f}s.")
         except _InactivityTimeout:
             timeout_seconds = self.limits.inactivity_timeout_seconds
@@ -561,13 +563,23 @@ class ClaudeHarness:
             )
             await self._interrupt_within_budget()
             self._needs_reconnect = True
+            await self._stop_subagents(emit)
             return TurnOutcome.failed(
                 f"Claude agent produced no output for {timeout_seconds:.0f}s."
             )
         except Exception as error:
             self._trajectory.diagnostic("claude.turn_error", level="error", exc=error)
             self._needs_reconnect = True
+            await self._stop_subagents(emit)
             return TurnOutcome.failed(f"Claude agent transport failed: {error}")
+
+    async def _stop_subagents(self, emit: EventSink) -> None:
+        """Report subagents stopped when the turn fails: the reconnect ends the child."""
+        try:
+            for event in self._translator.finish_subagents("stopped"):
+                await emit(event)
+        except Exception as error:
+            self._trajectory.diagnostic("claude.subagent_stop_error", level="warn", exc=error)
 
     async def _interrupt_within_budget(self) -> bool:
         """Interrupt within the cleanup budget; drop the child if that hangs too.
