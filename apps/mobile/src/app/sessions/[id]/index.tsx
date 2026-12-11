@@ -4,6 +4,7 @@ import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ActionSheetIOS,
+  ActivityIndicator,
   Alert,
   FlatList,
   KeyboardAvoidingView,
@@ -30,29 +31,100 @@ import {
 } from "@/lib/format";
 import { isWorking, statusTone, useSessionSnapshot } from "@/lib/hooks";
 import { colors, fonts, radius, spacing } from "@/lib/theme";
-import { buildTimeline, type TimelineItem } from "@/lib/timeline";
+import {
+  buildThread,
+  buildTimeline,
+  workSummary,
+  type ThreadRow,
+  type ToolItem,
+  type WorkRow,
+} from "@/lib/timeline";
+import { outputPreview } from "@/lib/tool-labels";
 
 type Tab = "chat" | "changes";
 
-function ToolRow({ item }: { item: Extract<TimelineItem, { kind: "tool" }> }) {
+/** One call in an expanded work row: name and short label; tap to see the head of its output. */
+function ToolCallRow({ tool }: { tool: ToolItem }) {
   const [open, setOpen] = useState(false);
-  const tone = item.status === "running" ? "running" : item.status === "error" ? "danger" : "muted";
+  const tone = tool.status === "running" ? "running" : tool.status === "error" ? "danger" : "muted";
+  const preview = open && tool.output ? outputPreview(tool.output) : null;
   return (
-    <Pressable onPress={() => item.output && setOpen((value) => !value)} style={styles.tool}>
+    <Pressable
+      onPress={() => tool.output && setOpen((value) => !value)}
+      style={styles.toolCall}
+      accessibilityRole={tool.output ? "button" : undefined}
+    >
       <View style={styles.toolHeader}>
-        <StatusDot tone={tone} size={6} />
-        <Text style={styles.toolName}>{item.tool}</Text>
-        <Mono style={{ flex: 1 }} numberOfLines={1}>
-          {item.summary}
+        <StatusDot tone={tone} size={5} />
+        <Text style={styles.toolName}>{tool.name}</Text>
+        <Mono style={styles.toolLabel} numberOfLines={1}>
+          {tool.label}
         </Mono>
-        {item.output ? <Text style={styles.chevron}>{open ? "▾" : "▸"}</Text> : null}
+        {tool.output ? <Text style={styles.chevron}>{open ? "▾" : "▸"}</Text> : null}
       </View>
-      {open && item.output ? (
-        <Mono style={styles.toolOutput} numberOfLines={40}>
-          {item.output.trim()}
-        </Mono>
+      {preview ? (
+        <View style={styles.toolOutput}>
+          <Mono style={styles.toolOutputText}>{preview.text}</Mono>
+          {preview.hiddenLines > 0 ? (
+            <Text style={styles.toolOutputMore}>
+              {preview.hiddenLines} more {preview.hiddenLines === 1 ? "line" : "lines"}
+            </Text>
+          ) : null}
+        </View>
       ) : null}
     </Pressable>
+  );
+}
+
+/**
+ * A turn's tool calls as one line: "Ran 14 tools · 2m 10s" once finished, or the call in progress
+ * and a count of finished ones while it runs. Tap to list every call.
+ */
+function WorkRowView({ row }: { row: WorkRow }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={styles.work}>
+      <Pressable
+        onPress={() => setOpen((value) => !value)}
+        style={styles.workHeader}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        hitSlop={6}
+      >
+        {row.running ? (
+          <>
+            <ActivityIndicator size="small" color={colors.running} style={styles.workSpinner} />
+            {row.current ? (
+              <>
+                <Text style={styles.workCurrentName}>{row.current.name}</Text>
+                <Mono style={styles.toolLabel} numberOfLines={1}>
+                  {row.current.label}
+                </Mono>
+              </>
+            ) : (
+              <Text style={[styles.workText, { flex: 1 }]}>Working…</Text>
+            )}
+            {row.finished > 0 ? <Text style={styles.workCount}>{row.finished} done</Text> : null}
+          </>
+        ) : (
+          <>
+            <Text style={styles.workText} numberOfLines={1}>
+              {workSummary(row)}
+            </Text>
+            {row.failed > 0 ? <Text style={styles.workFailed}>· {row.failed} failed</Text> : null}
+            <View style={{ flex: 1 }} />
+          </>
+        )}
+        <Text style={styles.chevron}>{open ? "▾" : "▸"}</Text>
+      </Pressable>
+      {open ? (
+        <View style={styles.workList}>
+          {row.tools.map((tool) => (
+            <ToolCallRow key={tool.key} tool={tool} />
+          ))}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -61,7 +133,7 @@ function TimelineRow({
   sessionId,
   onOpenMedia,
 }: {
-  item: TimelineItem;
+  item: ThreadRow;
   sessionId: string;
   onOpenMedia(item: MediaItem): void;
 }) {
@@ -83,8 +155,8 @@ function TimelineRow({
           {item.text.trim()}
         </Text>
       );
-    case "tool":
-      return <ToolRow item={item} />;
+    case "work":
+      return <WorkRowView row={item} />;
     case "error":
       return (
         <View style={styles.errorRow}>
@@ -248,11 +320,16 @@ export default function SessionScreen() {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<MediaItem | null>(null);
-  const listRef = useRef<FlatList<TimelineItem>>(null);
+  const listRef = useRef<FlatList<ThreadRow>>(null);
 
   const session = data?.session;
   const working = isWorking(data);
-  const timeline = useMemo(() => buildTimeline(data?.timeline.events ?? []), [data]);
+  const timeline = useMemo(
+    () => buildThread(buildTimeline(data?.timeline.events ?? []), { working }),
+    [data, working]
+  );
+  // The running work row already shows what the agent is doing; the footer covers the gaps.
+  const showsLiveWork = timeline.some((row) => row.kind === "work" && row.running);
   const canPrompt = session?.capabilities?.canCollaborate ?? true;
   const archived = session?.status === "archived";
 
@@ -426,7 +503,7 @@ export default function SessionScreen() {
                   <Text style={styles.userText}>{item.content}</Text>
                 </View>
               ))}
-              {working ? (
+              {working && !showsLiveWork ? (
                 <View style={styles.notice}>
                   <StatusDot tone="running" size={6} />
                   <Text style={styles.noticeText}>
@@ -516,25 +593,35 @@ const styles = StyleSheet.create({
   author: { color: colors.textFaint, fontSize: 11, fontWeight: "600" },
   userText: { color: colors.text, fontSize: 15, lineHeight: 21 },
   assistantText: { color: colors.text, fontSize: 15, lineHeight: 22 },
-  tool: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    gap: spacing.sm,
+  work: { gap: spacing.xs },
+  workHeader: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 24 },
+  workSpinner: { transform: [{ scale: 0.7 }], width: 14, height: 14 },
+  workText: { color: colors.textMuted, fontSize: 13 },
+  workCurrentName: { color: colors.textMuted, fontSize: 13, fontWeight: "600" },
+  workCount: { color: colors.textFaint, fontSize: 12 },
+  workFailed: { color: colors.diffRemoveText, fontSize: 13 },
+  workList: {
+    borderLeftWidth: 1,
+    borderLeftColor: colors.border,
+    marginLeft: 3,
+    paddingLeft: spacing.md,
+    gap: 2,
   },
+  toolCall: { paddingVertical: 3, gap: spacing.xs },
   toolHeader: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  toolName: { color: colors.text, fontSize: 13, fontWeight: "600" },
+  toolName: { color: colors.textMuted, fontSize: 12, fontWeight: "600" },
+  toolLabel: { flex: 1, fontSize: 12 },
   chevron: { color: colors.textFaint, fontSize: 12 },
   toolOutput: {
     backgroundColor: colors.codeBackground,
     borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
     padding: spacing.sm,
-    fontSize: 11,
-    lineHeight: 15,
+    gap: spacing.xs,
   },
+  toolOutputText: { fontSize: 11, lineHeight: 15 },
+  toolOutputMore: { color: colors.textFaint, fontSize: 11 },
   errorRow: {
     borderLeftWidth: 2,
     borderLeftColor: colors.danger,

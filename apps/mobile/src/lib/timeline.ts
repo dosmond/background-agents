@@ -1,18 +1,30 @@
 import type { SandboxEvent, TimelineEnvelope } from "./api-types";
+import { formatDuration, toolLabel } from "./tool-labels";
 
-/** One row the session screen renders. Built from the raw event timeline. */
+/** One entry of a session's folded event timeline. Built from the raw events. */
 export type TimelineItem =
-  | { kind: "user"; key: string; content: string; author?: string; timestamp: number }
+  | {
+      kind: "user";
+      key: string;
+      messageId: string;
+      content: string;
+      author?: string;
+      timestamp: number;
+    }
   | { kind: "assistant"; key: string; text: string; timestamp: number }
   | {
       kind: "tool";
       key: string;
-      tool: string;
-      summary: string;
+      /** Display name, e.g. "Edit"; see `toolLabel`. */
+      name: string;
+      /** One short line, e.g. a file name or a truncated command. */
+      label: string;
       status: "running" | "done" | "error";
       output?: string;
       timestamp: number;
     }
+  /** The end of the agent's work on one prompt. Not rendered; it bounds a turn. */
+  | { kind: "turn_end"; key: string; messageId: string; timestamp: number }
   | { kind: "error"; key: string; message: string; timestamp: number }
   | {
       kind: "media";
@@ -29,30 +41,6 @@ export type TimelineItem =
       tone: "info" | "success" | "warning";
       timestamp: number;
     };
-
-const SUMMARY_ARG_KEYS = [
-  "description",
-  "command",
-  "filePath",
-  "file_path",
-  "path",
-  "pattern",
-  "url",
-  "query",
-  "prompt",
-];
-
-/** A one-line description of a tool call, e.g. `npm test` or `src/app.ts`. */
-export function summarizeToolArgs(args: Record<string, unknown>): string {
-  for (const key of SUMMARY_ARG_KEYS) {
-    const value = args[key];
-    if (typeof value === "string" && value.trim()) return value.trim().split("\n")[0];
-  }
-  for (const value of Object.values(args)) {
-    if (typeof value === "string" && value.trim()) return value.trim().split("\n")[0];
-  }
-  return "";
-}
 
 function toolStatus(status: string | undefined): "running" | "done" | "error" {
   if (status === "error" || status === "failed") return "error";
@@ -93,6 +81,7 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
         upsert({
           kind: "user",
           key: `user:${String(e.messageId)}`,
+          messageId: String(e.messageId),
           content: String(e.content ?? ""),
           author,
           timestamp,
@@ -117,8 +106,7 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
         upsert({
           kind: "tool",
           key,
-          tool: String(e.tool ?? "tool"),
-          summary: summarizeToolArgs((e.args as Record<string, unknown>) ?? {}),
+          ...toolLabel(String(e.tool ?? "tool"), e.args as Record<string, unknown> | undefined),
           status: toolStatus(e.status as string | undefined),
           output:
             (e.output as string | undefined) ??
@@ -150,6 +138,12 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
         break;
       }
       case "execution_complete": {
+        upsert({
+          kind: "turn_end",
+          key: `end:${String(e.messageId)}`,
+          messageId: String(e.messageId),
+          timestamp,
+        });
         if (!e.success && e.error) {
           upsert({ kind: "error", key: `error:${eventId}`, message: String(e.error), timestamp });
         }
@@ -217,4 +211,85 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
     }
   }
   return items;
+}
+
+export type ToolItem = Extract<TimelineItem, { kind: "tool" }>;
+
+/** A turn's tool calls, folded into one line of the thread. */
+export interface WorkRow {
+  kind: "work";
+  key: string;
+  tools: ToolItem[];
+  /** The agent is still working on this turn. */
+  running: boolean;
+  /** The call in progress, while the turn runs. */
+  current?: ToolItem;
+  /** Calls that are no longer running. */
+  finished: number;
+  failed: number;
+  /** From the prompt to the end of the turn, once both are known. */
+  durationMs?: number;
+  timestamp: number;
+}
+
+/** One row of the chat thread. */
+export type ThreadRow = Exclude<TimelineItem, { kind: "tool" | "turn_end" }> | WorkRow;
+
+/**
+ * Fold each turn's tool calls into one `work` row, leaving everything else (prompts, assistant
+ * text, errors, notices, media) in place and fully visible.
+ *
+ * A turn runs from one prompt to the next, like the web app's work groups
+ * (`buildSessionTimelineItems` in `packages/web/src/lib/timeline-items.ts`): its duration runs
+ * from the prompt to the `execution_complete` with the prompt's message id. Unlike the web app,
+ * assistant text between tool calls stays in the thread; only the tool calls fold.
+ *
+ * A finished turn's row sits where its first call was. The last turn, while `working` and not yet
+ * complete, is running: its row sits where its latest call is, so the live activity stays near the
+ * bottom of the thread.
+ */
+export function buildThread(
+  items: readonly TimelineItem[],
+  { working }: { working: boolean }
+): ThreadRow[] {
+  const turns: TimelineItem[][] = [];
+  for (const item of items) {
+    if (item.kind === "user" || turns.length === 0) turns.push([]);
+    turns[turns.length - 1].push(item);
+  }
+
+  const rows: ThreadRow[] = [];
+  turns.forEach((turn, turnIndex) => {
+    const tools = turn.filter((item): item is ToolItem => item.kind === "tool");
+    const prompt = turn[0].kind === "user" ? turn[0] : undefined;
+    const end = turn.find(
+      (item): item is Extract<TimelineItem, { kind: "turn_end" }> =>
+        item.kind === "turn_end" && (!prompt || item.messageId === prompt.messageId)
+    );
+    const running = working && !end && turnIndex === turns.length - 1;
+    const anchor = running ? tools[tools.length - 1] : tools[0];
+    const work: WorkRow | undefined = anchor && {
+      kind: "work",
+      key: `work:${tools[0].key}`,
+      tools,
+      running,
+      current: running ? [...tools].reverse().find((tool) => tool.status === "running") : undefined,
+      finished: tools.filter((tool) => tool.status !== "running").length,
+      failed: tools.filter((tool) => tool.status === "error").length,
+      durationMs: end && prompt ? Math.max(0, end.timestamp - prompt.timestamp) * 1000 : undefined,
+      timestamp: tools[0].timestamp,
+    };
+
+    for (const item of turn) {
+      if (item === anchor && work) rows.push(work);
+      else if (item.kind !== "tool" && item.kind !== "turn_end") rows.push(item);
+    }
+  });
+  return rows;
+}
+
+/** "Ran 14 tools · 2m 10s" for a finished turn's work row. */
+export function workSummary(row: WorkRow): string {
+  const count = `Ran ${row.tools.length} ${row.tools.length === 1 ? "tool" : "tools"}`;
+  return row.durationMs === undefined ? count : `${count} · ${formatDuration(row.durationMs)}`;
 }
