@@ -38,6 +38,7 @@ import { modelPreferencesRoutes } from "./model-preferences";
 import { modelProviderAccountRoutes } from "./model-provider-accounts";
 import { modelProviderRoutes } from "./model-providers";
 import { modelProviderSecretMigrationRoutes } from "./model-provider-secret-migration";
+import { modelProviderUsageRoutes } from "./model-provider-usage";
 import { providerRuntimeCredentialRoutes } from "./provider-runtime-credentials";
 import { rbacRoutes } from "./rbac";
 import { reposRoutes } from "./repos";
@@ -90,6 +91,8 @@ export const catalog: readonly RouteModule[] = [
   modelProviderAccountRoutes,
   // Read-only provider connection status
   modelProviderRoutes,
+  // Read-only subscription usage (Claude five-hour and weekly windows)
+  modelProviderUsageRoutes,
   // One-time move of scoped provider secrets into the provider store
   modelProviderSecretMigrationRoutes,
   // Delivery of stored provider secrets to sandboxes (Anthropic)
