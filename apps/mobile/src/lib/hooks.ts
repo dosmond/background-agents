@@ -18,6 +18,11 @@ export const ACTIVE_POLL_INTERVAL_MS = 1_500;
 export const OPEN_SESSION_POLL_INTERVAL_MS = 5_000;
 /** Poll interval for the session list when nothing is running. */
 export const IDLE_POLL_INTERVAL_MS = 15_000;
+/**
+ * How often the subagent list, child sessions and a subagent's feed refresh while work runs. Slower
+ * than the session itself: each poll is a Worker request, and the deployment runs on a request cap.
+ */
+export const SUBAGENT_POLL_INTERVAL_MS = 5_000;
 
 interface PolledResource<T> {
   data: T | null;
@@ -209,7 +214,7 @@ export function useSubagents(sessionId: string, snapshot: SessionSnapshot | null
       ]);
       return { reports: reports.map((row) => row.data), children };
     },
-    () => (working ? ACTIVE_POLL_INTERVAL_MS : null),
+    () => (working ? SUBAGENT_POLL_INTERVAL_MS : null),
     `subagents:${sessionId}`,
     String(working)
   );
@@ -250,7 +255,7 @@ export function useSubagentFeed(
         taskCallId
       );
     },
-    () => (running ? ACTIVE_POLL_INTERVAL_MS : null),
+    () => (running ? SUBAGENT_POLL_INTERVAL_MS : null),
     `subagent-feed:${sessionId}:${messageId}:${taskCallId}`,
     String(running)
   );
