@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(292);
+    expect(routes).toHaveLength(294);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(225);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(292);
+    expect(new Set(paths).size).toBe(227);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(294);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -605,6 +605,24 @@ describe("route policy table", () => {
         ],
       }
     );
+    expect(
+      routeFor("POST", "/sessions/parent/children/child/release")?.authorization
+    ).toMatchObject({
+      kind: "active-user",
+      allOf: [
+        { kind: "session", action: "read", sessionIdParam: "id" },
+        { kind: "session", action: "lifecycle", sessionIdParam: "childId" },
+      ],
+    });
+    // Taking over a child is a person's act; an agent releases one instead.
+    expect(routeFor("POST", "/sessions/child/take-over")).toMatchObject({
+      authentication: { kind: "user" },
+      authorization: { kind: "active-user", allOf: [{ kind: "session", action: "lifecycle" }] },
+    });
+    expect(routeFor("POST", "/sessions/child/take-over")).toHaveProperty(
+      "personalAccessTokens",
+      "accept"
+    );
     expect(routeFor("POST", "/internal/github-event")?.authorization).toMatchObject({
       kind: "service",
       services: ["github-bot"],
@@ -698,6 +716,7 @@ describe("route policy table", () => {
     ["POST", "/sessions/session-1/children"],
     ["GET", "/sessions/session-1/children/child-1"],
     ["POST", "/sessions/session-1/children/child-1/cancel"],
+    ["POST", "/sessions/session-1/children/child-1/release"],
     ["POST", "/sessions/session-1/slack-notify"],
     ["PUT", "/sessions/session-1/diff"],
     ["POST", "/sessions/session-1/diff/failure"],
@@ -1071,6 +1090,7 @@ describe("personal access token reach", () => {
         "POST /sessions/:id/archive",
         "POST /sessions/:id/prompt",
         "POST /sessions/:id/stop",
+        "POST /sessions/:id/take-over",
         "POST /sessions/:id/unarchive",
         "POST /skills/:id/reimport",
         "POST /skills/:id/reimport/preview",

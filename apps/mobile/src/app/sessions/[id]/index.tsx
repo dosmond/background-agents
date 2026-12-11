@@ -30,11 +30,51 @@ import {
   sessionTitle,
   STATUS_LABELS,
 } from "@/lib/format";
-import { isWorking, statusTone, useSessionSnapshot, useSubagents } from "@/lib/hooks";
+import { ApiError } from "@/lib/api";
+import {
+  isWorking,
+  statusTone,
+  useAgentOwnedChild,
+  useSessionSnapshot,
+  useSubagents,
+} from "@/lib/hooks";
 import { colors, fonts, radius, spacing } from "@/lib/theme";
 import { buildThread, buildTimeline, type ThreadRow } from "@/lib/timeline";
 
 type Tab = "chat" | "changes";
+
+const CHILD_RESULT_OUTCOMES = { completed: "Finished", failed: "Failed", stopped: "Stopped" };
+
+/** A child session's result in its parent: one compact line that opens to the full message. */
+function ChildResultBubble({
+  childName,
+  outcome,
+  content,
+}: {
+  childName: string;
+  outcome: keyof typeof CHILD_RESULT_OUTCOMES;
+  content: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      accessibilityLabel={`Result from ${childName}, ${CHILD_RESULT_OUTCOMES[outcome]}`}
+      onPress={() => setOpen((value) => !value)}
+      style={styles.childResult}
+    >
+      <Text style={styles.author} numberOfLines={1}>
+        {open ? "▾" : "▸"} Result from {childName} · {CHILD_RESULT_OUTCOMES[outcome]}
+      </Text>
+      {open ? (
+        <Text style={styles.userText} selectable>
+          {content}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+}
 
 function TimelineRow({
   item,
@@ -49,6 +89,15 @@ function TimelineRow({
     case "media":
       return <MediaCard sessionId={sessionId} item={item} onPress={() => onOpenMedia(item)} />;
     case "user":
+      if (item.childResult) {
+        return (
+          <ChildResultBubble
+            childName={item.childResult.childName}
+            outcome={item.childResult.outcome}
+            content={item.content}
+          />
+        );
+      }
       return (
         <View style={styles.userBubble}>
           {item.author ? <Text style={styles.author}>{item.author}</Text> : null}
@@ -241,6 +290,53 @@ export default function SessionScreen() {
   const showsLiveWork = timeline.some((row) => row.kind === "work" && row.running);
   const canPrompt = session?.capabilities?.canCollaborate ?? true;
   const archived = session?.status === "archived";
+  const { agentOwned, refresh: refreshOwnership } = useAgentOwnedChild(
+    id,
+    session?.parentSessionId
+  );
+  const [takingOver, setTakingOver] = useState(false);
+
+  const takeOver = useCallback(async () => {
+    setTakingOver(true);
+    try {
+      await api.takeOver(id);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      await refreshOwnership();
+    } catch (cause) {
+      setSendError(cause instanceof Error ? cause.message : "Could not take over");
+    } finally {
+      setTakingOver(false);
+    }
+  }, [api, id, refreshOwnership]);
+
+  // Archiving a session whose own child sessions still run asks first: they are cancelled.
+  const archive = useCallback(
+    async (sessionId: string) => {
+      try {
+        await api.archive(sessionId);
+        router.back();
+      } catch (cause) {
+        if (!(cause instanceof ApiError) || cause.code !== "owned_children_running") {
+          setSendError(cause instanceof Error ? cause.message : "Could not archive");
+          return;
+        }
+        Alert.alert("Child sessions are running", `${cause.message}`, [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Archive anyway",
+            style: "destructive",
+            onPress: () =>
+              void api.archive(sessionId, { force: true }).then(
+                () => router.back(),
+                (error: unknown) =>
+                  setSendError(error instanceof Error ? error.message : "Could not archive")
+              ),
+          },
+        ]);
+      }
+    },
+    [api]
+  );
 
   const openActions = useCallback(() => {
     if (!session) return;
@@ -252,9 +348,11 @@ export default function SessionScreen() {
         : {
             label: "Archive",
             destructive: true,
-            run: () => void api.archive(session.id).then(() => router.back()),
+            run: () => void archive(session.id),
           },
     ];
+    if (agentOwned && !archived)
+      actions.unshift({ label: "Take over", run: () => void takeOver() });
     if (Platform.OS === "ios") {
       ActionSheetIOS.showActionSheetWithOptions(
         {
@@ -270,7 +368,7 @@ export default function SessionScreen() {
         { text: "Cancel", style: "cancel" as const },
       ]);
     }
-  }, [session, connection.webOrigin, archived, api, refresh]);
+  }, [session, connection.webOrigin, archived, api, refresh, archive, agentOwned, takeOver]);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -435,6 +533,21 @@ export default function SessionScreen() {
       {error ? <Text style={styles.inlineError}>{error}</Text> : null}
       {sendError ? <Text style={styles.inlineError}>{sendError}</Text> : null}
 
+      {!archived && canPrompt && agentOwned ? (
+        <View style={styles.ownedBar}>
+          <Text style={styles.ownedBarText}>
+            An agent runs this session; its results go back to that agent.
+          </Text>
+          <Pressable
+            onPress={() => void takeOver()}
+            disabled={takingOver}
+            accessibilityRole="button"
+            style={[styles.takeOverButton, { opacity: takingOver ? 0.5 : 1 }]}
+          >
+            <Text style={styles.takeOverText}>Take over</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {!archived && canPrompt ? (
         <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
           <TextInput
@@ -501,6 +614,30 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   author: { color: colors.textFaint, fontSize: 11, fontWeight: "600" },
+  childResult: {
+    alignSelf: "stretch",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: spacing.xs,
+  },
+  ownedBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  ownedBarText: { flex: 1, color: colors.textMuted, fontSize: 13 },
+  takeOverButton: {
+    backgroundColor: colors.accent,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  takeOverText: { color: colors.background, fontSize: 14, fontWeight: "600" },
   userText: { color: colors.text, fontSize: 15, lineHeight: 21 },
   assistantText: { color: colors.text, fontSize: 15, lineHeight: 22 },
   errorRow: {

@@ -17,6 +17,8 @@ import type { MessageService } from "../../services/message.service";
 import type { SpawnContext } from "../../spawn-context";
 import { activePromptAuthorSchema, type ActivePromptAuthor } from "../../active-prompt-author";
 import type { ParticipantRow } from "../../types";
+import { childRunReportSchema } from "../../child-result";
+import type { ChildResultForwarder } from "../../child-result-forwarder";
 
 const parentPromptRequestSchema = childFollowUpPromptRequestSchema.extend({
   parentSessionId: z.string().min(1),
@@ -29,6 +31,8 @@ const childSessionUpdateBodySchema = z.object({
   childSessionId: z.string().min(1),
   status: sessionStatusSchema,
   title: z.string().nullable().optional(),
+  /** Present when the child finished a run; forwarded to this session if the child is owned. */
+  result: childRunReportSchema.optional(),
 });
 
 function resolvePromptAuthorParticipant(
@@ -78,7 +82,8 @@ export class ChildSessionsHandler {
     private readonly participantRepository: ParticipantRepository,
     private readonly sessionCoreRepository: SessionCoreRepository,
     private readonly messenger: SessionMessenger,
-    private readonly messageService: Pick<MessageService, "enqueuePrompt">
+    private readonly messageService: Pick<MessageService, "enqueuePrompt">,
+    private readonly childResults?: Pick<ChildResultForwarder, "forward">
   ) {}
 
   getSpawnContext(): Response {
@@ -224,6 +229,15 @@ export class ChildSessionsHandler {
       status: body.status,
       title: body.title ?? null,
     });
+
+    if (body.result && this.childResults) {
+      const forwarded = await this.childResults.forward({
+        childSessionId: body.childSessionId,
+        title: body.title ?? null,
+        result: body.result,
+      });
+      return Response.json({ ok: true, result: forwarded });
+    }
 
     return Response.json({ ok: true });
   }

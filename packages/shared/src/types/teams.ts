@@ -138,6 +138,7 @@ const teamInboxSessionSchema = z.object({
   status: z.enum(["created", "active", "completed", "failed", "archived", "cancelled"]),
   parentSessionId: z.string().nullable(),
   spawnSource: z.enum(["user", "agent", "automation", "github-bot", "linear-bot", "slack-bot"]),
+  childKind: z.enum(["owned", "handoff"]).nullable().optional(),
   environmentId: z.string().nullable(),
   createdAt: z.number(),
   updatedAt: z.number(),

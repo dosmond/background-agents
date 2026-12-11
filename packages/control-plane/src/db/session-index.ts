@@ -13,6 +13,10 @@ import {
   DEFAULT_SESSION_LIST_OFFSET,
 } from "@open-inspect/shared/session-list-query";
 import type { SessionListRepository } from "@open-inspect/shared/types/repositories";
+import {
+  DEFAULT_CHILD_SESSION_KIND,
+  type ChildSessionKind,
+} from "@open-inspect/shared/types/child-results";
 import type { SessionVisibility } from "@open-inspect/shared/types/teams";
 import { visibleSessionsPredicate, type SessionReadScope } from "./session-visibility";
 import { assertD1QueryParameterLimit, MAX_D1_QUERY_PARAMETERS } from "./query-limits";
@@ -141,6 +145,8 @@ export interface SessionEntry {
   visibility: SessionVisibility;
   parentSessionId?: string | null;
   spawnSource?: SpawnSource;
+  /** Whom a child works for; null for sessions without a parent. */
+  childKind?: ChildSessionKind | null;
   spawnDepth?: number;
   automationId?: string | null;
   automationRunId?: string | null;
@@ -281,8 +287,8 @@ export class SessionIndexStore {
 
     const sessionStmt = this.db
       .prepare(
-        `INSERT INTO sessions (id, title, repo_owner, repo_name, harness, model, reasoning_effort, base_branch, status, parent_session_id, root_session_id, spawn_source, spawn_depth, automation_id, automation_run_id, scm_login, user_id, environment_id, created_at, updated_at, owner_team_id, visibility, github_review)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN ? ELSE (SELECT root_session_id FROM sessions WHERE id = ?) END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO sessions (id, title, repo_owner, repo_name, harness, model, reasoning_effort, base_branch, status, parent_session_id, root_session_id, spawn_source, child_kind, spawn_depth, automation_id, automation_run_id, scm_login, user_id, environment_id, created_at, updated_at, owner_team_id, visibility, github_review)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN ? ELSE (SELECT root_session_id FROM sessions WHERE id = ?) END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         session.id,
@@ -299,6 +305,8 @@ export class SessionIndexStore {
         session.id,
         session.parentSessionId ?? null,
         session.spawnSource ?? "user",
+        // Only a child has a kind; one created without a kind is owned, as children always were.
+        session.parentSessionId ? (session.childKind ?? DEFAULT_CHILD_SESSION_KIND) : null,
         session.spawnDepth ?? 0,
         session.automationId ?? null,
         session.automationRunId ?? null,
@@ -1000,6 +1008,46 @@ export class SessionIndexStore {
       .bind(parentSessionId)
       .all<{ id: string }>();
     return (result.results || []).map(({ id }) => id);
+  }
+
+  /**
+   * Owned descendants still running, deepest first so a cascade cancels bottom-up. The walk
+   * follows owned children only: a handoff child belongs to the person, and so does its subtree.
+   */
+  async listRunningOwnedDescendants(
+    sessionId: string
+  ): Promise<Array<{ id: string; title: string | null }>> {
+    const result = await this.db
+      .prepare(
+        `WITH RECURSIVE owned(id, title, status, depth) AS (
+           SELECT id, title, status, 1 FROM sessions
+           WHERE parent_session_id = ? AND child_kind IS NOT 'handoff'
+           UNION ALL
+           SELECT sessions.id, sessions.title, sessions.status, owned.depth + 1
+           FROM sessions
+           JOIN owned ON sessions.parent_session_id = owned.id
+           WHERE sessions.child_kind IS NOT 'handoff' AND owned.depth < ${MAX_DESCENDANT_DEPTH}
+         )
+         SELECT id, title FROM owned WHERE status = 'active' ORDER BY depth DESC, id`
+      )
+      .bind(sessionId)
+      .all<{ id: string; title: string | null }>();
+    return (result.results ?? []).map(({ id, title }) => ({ id, title }));
+  }
+
+  /**
+   * Hand an owned child to the person: it stops reporting to its parent and lists as their own
+   * session. One write; false when the session is not a child or already belongs to the person.
+   */
+  async handOffChild(childSessionId: string, updatedAt = Date.now()): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `UPDATE sessions SET child_kind = 'handoff', updated_at = MAX(updated_at, ?)
+         WHERE id = ? AND parent_session_id IS NOT NULL AND child_kind IS NOT 'handoff'`
+      )
+      .bind(updatedAt, childSessionId)
+      .run();
+    return (result.meta?.changes ?? 0) > 0;
   }
 
   /** Atomically claim parent concurrency capacity for a child spawn or resume. */

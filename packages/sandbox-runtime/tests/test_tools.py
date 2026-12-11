@@ -57,20 +57,104 @@ def _text(result: ToolResult) -> str:
 
 @pytest.mark.asyncio
 async def test_spawn_child_posts_to_children_with_the_sandbox_token(tmp_path: Path) -> None:
-    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(201, json={"sessionId": "child-1"}))
-    result = await tools.spawn_child({"title": "t", "prompt": "p", "reasoning": "high"})
+    tools, seen = _tools(
+        tmp_path,
+        lambda _r: httpx.Response(201, json={"sessionId": "child-1", "kind": "owned"}),
+    )
+    result = await tools.spawn_child(
+        {"title": "t", "prompt": "p", "reasoning": "high", "kind": "owned"}
+    )
 
     request = seen[0]
     assert str(request.url) == "https://cp.example/sessions/s1/children"
     assert request.headers["Authorization"] == "Bearer tok"
-    assert json.loads(request.content) == {"title": "t", "prompt": "p", "reasoningEffort": "high"}
-    assert "Child ID: child-1" in _text(result)
+    assert json.loads(request.content) == {
+        "title": "t",
+        "prompt": "p",
+        "kind": "owned",
+        "reasoningEffort": "high",
+    }
+    text = _text(result)
+    assert "Child ID: child-1" in text
+    assert "Kind:    OWNED" in text
+    assert "arrives on its own" in text
+
+
+@pytest.mark.asyncio
+async def test_spawn_child_tells_the_agent_a_handoff_reports_nothing_back(tmp_path: Path) -> None:
+    tools, seen = _tools(
+        tmp_path,
+        lambda _r: httpx.Response(201, json={"sessionId": "child-1", "kind": "handoff"}),
+    )
+    text = _text(await tools.spawn_child({"title": "t", "prompt": "p", "kind": "handoff"}))
+    assert json.loads(seen[0].content)["kind"] == "handoff"
+    assert "Kind:    HANDOFF" in text
+    assert "nothing is reported back" in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", [None, "", "mine"])
+async def test_spawn_child_requires_a_kind(tmp_path: Path, kind) -> None:
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(201, json={"sessionId": "c"}))
+    args = {"title": "t", "prompt": "p"} | ({} if kind is None else {"kind": kind})
+    result = await tools.spawn_child(args)
+    assert result.is_error is True
+    assert "requires kind" in _text(result)
+    assert seen == []
 
 
 @pytest.mark.asyncio
 async def test_spawn_child_explains_a_depth_limit(tmp_path: Path) -> None:
     tools, _ = _tools(tmp_path, lambda _r: httpx.Response(403, json={"error": "depth exceeded"}))
-    assert "depth exceeded" in _text(await tools.spawn_child({"title": "t", "prompt": "p"}))
+    result = await tools.spawn_child({"title": "t", "prompt": "p", "kind": "owned"})
+    assert "depth exceeded" in _text(result)
+
+
+@pytest.mark.asyncio
+async def test_release_child_posts_to_the_release_route(tmp_path: Path) -> None:
+    tools, seen = _tools(
+        tmp_path,
+        lambda _r: httpx.Response(
+            200, json={"sessionId": "c 1", "childKind": "handoff", "changed": True}
+        ),
+    )
+    result = await tools.release_child({"childId": "c 1"})
+    assert seen[0].method == "POST"
+    assert seen[0].url.raw_path == b"/sessions/s1/children/c%201/release"
+    assert "now belongs to the user" in _text(result)
+
+
+@pytest.mark.asyncio
+async def test_release_child_reports_an_already_released_child(tmp_path: Path) -> None:
+    tools, _ = _tools(
+        tmp_path,
+        lambda _r: httpx.Response(
+            200, json={"sessionId": "c", "childKind": "handoff", "changed": False}
+        ),
+    )
+    assert "already belongs to the user" in _text(await tools.release_child({"childId": "c"}))
+
+
+@pytest.mark.asyncio
+async def test_release_child_explains_an_unknown_child(tmp_path: Path) -> None:
+    tools, _ = _tools(tmp_path, lambda _r: httpx.Response(404, json={"error": "nope"}))
+    result = await tools.release_child({"childId": "c"})
+    assert result.is_error is True
+    assert "not found" in _text(result)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "args,body",
+    [
+        ({"childId": "c"}, {"cancelNested": True}),
+        ({"childId": "c", "force": True}, {"cancelNested": True, "force": True}),
+    ],
+)
+async def test_cancel_child_sends_force_only_when_confirmed(tmp_path: Path, args, body) -> None:
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(200, json={"status": "cancelled"}))
+    await tools.cancel_child(args)
+    assert json.loads(seen[0].content) == body
 
 
 @pytest.mark.asyncio
@@ -361,7 +445,13 @@ def test_build_tools_registers_the_gated_tools(tmp_path: Path) -> None:
         return {tool.name for tool in build_tools(tools.client)}
 
     everything = names(has_repository=True, slack_notify_enabled=True)
-    assert {"spawn-child", "send-child-prompt", "cancel-child", "get-child-status"} <= everything
+    assert {
+        "spawn-child",
+        "send-child-prompt",
+        "cancel-child",
+        "release-child",
+        "get-child-status",
+    } <= everything
     assert {"create-pull-request", "slack-notify", "upload-media"} <= everything
     minimal = names(has_repository=False, slack_notify_enabled=False)
     assert "create-pull-request" not in minimal
@@ -371,9 +461,10 @@ def test_build_tools_registers_the_gated_tools(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "name,args",
     [
-        ("spawn-child", {"title": "t", "prompt": "p"}),
+        ("spawn-child", {"title": "t", "prompt": "p", "kind": "owned"}),
         ("send-child-prompt", {"childId": "child", "prompt": "p"}),
         ("cancel-child", {"childId": "child"}),
+        ("release-child", {"childId": "child"}),
         ("get-child-status", {}),
         ("get-child-status", {"childId": "child"}),
         ("create-pull-request", {"title": "T", "body": "B"}),

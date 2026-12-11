@@ -1,4 +1,5 @@
 import type {
+  ChildSessionKind,
   ChildSessionSummary,
   HarnessId,
   InstallationRepository,
@@ -147,8 +148,23 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
     stop(sessionId: string) {
       return json<unknown>(connection, "POST", `/sessions/${id(sessionId)}/stop`, {});
     },
-    archive(sessionId: string) {
-      return json<unknown>(connection, "POST", `/sessions/${id(sessionId)}/archive`, {});
+    /** `force` confirms cancelling the owned child sessions still running for this one. */
+    archive(sessionId: string, options: { force?: boolean } = {}) {
+      return json<unknown>(
+        connection,
+        "POST",
+        `/sessions/${id(sessionId)}/archive`,
+        options.force ? { force: true } : {}
+      );
+    },
+    /** Take over a child session an agent owns: it becomes the person's own session. */
+    takeOver(sessionId: string) {
+      return json<{ sessionId: string; childKind: ChildSessionKind; changed: boolean }>(
+        connection,
+        "POST",
+        `/sessions/${id(sessionId)}/take-over`,
+        {}
+      );
     },
     unarchive(sessionId: string) {
       return json<unknown>(connection, "POST", `/sessions/${id(sessionId)}/unarchive`, {});

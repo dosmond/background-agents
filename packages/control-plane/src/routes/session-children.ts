@@ -7,7 +7,10 @@ import {
   childFollowUpPromptRequestSchema,
   sendPromptResponseSchema,
   type CancelChildSessionRequest,
+  childOwnershipResponseSchema,
+  type ChildSessionDetail,
 } from "@open-inspect/shared/types/session-api";
+import { DEFAULT_CHILD_SESSION_KIND } from "@open-inspect/shared/types/child-results";
 import { DEFAULT_MAX_CONCURRENT_CHILD_SESSIONS } from "@open-inspect/shared/types/integrations";
 import { childSessionListResponseSchema } from "@open-inspect/shared/types/sessions";
 import {
@@ -38,8 +41,10 @@ import {
   requireAll,
   requireSession,
   sessionRequirement,
+  SCM_AGNOSTIC_HUMAN_USER_ROUTE,
   SCM_AGNOSTIC_SANDBOX_ROUTE,
 } from "./shared";
+import { cancelSessionsInOrder, ownedChildrenRunningResponse } from "./session-close-guard";
 import { type SessionRouteContext, dispatchSession } from "./session-route";
 
 const logger = createLogger("router:session-children");
@@ -161,27 +166,31 @@ export async function handleGetChild(
   if (!parentId || !childId) return error("Parent and child session IDs required");
 
   const sessionStore = new SessionIndexStore(ctx.db);
-  const isChild = await sessionStore.isChildOf(childId, parentId);
-  if (!isChild) {
+  const child = await sessionStore.get(childId);
+  if (!child || child.parentSessionId !== parentId) {
     return error("Child session not found", 404);
   }
   if (ctx.principal?.kind === "sandbox") {
-    const [parent, child] = await Promise.all([
-      sessionStore.get(parentId),
-      sessionStore.get(childId),
-    ]);
-    if (!parent || !child || !(await sandboxChildAccess(ctx, parent)(child, "read"))) {
+    const parent = await sessionStore.get(parentId);
+    if (!parent || !(await sandboxChildAccess(ctx, parent)(child, "read"))) {
       return error("Child session not found", 404);
     }
   }
 
   const url = new URL(request.url);
-  return ctx.sessionRuntime.fetch(
+  const response = await ctx.sessionRuntime.fetch(
     childId,
     SessionInternalPaths.childSummary,
     undefined,
     url.search
   );
+  if (!response.ok) return response;
+  // The child's runtime does not know its kind; the index does.
+  const detail = (await response.json()) as ChildSessionDetail;
+  return json({
+    ...detail,
+    session: { ...detail.session, kind: child.childKind ?? DEFAULT_CHILD_SESSION_KIND },
+  });
 }
 
 export async function handlePromptChild(
@@ -344,7 +353,7 @@ export async function handleCancelChild(
     }
     const parsed = cancelChildSessionRequestSchema.safeParse(parsedJson);
     if (!parsed.success) {
-      return error("cancelNested must be a boolean");
+      return error("cancelNested and force must be booleans");
     }
     body = parsed.data;
   }
@@ -369,27 +378,22 @@ export async function handleCancelChild(
     }
   }
 
+  // The cancelled child is itself a parent: closing it strands the owned children working for
+  // it, so that takes an explicit confirmation. Checked after access, so a refusal never reveals
+  // descendants the caller cannot see.
+  if (!body.force) {
+    const running = await sessionStore.listRunningOwnedDescendants(childId);
+    if (running.length > 0) return ownedChildrenRunningResponse("cancel", running);
+  }
+
+  // Deepest first, the child last: no session is cancelled while work it is waiting on still runs.
+  const { cancelledIds: cancelledDescendantIds, failedIds: failedDescendantIds } =
+    await cancelSessionsInOrder(ctx, descendantIds);
   const response = await ctx.sessionRuntime.fetch(childId, SessionInternalPaths.cancel, {
     method: "POST",
   });
   if (!response.ok && response.status !== 409) return response;
   if (!cancelNested) return response;
-
-  const cancelledDescendantIds: string[] = [];
-  const failedDescendantIds: string[] = [];
-  for (const descendantId of descendantIds) {
-    const descendantResponse = await ctx.sessionRuntime.fetch(
-      descendantId,
-      SessionInternalPaths.cancel,
-      { method: "POST" }
-    );
-    if (descendantResponse.ok) {
-      cancelledDescendantIds.push(descendantId);
-    } else if (descendantResponse.status !== 409) {
-      // 409 means the descendant reached a terminal state since the D1 query.
-      failedDescendantIds.push(descendantId);
-    }
-  }
   if (failedDescendantIds.length > 0) {
     return json(
       {
@@ -407,6 +411,95 @@ export async function handleCancelChild(
   }
 
   return response;
+}
+
+/**
+ * Hand a child to the person: it stops reporting to its parent and lists as their own session.
+ * The parent's clients are told so their child list shows the new owner.
+ */
+async function handOffChild(
+  ctx: SessionRouteContext,
+  sessionStore: SessionIndexStore,
+  child: SessionEntry,
+  event: "session.child_taken_over" | "session.child_released"
+): Promise<Response> {
+  const changed = await sessionStore.handOffChild(child.id);
+  logger.info(event, {
+    event,
+    parent_id: child.parentSessionId,
+    child_id: child.id,
+    changed,
+    request_id: ctx.request_id,
+    trace_id: ctx.trace_id,
+  });
+  const parentId = child.parentSessionId;
+  if (changed && parentId) {
+    ctx.executionCtx.submit(
+      () =>
+        ctx.sessionRuntime
+          .fetch(parentId, SessionInternalPaths.childSessionUpdate, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              childSessionId: child.id,
+              status: child.status,
+              title: child.title,
+            }),
+          })
+          .catch((cause: unknown) => {
+            logger.error("session.notify_parent_handoff.failed", { error: cause });
+          }),
+      {
+        name: "session.notify_parent_handoff",
+        context: { parent_id: parentId, child_id: child.id, trace_id: ctx.trace_id },
+      }
+    );
+  }
+  return json(
+    childOwnershipResponseSchema.parse({ sessionId: child.id, childKind: "handoff", changed })
+  );
+}
+
+/** The parent agent hands one of its children to the person (the `release-child` tool). */
+export async function handleReleaseChild(
+  _request: Request,
+  _env: Env,
+  params: { id: string; childId: string },
+  ctx: SessionRouteContext
+): Promise<Response> {
+  const parentId = params.id;
+  const childId = params.childId;
+  if (!parentId || !childId) return error("Parent and child session IDs required");
+
+  const sessionStore = new SessionIndexStore(ctx.db);
+  const child = await sessionStore.get(childId);
+  if (!child || child.parentSessionId !== parentId) return error("Child session not found", 404);
+  if (ctx.principal?.kind === "sandbox") {
+    const parent = await sessionStore.get(parentId);
+    if (!parent || !(await sandboxChildAccess(ctx, parent)(child, "lifecycle"))) {
+      return error("Child session not found", 404);
+    }
+  }
+  return handOffChild(ctx, sessionStore, child, "session.child_released");
+}
+
+/** A person takes over a child an agent owns: it becomes theirs and stops reporting back. */
+export async function handleTakeOverChild(
+  _request: Request,
+  _env: Env,
+  params: { id: string },
+  ctx: SessionRouteContext
+): Promise<Response> {
+  const sessionStore = new SessionIndexStore(ctx.db);
+  const child = await sessionStore.get(params.id);
+  if (!child) return error("Session not found", 404);
+  if (!child.parentSessionId) {
+    return json(
+      { error: "Only a child session can be taken over", code: "not_a_child_session" },
+      409
+    );
+  }
+  return handOffChild(ctx, sessionStore, child, "session.child_taken_over");
 }
 
 export const sessionChildRoutes = new Hono<ControlPlaneHonoEnv>();
@@ -439,6 +532,28 @@ sessionChildRoutes.post(
     ),
   }),
   (c) => dispatchSession(c, handleCancelChild)
+);
+sessionChildRoutes.post(
+  "/sessions/:id/children/:childId/release",
+  admit({
+    ...GITHUB_SANDBOX_FALLBACK_ROUTE,
+    authorization: requireAll(
+      sessionRequirement("read"),
+      sessionRequirement("lifecycle", "childId")
+    ),
+  }),
+  (c) => dispatchSession(c, handleReleaseChild)
+);
+// People only: an agent hands a child over with the release route above.
+sessionChildRoutes.post(
+  "/sessions/:id/take-over",
+  admit({
+    ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
+    authorization: requireSession("lifecycle"),
+    // A person's token (the mobile app) may take over too; sandboxes and services may not.
+    personalAccessTokens: "accept",
+  }),
+  (c) => dispatchSession(c, handleTakeOverChild)
 );
 sessionChildRoutes.post(
   "/sessions/:id/children/:childId/prompt",

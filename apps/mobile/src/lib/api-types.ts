@@ -87,6 +87,8 @@ export interface SessionState {
   isProcessing?: boolean;
   totalCost?: number;
   capabilities?: { canCollaborate: boolean; canManageLifecycle: boolean };
+  /** Set on a child session: the session that spawned it. */
+  parentSessionId?: string | null;
 }
 
 export interface SessionArtifact {
@@ -110,6 +112,8 @@ export type SandboxEvent =
       messageId: string;
       timestamp: number;
       author?: { name: string };
+      /** Set when the message is a child session's result, queued into its parent. */
+      childResult?: ChildResultOrigin;
     }
   | { type: "token"; content: string; messageId: string; partId?: string; timestamp: number }
   | {
@@ -262,6 +266,20 @@ export interface ListEventsResponse {
   hasMore: boolean;
 }
 
+/** Whom a child works for: `owned` reports to its parent agent, `handoff` is the person's own. */
+export type ChildSessionKind = "owned" | "handoff";
+
+/** A child session's result, as its parent receives it. */
+export interface ChildResultOrigin {
+  kind: "child_result";
+  childSessionId: string;
+  childTitle: string | null;
+  terminalMessageId: string;
+  outcome: "completed" | "failed" | "stopped";
+  personPrompted: boolean;
+  truncated: boolean;
+}
+
 /** A session this one spawned (`spawn_child`), as `GET /sessions/:id/children` lists it. */
 export interface ChildSessionSummary {
   id: string;
@@ -273,4 +291,6 @@ export interface ChildSessionSummary {
   createdAt: number;
   updatedAt: number;
   activeDurationMs?: number;
+  /** Absent on rows that predate kinds, which are owned. */
+  childKind?: ChildSessionKind | null;
 }

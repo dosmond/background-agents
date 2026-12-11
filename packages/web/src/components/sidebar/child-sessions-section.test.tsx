@@ -133,6 +133,33 @@ describe("ChildSessionsSection", () => {
     expect(screen.getByRole("link", { name: /Child parent-b/ })).toBeInTheDocument();
   });
 
+  it("shows whether the agent or the person owns each child", async () => {
+    const sessionId = "parent-session";
+    render(
+      <SWRConfig
+        value={{
+          fetcher: async () => ({
+            children: [
+              childSession("owned", sessionId, { title: "Owned child", childKind: "owned" }),
+              childSession("legacy", sessionId, { title: "Legacy child" }),
+              childSession("mine", sessionId, { title: "Handed off", childKind: "handoff" }),
+            ],
+          }),
+          provider: () => new Map(),
+          revalidateOnFocus: false,
+        }}
+      >
+        <ChildSessionsSection sessionId={sessionId} />
+      </SWRConfig>
+    );
+
+    const ownerOf = async (title: string) =>
+      (await screen.findByText(title)).closest("a")?.querySelector("[aria-label^='Owner:']");
+    expect(await ownerOf("Owned child")).toHaveTextContent("Agent");
+    expect(await ownerOf("Legacy child")).toHaveTextContent("Agent");
+    expect(await ownerOf("Handed off")).toHaveTextContent("You");
+  });
+
   it("renders a child's pull request state icon", async () => {
     const sessionId = "parent-session";
     render(

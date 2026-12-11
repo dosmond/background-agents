@@ -19,6 +19,10 @@ import type {
 } from "@open-inspect/shared";
 import { githubAutofixOriginSchema } from "@open-inspect/shared";
 import {
+  childResultOriginSchema,
+  type ChildResultOrigin,
+} from "@open-inspect/shared/types/child-results";
+import {
   DEFAULT_MODEL,
   getDefaultReasoningEffort,
   isValidModel,
@@ -822,9 +826,13 @@ export class SessionMessageQueue {
     originContext?: string | null
   ): UserMessageEventWithOrigin {
     let origin: GitHubAutofixOrigin | undefined;
+    let childResult: ChildResultOrigin | undefined;
     if (originContext) {
       try {
-        origin = githubAutofixOriginSchema.parse(JSON.parse(originContext));
+        const parsed: unknown = JSON.parse(originContext);
+        const asChildResult = childResultOriginSchema.safeParse(parsed);
+        if (asChildResult.success) childResult = asChildResult.data;
+        else origin = githubAutofixOriginSchema.parse(parsed);
       } catch {
         this.log.error("prompt.invalid_origin_context", { message_id: messageId });
       }
@@ -842,7 +850,46 @@ export class SessionMessageQueue {
       },
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
       ...(origin ? { origin } : {}),
+      ...(childResult ? { childResult } : {}),
     };
+  }
+
+  /**
+   * Queue a finished child's result as the parent's next input. The request id makes a repeat
+   * of the same result a no-op: it names the message already queued for it. Authored by the
+   * participant whose prompt spawned the child when present here, otherwise by the owner, who is
+   * also the only author a session on the owner's computer accepts.
+   */
+  async enqueueChildResult(data: {
+    content: string;
+    origin: ChildResultOrigin;
+    clientRequestId: string;
+    authorUserId: string | null;
+  }): Promise<EnqueuedPrompt> {
+    this.assertPromptableSession();
+    this.assertSandboxAcceptingPrompts();
+    const participants = this.participantRepository.listParticipants();
+    const owner = participants.find((participant) => participant.role === "owner");
+    const spawner =
+      this.repository.getSession()?.sandbox_backend === "local"
+        ? undefined
+        : participants.find((participant) => participant.user_id === data.authorUserId);
+    const participant = spawner ?? owner;
+    if (!participant) throw new Error("Session has no participant to author a child result");
+
+    const enqueued = await this.enqueuePromptCore({
+      participant,
+      userId: participant.user_id,
+      content: data.content,
+      source: "child_result",
+      clientRequestId: data.clientRequestId,
+      originContext: JSON.stringify(data.origin),
+    });
+    if (!enqueued.deduplicated) {
+      this.touchSessionActivity();
+      await this.processMessageQueue();
+    }
+    return enqueued;
   }
 
   async enqueuePromptFromApi(
@@ -1054,6 +1101,7 @@ export class SessionMessageQueue {
             reasoningEffort: messageReasoningEffort,
             attachments: attachments ? JSON.stringify(attachments) : null,
             callbackContext: data.callbackContext ? JSON.stringify(data.callbackContext) : null,
+            originContext: data.originContext ?? null,
             clientRequestId: data.clientRequestId ?? null,
             requestFingerprint: requestFingerprint ?? null,
             status: "pending",

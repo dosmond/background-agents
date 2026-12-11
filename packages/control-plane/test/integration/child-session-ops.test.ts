@@ -194,7 +194,7 @@ describe("Child session operations (list, get, cancel)", () => {
 
       expect(res.status).toBe(200);
       const body = await res.json<{
-        session: { id: string; title: string; status: string; repoOwner: string };
+        session: { id: string; title: string; status: string; repoOwner: string; kind: string };
         sandbox: { status: string } | null;
         artifacts: unknown[];
         recentEvents: Array<{ type: string }>;
@@ -202,6 +202,7 @@ describe("Child session operations (list, get, cancel)", () => {
 
       expect(body.session).toBeDefined();
       expect(body.session.repoOwner).toBe("acme");
+      expect(body.session.kind).toBe("owned");
       expect(body.sandbox).not.toBeNull();
       expect(body.artifacts).toEqual(expect.any(Array));
       expect(body.recentEvents).toEqual(expect.any(Array));
@@ -354,11 +355,13 @@ describe("Child session operations (list, get, cancel)", () => {
         "great-grandchild-ops"
       );
 
+      // Running owned descendants make the cancel need confirmation; see child-ownership.test.ts.
       const res = await SELF.fetch(
         `https://test.local/sessions/${pName}/children/${childName}/cancel`,
         {
           method: "POST",
           headers: { Authorization: `Bearer ${sandboxToken}` },
+          body: JSON.stringify({ force: true }),
         }
       );
 
@@ -386,7 +389,7 @@ describe("Child session operations (list, get, cancel)", () => {
             Authorization: `Bearer ${sandboxToken}`,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ cancelNested: false }),
+          body: JSON.stringify({ cancelNested: false, force: true }),
         }
       );
 
@@ -430,6 +433,7 @@ describe("Child session operations (list, get, cancel)", () => {
         {
           method: "POST",
           headers: { Authorization: `Bearer ${sandboxToken}` },
+          body: JSON.stringify({ force: true }),
         }
       );
 
@@ -577,7 +581,7 @@ describe("Child session operations (list, get, cancel)", () => {
         const directOnly = await SELF.fetch(url, {
           method: "POST",
           headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({ cancelNested: false }),
+          body: JSON.stringify({ cancelNested: false, force: true }),
         });
         expect(directOnly.status).toBe(200);
         expect((await store.get(childName))?.status).toBe("cancelled");

@@ -22,6 +22,10 @@ import type { UsageRepository } from "./usage-repository";
 import type { SessionMessenger } from "./messenger";
 import type { BackgroundTasks } from "../platform-ports";
 import { isSessionPromptable, isTurnSettled } from "@open-inspect/shared/types/session-activity";
+import type { ChildRunReport } from "./child-result";
+
+/** Statuses that end a child's run with a result for its parent. A cancel is the canceller's news. */
+const RUN_RESULT_STATUSES: ReadonlySet<SessionStatus> = new Set(["completed", "failed"]);
 
 /** The index projections this service keeps consistent with the session row. */
 type SessionIndexProjections = Pick<SessionIndexStore, "finalizeChildAdmission" | "updateMetrics">;
@@ -51,7 +55,12 @@ export class SessionStatusService {
     private readonly onTransition: (
       status: SessionStatus,
       previous: SessionStatus
-    ) => void = () => {}
+    ) => void = () => {},
+    /**
+     * Describes a child's latest finished run, which goes to the parent with the status update
+     * that ends the run so an owned child's result reaches the parent's agent.
+     */
+    private readonly describeRun: () => ChildRunReport | null = () => null
   ) {}
 
   /**
@@ -218,6 +227,8 @@ export class SessionStatusService {
     updatedAt: number,
     revision: number
   ): Promise<void> {
+    // Read the run now, in the turn that settled it, before a queued prompt can start another.
+    const result = this.describeRunForParent(session, status);
     await this.syncSessionIndexStatusAndAdmission(
       publicSessionId,
       status,
@@ -234,7 +245,21 @@ export class SessionStatusService {
     }
 
     // Notify parent session (if this is a child) so its UI can refresh
-    this.notifyParentOfStatusChange(session, publicSessionId, status);
+    this.notifyParentOfStatusChange(session, publicSessionId, status, result);
+  }
+
+  private describeRunForParent(
+    session: Pick<SessionRow, "parent_session_id">,
+    status: SessionStatus
+  ): ChildRunReport | null {
+    if (!session.parent_session_id || !RUN_RESULT_STATUSES.has(status)) return null;
+    try {
+      return this.describeRun();
+    } catch (error) {
+      // The status update still goes; only the result is lost.
+      this.log.error("child_result.describe_failed", { error });
+      return null;
+    }
   }
 
   /**
@@ -318,7 +343,7 @@ export class SessionStatusService {
   notifyParentOfChildUpdate(
     session: Pick<SessionRow, "parent_session_id" | "title">,
     childSessionId: string,
-    update: { status: SessionStatus; title: string | null }
+    update: { status: SessionStatus; title: string | null; result?: ChildRunReport | null }
   ): void {
     const parentId = session.parent_session_id;
     if (!parentId) return;
@@ -332,6 +357,7 @@ export class SessionStatusService {
             childSessionId,
             status: update.status,
             title: update.title,
+            ...(update.result ? { result: update.result } : {}),
           }),
         }),
       {
@@ -340,6 +366,7 @@ export class SessionStatusService {
           parent_id: parentId,
           child_id: childSessionId,
           status: update.status,
+          has_result: Boolean(update.result),
         },
       }
     );
@@ -348,11 +375,13 @@ export class SessionStatusService {
   private notifyParentOfStatusChange(
     session: Pick<SessionRow, "parent_session_id" | "title">,
     childSessionId: string,
-    status: SessionStatus
+    status: SessionStatus,
+    result: ChildRunReport | null
   ): void {
     this.notifyParentOfChildUpdate(session, childSessionId, {
       status,
       title: session.title,
+      result,
     });
   }
 

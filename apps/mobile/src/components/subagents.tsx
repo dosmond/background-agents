@@ -71,10 +71,12 @@ function SubagentChip({
 
 function ChildChip({ child }: { child: ChildSessionSummary }) {
   const running = child.status === "active";
+  // A child without a kind predates kinds and is owned by the agent.
+  const owner = child.childKind === "handoff" ? "yours" : "owned by the agent";
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Child session: ${sessionTitle(child)}, ${STATUS_LABELS[child.status]}`}
+      accessibilityLabel={`Child session: ${sessionTitle(child)}, ${STATUS_LABELS[child.status]}, ${owner}`}
       onPress={() => router.push({ pathname: "/sessions/[id]", params: { id: child.id } })}
       style={({ pressed }) => [styles.chip, styles.childChip, pressed && styles.chipPressed]}
     >
@@ -84,6 +86,7 @@ function ChildChip({ child }: { child: ChildSessionSummary }) {
         {sessionTitle(child)}
       </Text>
       {running ? null : <Text style={styles.chipDetail}>{STATUS_LABELS[child.status]}</Text>}
+      <Text style={styles.chipDetail}>{child.childKind === "handoff" ? "You" : "Agent"}</Text>
     </Pressable>
   );
 }

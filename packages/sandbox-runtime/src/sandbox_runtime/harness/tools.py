@@ -202,6 +202,17 @@ def _pull_request_success(result: Mapping[str, Any]) -> str:
     )
 
 
+CHILD_KINDS = ("owned", "handoff")
+
+
+def _format_child_owner(kind: Any) -> str:
+    """Whom a child works for, as the parent agent reads it."""
+    if kind == "handoff":
+        return "the user (handoff; results are not sent to you)"
+    # Children listed by a control plane that predates kinds were all owned.
+    return "you (owned; results arrive on their own)"
+
+
 def _manual_pull_request(create_pr_url: str) -> str:
     agent_message = (
         "Branch pushed successfully.\n\nCreate the pull request in GitHub:\n"
@@ -255,7 +266,17 @@ class OpenInspectTools:
     # --- child sessions -------------------------------------------------
 
     async def spawn_child(self, args: Mapping[str, Any]) -> ToolResult:
-        body: dict[str, Any] = {"title": args.get("title"), "prompt": args.get("prompt")}
+        kind = args.get("kind")
+        if kind not in CHILD_KINDS:
+            return error_result(
+                'spawn-child requires kind: "owned" (works for you; its result comes back to you) '
+                'or "handoff" (the user\'s own session from the start; nothing comes back).'
+            )
+        body: dict[str, Any] = {
+            "title": args.get("title"),
+            "prompt": args.get("prompt"),
+            "kind": kind,
+        }
         if args.get("model"):
             body["model"] = args["model"]
         if args.get("reasoning") is not None:
@@ -276,15 +297,23 @@ class OpenInspectTools:
                 )
             return error_result(f"Failed to spawn child: {message} (HTTP {response.status_code})")
         result = response.json()
+        next_step = (
+            "Its result arrives on its own as your next message when the child finishes a run; "
+            "do not poll. Use get-child-status only to check progress."
+            if kind == "owned"
+            else "It belongs to the user and appears in their session list; nothing is reported "
+            "back to you. Use get-child-status if you need to know how it went."
+        )
         return text_result(
             "\n".join(
                 [
                     "Child spawned successfully.",
                     "",
                     f"  Child ID: {result.get('sessionId')}",
+                    f"  Kind:    {str(result.get('kind') or kind).upper()}",
                     "  Status:  PENDING",
                     "",
-                    "The child will continue independently. Check status only when you need its result; do not poll repeatedly.",
+                    next_step,
                 ]
             )
         )
@@ -317,7 +346,8 @@ class OpenInspectTools:
                 [
                     f'Follow-up durably queued for child "{child_id}".',
                     f"Message ID: {result.get('messageId')}",
-                    "The prompt will run after any current child work. Use get-child-status when you need the result.",
+                    "The prompt runs after any current child work. An owned child's result arrives "
+                    "on its own when that run ends; do not poll.",
                 ]
             )
         )
@@ -326,11 +356,12 @@ class OpenInspectTools:
         child_id = str(args.get("childId") or "")
         encoded = quote(child_id, safe="")
         cancel_nested = args.get("cancelNested", True)
+        body: dict[str, Any] = {"cancelNested": bool(cancel_nested)}
+        if args.get("force"):
+            body["force"] = True
         try:
             response = await self.client.request(
-                "POST",
-                f"/children/{encoded}/cancel",
-                json_body={"cancelNested": bool(cancel_nested)},
+                "POST", f"/children/{encoded}/cancel", json_body=body
             )
         except httpx.HTTPError as error:
             return error_result(f"Failed to cancel child: {error}")
@@ -352,6 +383,29 @@ class OpenInspectTools:
         status = str(result.get("status") or "cancelled").upper()
         return text_result(
             f'Child "{child_id}" cancelled successfully.{nested_note} Status: {status}'
+        )
+
+    async def release_child(self, args: Mapping[str, Any]) -> ToolResult:
+        child_id = str(args.get("childId") or "")
+        encoded = quote(child_id, safe="")
+        try:
+            response = await self.client.request("POST", f"/children/{encoded}/release")
+        except httpx.HTTPError as error:
+            return error_result(f"Failed to release child: {error}")
+        if response.status_code == 404:
+            return error_result(
+                f'Child "{child_id}" not found. Use get-child-status to list direct children.'
+            )
+        if response.status_code >= 400:
+            return error_result(
+                f"Failed to release child: {error_text(response)} (HTTP {response.status_code})"
+            )
+        changed = bool(response.json().get("changed"))
+        if not changed:
+            return text_result(f'Child "{child_id}" already belongs to the user.')
+        return text_result(
+            f'Child "{child_id}" now belongs to the user. It appears in their session list, and '
+            "its results no longer come back to you."
         )
 
     async def get_child_status(self, args: Mapping[str, Any]) -> ToolResult:
@@ -383,6 +437,7 @@ class OpenInspectTools:
                 [
                     f"  [{label}] {child.get('id')}",
                     f"    Title: {child.get('title') or '(untitled)'}",
+                    f"    Owner: {_format_child_owner(child.get('childKind'))}",
                     f"    Created: {_format_timestamp(child.get('createdAt'))}",
                     "",
                 ]
@@ -443,6 +498,7 @@ class OpenInspectTools:
             f"Child {session.get('id') or child_id}",
             f"  Status: {status}",
             f"  Title: {session.get('title') or '(untitled)'}",
+            f"  Owner: {_format_child_owner(session.get('kind'))}",
             f"  Model: {session.get('model') or 'default'}",
             f"  Repo: {session.get('repoOwner') or ''}/{session.get('repoName') or ''}",
             f"  Branch: {session.get('branchName') or '(none)'}",
@@ -720,8 +776,11 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
             "the Agent tool for those in-process delegations instead. Merely mentioning, comparing, or "
             "rejecting child sessions does not authorize this tool. Never infer permission or suggest "
             "creating a child session. The child inherits the repository, not conversation context, "
-            "and continues running after the parent responds. Returns a child ID; check status only "
-            "when its result is needed.",
+            "and continues running after the parent responds. Choose its kind: 'owned' when the "
+            "child does work for you (its final reply arrives as your next message when it finishes "
+            "a run, and it is listed under this session), or 'handoff' when the user asked for "
+            "separate work of their own (it appears in their session list and nothing comes back). "
+            "Returns a child ID; do not poll for an owned child's result.",
             {
                 "type": "object",
                 "properties": {
@@ -741,8 +800,13 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
                         "type": "string",
                         "description": "Override the reasoning effort for the child ('none', 'low', 'medium', 'high', 'xhigh', 'max'; use 'xhigh', not 'x-high'). Defaults to the parent's.",
                     },
+                    "kind": {
+                        "type": "string",
+                        "enum": list(CHILD_KINDS),
+                        "description": "'owned': works for you and its result is sent back to you automatically. 'handoff': belongs to the user from the start and reports nothing back.",
+                    },
                 },
-                "required": ["title", "prompt"],
+                "required": ["title", "prompt", "kind"],
             },
             handlers.spawn_child,
         )
@@ -752,7 +816,7 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
             "send-child-prompt",
             "Queue a follow-up prompt for a direct child session you spawned earlier. Use it only when "
             "the child's work needs a correction or a next step; the prompt runs after any current "
-            "child work. Use get-child-status when you need the result.",
+            "child work. An owned child's result arrives on its own when that run ends.",
             {
                 "type": "object",
                 "properties": {
@@ -775,8 +839,9 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
             "cancel-child",
             "Cancel a running child session only when the user requests it or the work is clearly "
             "obsolete. Do not cancel because a child is slow, the parent is finished, or as cleanup. "
-            "Nested children are cancelled by default. The child's sandbox will be stopped and its "
-            "status set to cancelled.",
+            "Nested children are cancelled by default, deepest first. The child's sandbox will be "
+            "stopped and its status set to cancelled. If the child still has owned children running, "
+            "the cancel is refused until you confirm with force.",
             {
                 "type": "object",
                 "properties": {
@@ -788,6 +853,10 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
                         "type": "boolean",
                         "description": "Whether to also cancel all nested child sessions. Defaults to true.",
                     },
+                    "force": {
+                        "type": "boolean",
+                        "description": "Confirm cancelling a child whose own owned children are still running. Set only after a cancel was refused for that reason.",
+                    },
                 },
                 "required": ["childId"],
             },
@@ -796,11 +865,32 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
     )
     tools.append(
         ToolDefinition(
+            "release-child",
+            "Hand an owned child session to the user: it becomes their own session, appears in their "
+            "session list, and its results stop coming back to you. Use it when the user wants to "
+            "continue the child's work themselves, or the work turned out to be theirs rather than "
+            "a step of your task.",
+            {
+                "type": "object",
+                "properties": {
+                    "childId": {
+                        "type": "string",
+                        "description": "The child ID to release (from spawn-child or get-child-status).",
+                    },
+                },
+                "required": ["childId"],
+            },
+            handlers.release_child,
+        )
+    )
+    tools.append(
+        ToolDefinition(
             "get-child-status",
-            "Check child session status only when its result is needed; do not poll repeatedly. "
-            "Without a childId, lists all child sessions with summary counts. With a childId, returns "
-            "details. Set includeResponse to retrieve the child's final assistant response when "
-            "available. Set includeTrajectory for a paginated persisted event trajectory.",
+            "Check on child sessions' progress. An owned child's result already arrives on its own as "
+            "a message when it finishes a run, so do not poll for it. Without a childId, lists all "
+            "child sessions with summary counts and owner. With a childId, returns details. Set "
+            "includeResponse to read the child's full final response (for example when a forwarded "
+            "result was cut). Set includeTrajectory for a paginated persisted event trajectory.",
             {
                 "type": "object",
                 "properties": {

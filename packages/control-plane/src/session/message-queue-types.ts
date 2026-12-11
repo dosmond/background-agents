@@ -25,6 +25,8 @@ export interface EnqueuePromptCoreData {
   attachments?: SessionAttachmentReference[];
   callbackContext?: Record<string, unknown>;
   clientRequestId?: string;
+  /** Typed JSON describing where the prompt came from, rendered on its user message. */
+  originContext?: string;
   /** Stored on the participant only when the prompt is admitted, not for a retry. */
   canonicalUserId?: EnqueuePromptRequest["canonicalUserId"];
   scmEnrichment?: EnqueuePromptRequest["scmEnrichment"];

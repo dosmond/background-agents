@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { admit } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import { spawnChildSessionRequestSchema } from "@open-inspect/shared/types/session-api";
+import { DEFAULT_CHILD_SESSION_KIND } from "@open-inspect/shared/types/child-results";
 import {
   DEFAULT_MAX_CONCURRENT_CHILD_SESSIONS,
   DEFAULT_MAX_TOTAL_CHILD_SESSIONS,
@@ -76,6 +77,9 @@ export async function handleSpawnChild(
   if (!body.title || !body.prompt) {
     return error("title and prompt are required");
   }
+  // The schema has already refused an unknown kind. A request without one comes from a sandbox
+  // runtime that predates kinds; its children are owned, as every child was before.
+  const childKind = body.kind ?? DEFAULT_CHILD_SESSION_KIND;
 
   const sessionStore = new SessionIndexStore(ctx.db);
 
@@ -335,6 +339,7 @@ export async function handleSpawnChild(
     sandboxSettings: childSandboxSettings,
     parentSessionId: parentId,
     spawnSource: "agent",
+    childKind,
     spawnDepth: childDepth,
     automationId: parentSession?.automationId ?? null,
     automationRunId: parentSession?.automationRunId ?? null,
@@ -442,7 +447,7 @@ export async function handleSpawnChild(
     }
   );
 
-  return json({ sessionId: childId, status: "created" }, 201);
+  return json({ sessionId: childId, status: "created", kind: childKind }, 201);
 }
 
 export const sessionChildSpawnRoutes = new Hono<ControlPlaneHonoEnv>();

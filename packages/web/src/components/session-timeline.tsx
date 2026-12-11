@@ -44,6 +44,7 @@ import { resolveParticipantDisplay } from "@/lib/participant-display";
 import { cn } from "@/lib/utils";
 import type { PromptQueueItem } from "@open-inspect/shared/types/server-messages";
 import { GitHubAutofixFeedbackCard } from "@/components/github-autofix-feedback";
+import { ChildResultMessage } from "@/components/child-result-message";
 import {
   formatGitHubAutofixFeedbackMarkdown,
   parseGitHubAutofixFeedback,
@@ -536,6 +537,21 @@ function UserMessageEvent({
   onToggleAutofixSection,
 }: EventRendererProps) {
   if (event.type !== "user_message") return null;
+  if (event.childResult) {
+    return (
+      <MessageFrame
+        label={<span className="truncate">Child session</span>}
+        time={formatEventTime(event)}
+        copied={copied}
+        content={event.content}
+        className="items-start pt-1.5"
+        copyButtonClassName={MESSAGE_ACTION_CLASS_NAME}
+        onCopyContent={onCopyContent}
+      >
+        <ChildResultMessage origin={event.childResult} content={event.content} />
+      </MessageFrame>
+    );
+  }
   const attachments = event.attachments ?? [];
 
   const isCurrentUser =

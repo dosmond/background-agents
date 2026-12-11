@@ -40,6 +40,7 @@ import {
 } from "./shared";
 import { parseBody, parseJsonBody } from "./body";
 import { type SessionRouteContext, dispatchSession } from "./session-route";
+import { handleArchiveSession } from "./session-close-guard";
 import { canManageSessionBudget } from "../session/budget-authorization";
 
 const participantsResponseSchema = z.object({
@@ -499,7 +500,7 @@ sessionRuntimeProxyRoutes.patch("/sessions/:id/title", LIFECYCLE_WITH_TOKENS, (c
   dispatchSession(c, lifecycleProxy(SessionInternalPaths.updateTitle))
 );
 sessionRuntimeProxyRoutes.post("/sessions/:id/archive", LIFECYCLE_WITH_TOKENS, (c) =>
-  dispatchSession(c, lifecycleProxy(SessionInternalPaths.archive))
+  dispatchSession(c, handleArchiveSession)
 );
 sessionRuntimeProxyRoutes.post("/sessions/:id/unarchive", LIFECYCLE_WITH_TOKENS, (c) =>
   dispatchSession(c, lifecycleProxy(SessionInternalPaths.unarchive))

@@ -594,6 +594,18 @@ export class MessageRepository {
     return parseMessageRows(result.toArray());
   }
 
+  /** The newest finished messages, newest first, in the order `getLatestTerminalMessage` uses. */
+  listRecentTerminalMessages(limit: number): MessageRow[] {
+    const result = this.sql.exec(
+      `SELECT * FROM messages
+       WHERE status IN ('completed', 'failed')
+       ORDER BY COALESCE(completed_at, started_at, created_at) DESC, created_at DESC, id DESC
+       LIMIT ?`,
+      limit
+    );
+    return parseMessageRows(result.toArray());
+  }
+
   getLatestTerminalMessage(): MessageRow | null {
     const result = this.sql.exec(
       `SELECT * FROM messages
