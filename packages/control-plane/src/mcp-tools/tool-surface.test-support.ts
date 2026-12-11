@@ -60,12 +60,13 @@ export function describeToolSurface(server: string, connect: ConnectToolServer):
         "import_skill_from_git",
         "rename_session",
         "send_prompt",
+        "send_session_message",
         "stop_session",
         "trigger_automation",
         "unarchive_session",
         "update_skill_from_git",
       ]);
-      expect(tools).toHaveLength(26);
+      expect(tools).toHaveLength(27);
       // Re-import moves the skill's current revision, which is what later
       // sessions load; a client reads this to decide how hard to prompt.
       const hints = Object.fromEntries(
@@ -77,6 +78,7 @@ export function describeToolSurface(server: string, connect: ConnectToolServer):
       // Starting or steering a session adds work; it replaces nothing a later reader acts on.
       expect(hints.create_session).toBe(false);
       expect(hints.send_prompt).toBe(false);
+      expect(hints.send_session_message).toBe(false);
       // Each lifecycle write changes the session in place, so a client is told to prompt harder,
       // even for the ones that can be undone.
       for (const name of [

@@ -439,6 +439,41 @@ describe("send_prompt", () => {
   });
 });
 
+describe("send_session_message", () => {
+  it("posts the text as the person's message, with the retry id", async () => {
+    const answer = {
+      messageId: "msg_3",
+      delivery: "queued",
+      deduplicated: false,
+      recipient: { id: "sess/1", title: "Docs" },
+    };
+    const { client, post } = fakeClient({ post: () => answer });
+
+    const result = await tool("send_session_message").run(client, {
+      session_id: "sess/1",
+      text: "The API moved to v2",
+      message_id: "note-1",
+    });
+
+    expect(post).toHaveBeenCalledWith("/sessions/sess%2F1/session-messages", {
+      content: "The API moved to v2",
+      messageId: "note-1",
+    });
+    expect(result).toEqual(answer);
+  });
+
+  it("refuses a blank text or a message id with separators before sending", async () => {
+    const { client, post } = fakeClient({});
+    await expect(
+      tool("send_session_message").run(client, { session_id: "s", text: "  " })
+    ).rejects.toThrow();
+    await expect(
+      tool("send_session_message").run(client, { session_id: "s", text: "hi", message_id: "a:b" })
+    ).rejects.toThrow();
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+
 describe("session lifecycle", () => {
   it.each([
     ["stop_session", "stop", { status: "stopping" }],

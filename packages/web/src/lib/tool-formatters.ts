@@ -378,6 +378,18 @@ export function formatToolCall(event: ToolCallEvent): FormattedToolCall {
       };
     }
 
+    case "send-message": {
+      // The sender's quiet record of a message: the recipient's id, its title once delivered.
+      const sessionId = getStringArg(args, "sessionId");
+      const recipient = output?.match(/(?:to|for) "([^"\n]+)" \(/)?.[1];
+      return {
+        toolName: "Sent a message",
+        summary: recipient ? `to ${recipient}` : sessionId ? `to ${sessionId}` : "to a session",
+        icon: "box",
+        getDetails: () => ({ args, output }),
+      };
+    }
+
     case "get-child-status":
     case "get-task-status": {
       const childId = getStringArg(args, "childId", "taskId");

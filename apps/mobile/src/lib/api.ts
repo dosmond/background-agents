@@ -9,6 +9,7 @@ import type {
   SandboxBackend,
   SessionDiffState,
   SessionListResponse,
+  SessionMessageMode,
   SessionSnapshot,
   SessionStatus,
 } from "./api-types";
@@ -263,6 +264,14 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
         "/notification-preferences",
         { preferences }
       );
+    },
+    getSessionMessagePreferences() {
+      return json<{ mode: SessionMessageMode }>(connection, "GET", "/session-message-preferences");
+    },
+    setSessionMessagePreferences(mode: SessionMessageMode) {
+      return json<{ mode: SessionMessageMode }>(connection, "PUT", "/session-message-preferences", {
+        mode,
+      });
     },
   };
 }

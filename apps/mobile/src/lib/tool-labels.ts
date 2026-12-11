@@ -191,6 +191,13 @@ export function toolLabel(tool: string, args: Args): ToolLabel {
     }
     case "apply_patch":
       return { name: "Apply Patch", label: applyPatchLabel(args) };
+    case "send-message": {
+      const sessionId = stringArg(args, "sessionId");
+      return {
+        name: "Sent a message",
+        label: sessionId ? truncateLabel(`to ${sessionId}`) : "to a session",
+      };
+    }
     case "get-child-status":
     case "get-task-status": {
       const childId = stringArg(args, "childId", "taskId");

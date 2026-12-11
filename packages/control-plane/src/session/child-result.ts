@@ -30,6 +30,7 @@ const NON_PERSON_SOURCES: ReadonlySet<MessageSource> = new Set([
   "agent",
   "automation",
   "child_result",
+  "session_message",
 ]);
 
 /** The longest failure reason a result message quotes, on one line. */

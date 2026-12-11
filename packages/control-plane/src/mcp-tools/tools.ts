@@ -34,6 +34,11 @@ import {
   type SendPromptRequest,
 } from "@open-inspect/shared/types/session-api";
 import { sessionVisibilitySchema } from "@open-inspect/shared/types/teams";
+import {
+  MAX_SESSION_MESSAGE_BYTES,
+  sessionMessageIdSchema,
+  type PersonSessionMessageRequest,
+} from "@open-inspect/shared/types/session-messages";
 import { z } from "zod";
 import { MAX_SESSION_TITLE_LENGTH } from "../session/title";
 import { costReport, dashboardSchema, reliabilityReport } from "./analytics";
@@ -438,6 +443,38 @@ export const TOOLS: ToolDefinition[] = [
         model: args.model,
         reasoningEffort: args.reasoning_effort,
       }),
+  }),
+  defineTool({
+    name: "send_session_message",
+    scopes: ["sessions.read", "sessions.collaborate"],
+    title: "Send a message to a session",
+    readOnly: false,
+    description:
+      "Send a running session a short message from you, delivered into its queue automatically: " +
+      "it waits while the session's agent is busy and starts its next turn when it is idle. The " +
+      "agent sees it framed as a message from a person rather than as its task, so use it for " +
+      "information or a heads-up; use send_prompt to give the session new work. Refused for " +
+      `archived or cancelled sessions, and for bodies over ${MAX_SESSION_MESSAGE_BYTES} bytes. ` +
+      "Pass the same message_id when retrying, so the message is delivered once. Returns whether " +
+      "it started a turn or was queued.",
+    inputSchema: {
+      session_id: sessionId,
+      text: z
+        .string()
+        .refine((text) => text.trim().length > 0, "The message is empty")
+        .describe("The message, as plain text"),
+      message_id: sessionMessageIdSchema
+        .optional()
+        .describe(
+          "Your id for this message (letters, digits, '-' and '_'). A retry with the same id is " +
+            "delivered once. Omit it for a one-off send."
+        ),
+    },
+    run: (client, args) =>
+      client.post(`/sessions/${encodeURIComponent(args.session_id)}/session-messages`, {
+        content: args.text,
+        messageId: args.message_id,
+      } satisfies PersonSessionMessageRequest),
   }),
   // Session lifecycle. Each write changes the session's state in place, where every later reader
   // sees it, so each is marked destructive, though archiving and renaming can be undone.

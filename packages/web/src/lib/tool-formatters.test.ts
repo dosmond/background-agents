@@ -37,6 +37,20 @@ describe("formatToolCall child session tools", () => {
   });
 });
 
+describe("formatToolCall send-message", () => {
+  it("reads as a quiet line naming the recipient, by title once delivered", () => {
+    expect(
+      formatToolCall(toolCall("send-message", { sessionId: "s-2", text: "hi" }))
+    ).toMatchObject({ toolName: "Sent a message", summary: "to s-2" });
+    expect(
+      formatToolCall({
+        ...toolCall("send-message", { sessionId: "s-2", text: "hi" }),
+        output: 'Message queued for "Fix the API" (s-2). It is busy.',
+      }).summary
+    ).toBe("to Fix the API");
+  });
+});
+
 describe("formatToolCall summaries", () => {
   it("preserves complete commands in the collapsed summary", () => {
     const command = `PYTHONPATH=src uv run pytest ${"tests/very_long_directory/".repeat(4)}test_file.py`;

@@ -23,6 +23,10 @@ import {
   type ChildResultOrigin,
 } from "@open-inspect/shared/types/child-results";
 import {
+  sessionMessageOriginSchema,
+  type SessionMessageOrigin,
+} from "@open-inspect/shared/types/session-messages";
+import {
   DEFAULT_MODEL,
   getDefaultReasoningEffort,
   isValidModel,
@@ -827,11 +831,14 @@ export class SessionMessageQueue {
   ): UserMessageEventWithOrigin {
     let origin: GitHubAutofixOrigin | undefined;
     let childResult: ChildResultOrigin | undefined;
+    let sessionMessage: SessionMessageOrigin | undefined;
     if (originContext) {
       try {
         const parsed: unknown = JSON.parse(originContext);
         const asChildResult = childResultOriginSchema.safeParse(parsed);
+        const asSessionMessage = sessionMessageOriginSchema.safeParse(parsed);
         if (asChildResult.success) childResult = asChildResult.data;
+        else if (asSessionMessage.success) sessionMessage = asSessionMessage.data;
         else origin = githubAutofixOriginSchema.parse(parsed);
       } catch {
         this.log.error("prompt.invalid_origin_context", { message_id: messageId });
@@ -851,6 +858,7 @@ export class SessionMessageQueue {
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
       ...(origin ? { origin } : {}),
       ...(childResult ? { childResult } : {}),
+      ...(sessionMessage ? { sessionMessage } : {}),
     };
   }
 
@@ -889,6 +897,53 @@ export class SessionMessageQueue {
       this.touchSessionActivity();
       await this.processMessageQueue();
     }
+    return enqueued;
+  }
+
+  /**
+   * Queue a message another session (or a person) sent as this session's next input: it waits
+   * behind work already queued and starts a turn when the session is idle. A message from another
+   * session's agent is authored by this session's owner, the account its work runs under; a
+   * person's is authored by that person. The request id makes a retry name the message already
+   * queued for it.
+   */
+  async enqueueSessionMessage(data: {
+    content: string;
+    origin: SessionMessageOrigin;
+    clientRequestId: string;
+    /** The person who sent it; null for a message from another session's agent. */
+    person: { userId: string; canonicalUserId: string } | null;
+  }): Promise<EnqueuedPrompt> {
+    this.assertPromptableSession();
+    this.assertSandboxAcceptingPrompts();
+    let participant: ParticipantRow | null | undefined;
+    if (data.person) {
+      this.assertLocalSessionAuthor(data.person);
+      participant =
+        this.participantService.getByUserId(data.person.userId) ??
+        this.participantService.create(
+          data.person.userId,
+          data.person.userId,
+          data.person.canonicalUserId
+        );
+    } else {
+      participant = this.participantRepository
+        .listParticipants()
+        .find((candidate) => candidate.role === "owner");
+    }
+    if (!participant) throw new Error("Session has no participant to author a session message");
+
+    const enqueued = await this.enqueuePromptCore({
+      participant,
+      userId: participant.user_id,
+      content: data.content,
+      source: "session_message",
+      // A person's message is admitted under their account, as their prompt would be.
+      admittedCanonicalUserId: data.person?.canonicalUserId,
+      clientRequestId: data.clientRequestId,
+      originContext: JSON.stringify(data.origin),
+    });
+    if (!enqueued.deduplicated) await this.processMessageQueue();
     return enqueued;
   }
 

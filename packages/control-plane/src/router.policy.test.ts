@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(294);
+    expect(routes).toHaveLength(298);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(227);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(294);
+    expect(new Set(paths).size).toBe(230);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(298);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -623,6 +623,20 @@ describe("route policy table", () => {
       "personalAccessTokens",
       "accept"
     );
+    // A session's own sandbox sends its messages; whom it may reach is checked in the handler.
+    expect(routeFor("POST", "/sessions/sender/send-message")).toMatchObject({
+      authentication: { kind: "sandbox" },
+      authorization: { kind: "none" },
+    });
+    // A person messages a session they may collaborate on, from the browser or with a token.
+    expect(routeFor("POST", "/sessions/target/session-messages")).toMatchObject({
+      authentication: { kind: "user" },
+      authorization: {
+        kind: "active-user",
+        allOf: [{ kind: "session", action: "collaborate" }],
+      },
+      personalAccessTokens: "accept",
+    });
     expect(routeFor("POST", "/internal/github-event")?.authorization).toMatchObject({
       kind: "service",
       services: ["github-bot"],
@@ -1082,6 +1096,9 @@ describe("personal access token reach", () => {
         "PATCH /sessions/:id/title",
         "PUT /integration-settings/:id",
         "PUT /notification-preferences",
+        "GET /session-message-preferences",
+        "PUT /session-message-preferences",
+        "POST /sessions/:id/session-messages",
         "DELETE /integration-settings/:id",
         "DELETE /push-devices/:token",
         "POST /push-devices",

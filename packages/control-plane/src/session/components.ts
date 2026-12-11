@@ -137,6 +137,7 @@ import { MessagesHandler } from "./http/handlers/messages.handler";
 import { ChildSessionsHandler } from "./http/handlers/child-sessions.handler";
 import { describeLatestRun } from "./child-result";
 import { ChildResultForwarder } from "./child-result-forwarder";
+import { SessionMessageInbox } from "./session-message-inbox";
 import { MemoryPromptContextHandler } from "./http/handlers/memory-prompt-context.handler";
 import { ChildSummaryHandler } from "./http/handlers/child-summary.handler";
 import { SessionInitHandler } from "./http/handlers/session-init.handler";
@@ -1060,6 +1061,8 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     log,
   });
 
+  const sessionMessageInbox = new SessionMessageInbox({ messageQueue, messageRepository, log });
+
   // Internal HTTP route table (transport wiring only).
   const routes = createSessionInternalRoutes({
     init: (request, _url, requestLog) => sessionInitHandler.init(request, requestLog),
@@ -1113,6 +1116,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     parentPrompt: (request) => childSessionsHandler.parentPrompt(request),
     cancel: () => sessionLifecycleHandler.cancel(),
     childSessionUpdate: (request) => childSessionsHandler.childSessionUpdate(request),
+    sessionMessage: (request) => sessionMessageInbox.receive(request),
     diffState: () => diffsHandler.state(),
     diffStore: (request) => diffsHandler.storeBundle(request),
     diffFailure: (request) => diffsHandler.recordFailure(request),

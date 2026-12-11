@@ -135,6 +135,86 @@ async def test_release_child_reports_an_already_released_child(tmp_path: Path) -
     assert "already belongs to the user" in _text(await tools.release_child({"childId": "c"}))
 
 
+def _receipt(delivery: str = "started", deduplicated: bool = False) -> dict:
+    return {
+        "messageId": "recipient-msg",
+        "delivery": delivery,
+        "deduplicated": deduplicated,
+        "recipient": {"id": "s2", "title": "Fix the API"},
+    }
+
+
+@pytest.mark.asyncio
+async def test_send_message_posts_from_its_own_session_with_a_fresh_id(tmp_path: Path) -> None:
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(200, json=_receipt()))
+    result = await tools.send_message({"sessionId": "s2", "text": "Schema changed."})
+
+    request = seen[0]
+    assert str(request.url) == "https://cp.example/sessions/s1/send-message"
+    assert request.headers["Authorization"] == "Bearer tok"
+    body = json.loads(request.content)
+    assert body["targetSessionId"] == "s2"
+    assert body["content"] == "Schema changed."
+    assert len(body["messageId"]) == 32
+    assert "urgent" not in body
+    text = _text(result)
+    assert 'Message delivered to "Fix the API" (s2)' in text
+    assert f"Message ID: {body['messageId']}" in text
+    assert "Do not wait for a reply" in text
+
+
+@pytest.mark.asyncio
+async def test_send_message_reports_queued_and_repeated_deliveries(tmp_path: Path) -> None:
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(200, json=_receipt("queued")))
+    queued = await tools.send_message(
+        {"sessionId": "s2", "text": "hi", "urgent": True, "messageId": "m-1"}
+    )
+    assert "Message queued for" in _text(queued)
+    assert json.loads(seen[0].content) == {
+        "targetSessionId": "s2",
+        "content": "hi",
+        "messageId": "m-1",
+        "urgent": True,
+    }
+
+    tools, _ = _tools(tmp_path, lambda _r: httpx.Response(200, json=_receipt(deduplicated=True)))
+    repeated = await tools.send_message({"sessionId": "s2", "text": "hi", "messageId": "m-1"})
+    assert "already delivered" in _text(repeated)
+
+
+@pytest.mark.asyncio
+async def test_send_message_relays_a_refusal_and_offers_a_safe_retry(tmp_path: Path) -> None:
+    tools, _ = _tools(
+        tmp_path,
+        lambda _r: httpx.Response(
+            409,
+            json={
+                "error": "You are an owned child of that session",
+                "code": "session_message_owned_child_to_parent",
+            },
+        ),
+    )
+    refused = await tools.send_message({"sessionId": "parent", "text": "done"})
+    assert refused.is_error is True
+    assert "owned child" in _text(refused)
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down", request=request)
+
+    tools, _ = _tools(tmp_path, unreachable)
+    lost = await tools.send_message({"sessionId": "s2", "text": "hi", "messageId": "m-9"})
+    assert lost.is_error is True
+    assert 'messageId "m-9"' in _text(lost)
+
+
+@pytest.mark.asyncio
+async def test_send_message_requires_a_target_and_text(tmp_path: Path) -> None:
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(200, json=_receipt()))
+    assert (await tools.send_message({"text": "hi"})).is_error is True
+    assert (await tools.send_message({"sessionId": "s2", "text": "  "})).is_error is True
+    assert seen == []
+
+
 @pytest.mark.asyncio
 async def test_release_child_explains_an_unknown_child(tmp_path: Path) -> None:
     tools, _ = _tools(tmp_path, lambda _r: httpx.Response(404, json={"error": "nope"}))
@@ -451,6 +531,7 @@ def test_build_tools_registers_the_gated_tools(tmp_path: Path) -> None:
         "cancel-child",
         "release-child",
         "get-child-status",
+        "send-message",
     } <= everything
     assert {"create-pull-request", "slack-notify", "upload-media"} <= everything
     minimal = names(has_repository=False, slack_notify_enabled=False)
@@ -465,6 +546,7 @@ def test_build_tools_registers_the_gated_tools(tmp_path: Path) -> None:
         ("send-child-prompt", {"childId": "child", "prompt": "p"}),
         ("cancel-child", {"childId": "child"}),
         ("release-child", {"childId": "child"}),
+        ("send-message", {"sessionId": "s2", "text": "hi"}),
         ("get-child-status", {}),
         ("get-child-status", {"childId": "child"}),
         ("create-pull-request", {"title": "T", "body": "B"}),
