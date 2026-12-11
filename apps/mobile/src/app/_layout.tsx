@@ -64,7 +64,8 @@ function RootStack() {
           screenOptions={{
             headerStyle: { backgroundColor: colors.background },
             headerTintColor: colors.text,
-            headerTitleStyle: { fontWeight: "600" },
+            headerTitleStyle: { fontWeight: "600", color: colors.text },
+            headerLargeTitleStyle: { color: colors.text },
             headerShadowVisible: false,
             contentStyle: { backgroundColor: colors.background },
           }}

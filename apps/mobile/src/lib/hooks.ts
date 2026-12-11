@@ -177,17 +177,6 @@ export function useSessionList(filter: SessionFilter) {
   );
 }
 
-/** Sessions grouped the way the list shows them: what needs you, what's running, the rest. */
-export function groupSessions(sessions: readonly SessionListItem[]) {
-  const working: SessionListItem[] = [];
-  const recent: SessionListItem[] = [];
-  for (const session of sessions) {
-    (session.status === "active" ? working : recent).push(session);
-  }
-  const byUpdated = (a: SessionListItem, b: SessionListItem) => b.updatedAt - a.updatedAt;
-  return { working: working.sort(byUpdated), recent: recent.sort(byUpdated) };
-}
-
 export function statusTone(status: SessionStatus): "running" | "success" | "danger" | "muted" {
   if (status === "active") return "running";
   if (status === "completed") return "success";
