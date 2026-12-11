@@ -3,15 +3,19 @@ import {
   ActivityIndicator,
   Animated,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
+  type DimensionValue,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
 } from "react-native";
 
-import { colors, fonts, radius, spacing } from "@/lib/theme";
+import { Icon, type IconName } from "@/components/icons";
+import { haptics } from "@/lib/haptics";
+import { colors, fonts, MIN_TAP_TARGET, radius, spacing, type } from "@/lib/theme";
 
 const TONE_COLORS = {
   running: colors.running,
@@ -53,6 +57,11 @@ export function StatusDot({ tone, size = 8 }: { tone: Tone; size?: number }) {
   );
 }
 
+/** A small spinner sized to sit in a line of text, in the running color. */
+export function InlineSpinner({ color = colors.running }: { color?: string }) {
+  return <ActivityIndicator size="small" color={color} style={styles.inlineSpinner} />;
+}
+
 export function Pill({ children, tone = "muted" }: { children: ReactNode; tone?: Tone }) {
   return (
     <View
@@ -74,6 +83,7 @@ export function Button({
   title,
   onPress,
   variant = "primary",
+  icon,
   disabled,
   loading,
   style,
@@ -81,6 +91,7 @@ export function Button({
   title: string;
   onPress(): void;
   variant?: "primary" | "secondary" | "danger";
+  icon?: IconName;
   disabled?: boolean;
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -89,28 +100,176 @@ export function Button({
     variant === "primary"
       ? colors.accent
       : variant === "danger"
-        ? "transparent"
+        ? colors.dangerTint
         : colors.surfaceRaised;
   const textColor =
     variant === "primary" ? colors.accentText : variant === "danger" ? colors.danger : colors.text;
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={onPress}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
+      onPress={() => {
+        haptics.tap();
+        onPress();
+      }}
       disabled={disabled || loading}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: background, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 },
-        variant === "danger" && { borderWidth: 1, borderColor: colors.danger },
+        { backgroundColor: background, opacity: disabled ? 0.4 : pressed ? 0.85 : 1 },
         style,
       ]}
     >
       {loading ? (
         <ActivityIndicator color={textColor} />
       ) : (
-        <Text style={[styles.buttonText, { color: textColor }]}>{title}</Text>
+        <>
+          {icon ? <Icon name={icon} size={18} color={textColor} strokeWidth={2.2} /> : null}
+          <Text style={[styles.buttonText, { color: textColor }]}>{title}</Text>
+        </>
       )}
     </Pressable>
+  );
+}
+
+/** A round, icon-only button with a full-size tap target, for headers and toolbars. */
+export function IconButton({
+  icon,
+  label,
+  onPress,
+  color = colors.text,
+  size = 20,
+  filled,
+  disabled,
+}: {
+  icon: IconName;
+  /** Read by screen readers; the icon has no text. */
+  label: string;
+  onPress(): void;
+  color?: string;
+  size?: number;
+  /** A raised round background, for buttons that float over content. */
+  filled?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={4}
+      style={({ pressed }) => [
+        styles.iconButton,
+        filled && styles.iconButtonFilled,
+        pressed && { backgroundColor: colors.surfacePressed },
+        disabled && { opacity: 0.4 },
+      ]}
+    >
+      <Icon name={icon} size={size} color={color} />
+    </Pressable>
+  );
+}
+
+/** A rounded chip: a quick action, or one choice of several. */
+export function Chip({
+  label,
+  icon,
+  selected,
+  disabled,
+  onPress,
+  trailing,
+}: {
+  label: string;
+  icon?: IconName;
+  selected?: boolean;
+  disabled?: boolean;
+  onPress(): void;
+  /** Extra content after the label, such as diff counts. */
+  trailing?: ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected, disabled }}
+      onPress={() => {
+        haptics.select();
+        onPress();
+      }}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.chip,
+        selected && styles.chipSelected,
+        pressed && !selected && { backgroundColor: colors.surfacePressed },
+        disabled && { opacity: 0.4 },
+      ]}
+    >
+      {icon ? (
+        <Icon name={icon} size={15} color={selected ? colors.accent : colors.textMuted} />
+      ) : null}
+      <Text style={[styles.chipText, selected && { color: colors.accent }]} numberOfLines={1}>
+        {label}
+      </Text>
+      {trailing}
+    </Pressable>
+  );
+}
+
+/** Two to four mutually exclusive choices, as a compact segmented control. */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  style,
+}: {
+  options: readonly { value: T; label: string; detail?: ReactNode }[];
+  value: T;
+  onChange(value: T): void;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <View style={[styles.segment, style]} accessibilityRole="tablist">
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => {
+              if (active) return;
+              haptics.select();
+              onChange(option.value);
+            }}
+            style={[styles.segmentItem, active && styles.segmentItemActive]}
+          >
+            <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+              {option.label}
+            </Text>
+            {option.detail}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** "+12 −3" in diff colors. Zero counts are left out. */
+export function DiffCounts({
+  additions,
+  deletions,
+  style,
+}: {
+  additions: number;
+  deletions: number;
+  style?: StyleProp<TextStyle>;
+}) {
+  if (!additions && !deletions) return null;
+  return (
+    <Text style={[styles.diffCounts, style]}>
+      {additions ? <Text style={{ color: colors.diffAddText }}>+{additions}</Text> : null}
+      {additions && deletions ? " " : null}
+      {deletions ? <Text style={{ color: colors.diffRemoveText }}>−{deletions}</Text> : null}
+    </Text>
   );
 }
 
@@ -130,17 +289,69 @@ export function Mono({
   );
 }
 
+/** A placeholder block that gently pulses while content loads. */
+export function Skeleton({
+  width,
+  height = 12,
+  style,
+}: {
+  width: DimensionValue;
+  height?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const opacity = useRef(new Animated.Value(0.5)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 1, duration: 650, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.5, duration: 650, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [opacity]);
+  return (
+    <Animated.View
+      style={[
+        { width, height, borderRadius: height / 2, backgroundColor: colors.surfaceRaised, opacity },
+        style,
+      ]}
+    />
+  );
+}
+
+/** Skeleton rows shaped like a list of two-line rows, for a list's first load. */
+export function SkeletonRows({ count = 6, inset = 44 }: { count?: number; inset?: number }) {
+  return (
+    <View accessibilityLabel="Loading" accessible>
+      {Array.from({ length: count }, (_, index) => (
+        <View key={index} style={[styles.skeletonRow, { paddingLeft: inset }]}>
+          <Skeleton width={`${70 - ((index * 13) % 30)}%`} height={13} />
+          <Skeleton width={`${38 - ((index * 7) % 15)}%`} height={10} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function EmptyState({
   title,
   detail,
+  icon,
   action,
 }: {
   title: string;
   detail?: string;
+  icon?: IconName;
   action?: ReactNode;
 }) {
   return (
     <View style={styles.empty}>
+      {icon ? (
+        <View style={styles.emptyIcon}>
+          <Icon name={icon} size={22} color={colors.textMuted} />
+        </View>
+      ) : null}
       <Text style={styles.emptyTitle}>{title}</Text>
       {detail ? <Text style={styles.emptyDetail}>{detail}</Text> : null}
       {action}
@@ -148,56 +359,166 @@ export function EmptyState({
   );
 }
 
-export function ErrorBanner({ message }: { message: string }) {
+export function ErrorBanner({
+  message,
+  onRetry,
+  onDismiss,
+  style,
+}: {
+  message: string;
+  onRetry?(): void;
+  onDismiss?(): void;
+  style?: StyleProp<ViewStyle>;
+}) {
   return (
-    <View style={styles.errorBanner}>
+    <View style={[styles.errorBanner, style]} accessibilityRole="alert">
+      <Icon name="error" size={18} color={colors.diffRemoveText} />
       <Text style={styles.errorText}>{message}</Text>
+      {onRetry ? (
+        <Pressable onPress={onRetry} hitSlop={10} accessibilityRole="button">
+          <Text style={styles.errorAction}>Retry</Text>
+        </Pressable>
+      ) : null}
+      {onDismiss ? (
+        <Pressable
+          onPress={onDismiss}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss"
+        >
+          <Icon name="close" size={16} color={colors.diffRemoveText} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
 export function SectionHeader({ title, count }: { title: string; count?: number }) {
   return (
-    <View style={styles.sectionHeader}>
-      <Text style={styles.sectionTitle}>{title.toUpperCase()}</Text>
+    <View style={styles.sectionHeader} accessibilityRole="header">
+      <Text style={styles.sectionTitle}>{title}</Text>
       {count !== undefined ? <Text style={styles.sectionCount}>{count}</Text> : null}
     </View>
   );
 }
 
+/** A horizontal row of chips that scrolls when it overflows. */
+export function ChipRow({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      style={[{ flexGrow: 0 }, style]}
+      contentContainerStyle={styles.chipRow}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
-  pill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  inlineSpinner: { width: 14, height: 14, transform: [{ scale: 0.75 }] },
+  pill: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
   pillText: { fontSize: 11, fontWeight: "600" },
   button: {
-    minHeight: 46,
-    borderRadius: radius.md,
+    minHeight: 48,
+    borderRadius: radius.lg,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: spacing.sm,
     paddingHorizontal: spacing.lg,
   },
-  buttonText: { fontSize: 16, fontWeight: "600" },
-  mono: { fontFamily: fonts.mono, fontSize: 12, color: colors.textMuted },
-  empty: { alignItems: "center", padding: spacing.xl, gap: spacing.sm, marginTop: 64 },
-  emptyTitle: { color: colors.text, fontSize: 17, fontWeight: "600", textAlign: "center" },
-  emptyDetail: { color: colors.textMuted, fontSize: 14, textAlign: "center", lineHeight: 20 },
-  errorBanner: {
-    backgroundColor: "rgba(242, 85, 90, 0.12)",
-    borderColor: "rgba(242, 85, 90, 0.4)",
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    margin: spacing.lg,
+  buttonText: { ...type.headline },
+  iconButton: {
+    width: MIN_TAP_TARGET - 4,
+    height: MIN_TAP_TARGET - 4,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  errorText: { color: colors.diffRemoveText, fontSize: 14, lineHeight: 20 },
-  sectionHeader: {
+  iconButtonFilled: {
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
+  },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
+  },
+  chipSelected: { backgroundColor: colors.accentTint, borderColor: colors.accent },
+  chipText: { ...type.label, color: colors.text },
+  chipRow: { gap: spacing.sm, paddingHorizontal: spacing.lg, alignItems: "center" },
+  segment: {
+    flexDirection: "row",
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    padding: 3,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  segmentItem: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    minHeight: 34,
+    borderRadius: radius.sm + 1,
+  },
+  segmentItemActive: { backgroundColor: colors.surfacePressed },
+  segmentText: { ...type.label, color: colors.textMuted },
+  segmentTextActive: { color: colors.text },
+  diffCounts: { fontFamily: fonts.mono, fontSize: 12, fontVariant: ["tabular-nums"] },
+  mono: { fontFamily: fonts.mono, fontSize: 12, color: colors.textMuted },
+  skeletonRow: { gap: 8, paddingVertical: 14, paddingRight: spacing.lg },
+  empty: { alignItems: "center", padding: spacing.xl, gap: spacing.sm, marginTop: 56 },
+  emptyIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: spacing.xs,
+  },
+  emptyTitle: { ...type.headline, color: colors.text, textAlign: "center" },
+  emptyDetail: { ...type.subhead, color: colors.textMuted, textAlign: "center", maxWidth: 300 },
+  errorBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
+    backgroundColor: colors.dangerTint,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    margin: spacing.lg,
+  },
+  errorText: { ...type.subhead, flex: 1, color: colors.diffRemoveText },
+  errorAction: { ...type.label, color: colors.diffRemoveText, textDecorationLine: "underline" },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.sm,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.xs,
     backgroundColor: colors.background,
   },
-  sectionTitle: { color: colors.textFaint, fontSize: 12, fontWeight: "700", letterSpacing: 0.8 },
-  sectionCount: { color: colors.textFaint, fontSize: 12 },
+  sectionTitle: { ...type.label, color: colors.textMuted },
+  sectionCount: { ...type.caption, color: colors.textFaint },
 });
