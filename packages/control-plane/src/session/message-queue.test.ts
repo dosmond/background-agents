@@ -1659,6 +1659,33 @@ describe("SessionMessageQueue", () => {
     }
   );
 
+  it("marks a child result on its dispatch-time user event", async () => {
+    const h = buildQueue();
+    const childResult = {
+      kind: "child_result",
+      childSessionId: "child-1",
+      childTitle: "Fix tests",
+      terminalMessageId: "child-msg-1",
+      outcome: "completed",
+      personPrompted: false,
+      truncated: false,
+    } as const;
+    h.repository.getNextPendingMessage.mockReturnValue(
+      createMessage({ source: "child_result", origin_context: JSON.stringify(childResult) })
+    );
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+    await h.queue.processMessageQueue();
+
+    const event = h.repository.startMessageProcessing.mock.calls[0][2];
+    expect(event).toEqual(expect.objectContaining({ childResult }));
+    expect(event).not.toHaveProperty("origin");
+    expect(serverMessageSchema.parse({ type: "sandbox_event", event })).toEqual({
+      type: "sandbox_event",
+      event: expect.objectContaining({ childResult }),
+    });
+  });
+
   it.each([
     { kind: "review", authorType: "human" },
     { kind: "review", authorType: "bot" },

@@ -135,6 +135,8 @@ import { SessionEventStream } from "./event-stream";
 import { AutofixHandler } from "./http/handlers/autofix.handler";
 import { MessagesHandler } from "./http/handlers/messages.handler";
 import { ChildSessionsHandler } from "./http/handlers/child-sessions.handler";
+import { describeLatestRun } from "./child-result";
+import { ChildResultForwarder } from "./child-result-forwarder";
 import { MemoryPromptContextHandler } from "./http/handlers/memory-prompt-context.handler";
 import { ChildSummaryHandler } from "./http/handlers/child-summary.handler";
 import { SessionInitHandler } from "./http/handlers/session-init.handler";
@@ -490,7 +492,8 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
         const error = messageRepository.getLatestTerminalMessage()?.error_message;
         notifyOwner("session_failed", error ? { body: error } : undefined);
       }
-    }
+    },
+    () => describeLatestRun({ messageRepository, eventRepository, participantRepository })
   );
 
   const titleService = new SessionTitleService({
@@ -829,7 +832,16 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     participantRepository,
     sessionCoreRepository,
     messenger,
-    messageService
+    messageService,
+    new ChildResultForwarder({
+      getSessionId: () => {
+        const current = sessionCoreRepository.getSession();
+        return current ? resolvePublicSessionId(current, durableObjectId) : null;
+      },
+      sessionIndex: sessionIndexStore,
+      messageQueue,
+      log,
+    })
   );
   const memoryPromptContextHandler = new MemoryPromptContextHandler(
     messageRepository,

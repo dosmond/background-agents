@@ -138,3 +138,85 @@ describe("SessionStatusService transition observer", () => {
     expect(onTransition).not.toHaveBeenCalled();
   });
 });
+
+describe("SessionStatusService child results", () => {
+  const report = {
+    terminalMessageId: "child-msg-1",
+    outcome: "completed" as const,
+    reply: "Done.",
+    replyLength: 5,
+    failureReason: null,
+    personPrompted: false,
+    authorUserId: "user-1",
+  };
+
+  function child(parentSessionId: string | null, describeRun = vi.fn(() => report)) {
+    const backgroundTasks = createTestBackgroundTasks();
+    const fetch = vi.fn(
+      async (_sessionId: string, _path: string, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ok: true }))
+    );
+    const service = new SessionStatusService(
+      backgroundTasks,
+      createLogger("control-plane"),
+      {
+        getSession: () =>
+          createMockSession({ status: "active", parent_session_id: parentSessionId }),
+        updateSessionStatus: vi.fn(),
+        listDailyCosts: () => [],
+      } as unknown as SessionCoreRepository,
+      {
+        getMessageCount: () => 1,
+        getActiveDurationMs: () => 0,
+        listDailyTurnOutcomes: () => [],
+        listFailedTurns: () => [],
+      } as unknown as MessageRepository,
+      { listArtifacts: () => [] } as unknown as ArtifactRepository,
+      { getSessionTotals: () => ({}) as never },
+      { broadcast: vi.fn(), sendToSandbox: vi.fn() } as SessionMessenger,
+      { finalizeChildAdmission: vi.fn(), updateMetrics: vi.fn() },
+      { project: vi.fn(async () => true) },
+      { fetch } as unknown as SessionRuntimeClient,
+      () => {},
+      describeRun
+    );
+    const sentBodies = async () => {
+      await backgroundTasks.settle();
+      return fetch.mock.calls.map(([, , init]) => JSON.parse(String(init?.body)));
+    };
+    return { service, describeRun, sentBodies };
+  }
+
+  it("sends the finished run to the parent with the status update that ends it", async () => {
+    const h = child("parent-1");
+    await h.service.transition("completed");
+    const [body] = await h.sentBodies();
+    expect(body).toMatchObject({ status: "completed", result: report });
+  });
+
+  it("reports nothing for a session without a parent, or a cancel", async () => {
+    const topLevel = child(null);
+    await topLevel.service.transition("completed");
+    expect(topLevel.describeRun).not.toHaveBeenCalled();
+
+    const cancelled = child("parent-1");
+    await cancelled.service.cancel(() => {});
+    const [body] = await cancelled.sentBodies();
+    expect(body.status).toBe("cancelled");
+    expect(body).not.toHaveProperty("result");
+    expect(cancelled.describeRun).not.toHaveBeenCalled();
+  });
+
+  it("still sends the status update when the run cannot be described", async () => {
+    const h = child(
+      "parent-1",
+      vi.fn((): typeof report => {
+        throw new Error("storage read failed");
+      })
+    );
+    await h.service.transition("failed");
+    const [body] = await h.sentBodies();
+    expect(body.status).toBe("failed");
+    expect(body).not.toHaveProperty("result");
+  });
+});
