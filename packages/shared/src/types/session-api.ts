@@ -149,12 +149,13 @@ export type CallbackContext = z.infer<typeof callbackContextSchema>;
 
 /**
  * Sources a public prompt caller may assert. "automation" decides who opens a
- * PR, and it, "agent" and "child_result" are minted only on internal paths.
+ * PR, and it, "agent", "child_result" and "session_message" are minted only on internal paths.
  */
 export const publicPromptSourceSchema = messageSourceSchema.exclude([
   "automation",
   "agent",
   "child_result",
+  "session_message",
 ]);
 
 export const sendPromptRequestSchema = z

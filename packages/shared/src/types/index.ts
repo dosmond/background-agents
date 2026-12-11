@@ -108,6 +108,29 @@ export {
 export type { ChildSessionKind, ChildRunOutcome, ChildResultOrigin } from "./child-results";
 
 export {
+  MAX_SESSION_MESSAGE_BYTES,
+  MAX_SESSION_MESSAGES_PER_PAIR,
+  SESSION_MESSAGE_LOOP_WINDOW_MS,
+  SESSION_MESSAGE_ERROR_CODES,
+  SESSION_MESSAGE_MODES,
+  DEFAULT_SESSION_MESSAGE_MODE,
+  sessionMessageOriginSchema,
+  sessionMessageModeSchema,
+  sessionMessagePreferencesSchema,
+  sendSessionMessageResponseSchema,
+  sessionMessageRequestId,
+  sanitizeSessionMessageText,
+  checkSessionMessageBody,
+} from "./session-messages";
+export type {
+  SessionMessageOrigin,
+  SessionMessageSender,
+  SessionMessageMode,
+  SessionMessagePreferences,
+  SendSessionMessageResponse,
+} from "./session-messages";
+
+export {
   teamRoleSchema,
   teamJoinPolicySchema,
   sessionVisibilitySchema,

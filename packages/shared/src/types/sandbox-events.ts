@@ -5,6 +5,7 @@ import { sessionDiffBaselineRepositorySchema } from "./session-diffs";
 import { resolvedSessionAttachmentsSchema } from "./session-attachments";
 import { githubAutofixOriginSchema } from "./github-autofix";
 import { childResultOriginSchema } from "./child-results";
+import { sessionMessageOriginSchema } from "./session-messages";
 
 const recordSchema = z.record(z.string(), z.unknown());
 const gitSyncStatusSchema = z.enum(["pending", "in_progress", "completed", "failed"]);
@@ -339,6 +340,8 @@ const nonArtifactSandboxEventSchemas = [
     origin: githubAutofixOriginSchema.optional(),
     /** Set when the message is a finished child's result rather than a prompt someone wrote. */
     childResult: childResultOriginSchema.optional(),
+    /** Set when another session's agent, or a person through the API, sent the message. */
+    sessionMessage: sessionMessageOriginSchema.optional(),
   }),
 ] as const;
 

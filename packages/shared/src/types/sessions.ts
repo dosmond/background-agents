@@ -63,6 +63,8 @@ export const messageSourceSchema = z.enum([
   "agent",
   // A finished owned child's result, queued into its parent by the control plane.
   "child_result",
+  // A message another session (or a person, through the API) sent this one.
+  "session_message",
 ]);
 export type MessageSource = z.infer<typeof messageSourceSchema>;
 
