@@ -30,6 +30,7 @@ import {
 import {
   DEFAULT_CHILD_TRAJECTORY_EVENT_LIMIT,
   type CreateSessionRequest,
+  sandboxBackendSchema,
   type SendPromptRequest,
 } from "@open-inspect/shared/types/session-api";
 import { sessionVisibilitySchema } from "@open-inspect/shared/types/teams";
@@ -288,18 +289,22 @@ export const TOOLS: ToolDefinition[] = [
     scopes: ["sessions.create", "sessions.read", "sessions.collaborate"],
     alternatives: "repositories.use or environments.use for its target",
     targetNeeds: (_client, args) => ({
-      needed: targetUse({
-        repository: args.repo_owner !== undefined,
-        environment: args.environment_id !== undefined,
-      }),
+      needed: [
+        ...targetUse({
+          repository: args.repo_owner !== undefined,
+          environment: args.environment_id !== undefined,
+        }),
+        ...(args.sandbox_backend === "local" ? (["sessions.local_start"] as const) : []),
+      ],
       lookUp: [],
     }),
     title: "Start a session",
     readOnly: false,
     description:
       "Start a new coding session as the token's owner and send it its first prompt. The agent " +
-      "runs in a cloud sandbox and can change code, run commands, push branches, and open pull " +
-      "requests in the target repository. To hand off local work, push a branch and pass it as " +
+      "runs in a cloud sandbox, or on the owner's own computer with sandbox_backend local, and " +
+      "can change code, run commands, push branches, and open pull requests in the target " +
+      "repository. To hand off local work, push a branch and pass it as " +
       "branch so the session starts from it. Returns the sessionId, the queued prompt, and url, " +
       `${WEB_URL_DESCRIPTION}; follow progress with ` +
       "get_session and get_session_events, and steer with send_prompt. Target one repository " +
@@ -353,10 +358,18 @@ export const TOOLS: ToolDefinition[] = [
         .min(1)
         .optional()
         .describe("Reasoning effort, one of the model's reasoningEfforts from list_models"),
+      sandbox_backend: sandboxBackendSchema
+        .optional()
+        .describe(
+          "Where the agent runs. cloud (the default) is a sandbox in the cloud. local is the " +
+            "owner's own computer, through the desktop app, which must be open and signed in; it " +
+            "needs sessions.local_start, starts private, and only the owner can prompt it."
+        ),
     },
     run: async (client, args) => {
       const created = z.object({ sessionId: z.string().min(1) }).safeParse(
         await client.post("/sessions", {
+          sandboxBackend: args.sandbox_backend,
           repoOwner: args.repo_owner,
           repoName: args.repo_name,
           branch: args.branch,
