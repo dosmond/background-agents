@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   LOCAL_COMMAND_TTL_MS,
   LOCAL_HOST_ONLINE_WINDOW_MS,
+  LOCAL_HOST_SEEN_REFRESH_MS,
   LocalSandboxHostStore,
 } from "../../src/sandbox/local/host-store";
 import { initSession, queryDO, waitForSandboxStatus } from "./helpers";
@@ -48,6 +49,28 @@ describe("POST /local-host/check-in", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ commands: [launch("a")] });
     await expect(new LocalSandboxHostStore(env.DB).isOnline(OWNER)).resolves.toBe(true);
+  });
+
+  it("audits a refused check-in but not an allowed one, which the computer repeats every few seconds", async () => {
+    const audited = async () =>
+      (
+        await env.DB.prepare(
+          `SELECT COUNT(*) AS n FROM authorization_audit_events WHERE resource_id = '/local-host/check-in'`
+        ).first<{ n: number }>()
+      )?.n;
+    const before = await audited();
+
+    await withToken(await issueToken(OWNER, ["sessions.sandbox_access"]), "/local-host/check-in", {
+      method: "POST",
+      body: HOST,
+    });
+    await expect(audited()).resolves.toBe(before);
+
+    await withToken(await issueToken(OWNER, ["sessions.read"]), "/local-host/check-in", {
+      method: "POST",
+      body: HOST,
+    });
+    await expect(audited()).resolves.toBe((before ?? 0) + 1);
   });
 
   it("refuses a token without sandbox access", async () => {
@@ -169,6 +192,32 @@ describe("LocalSandboxHostStore", () => {
     now += LOCAL_COMMAND_TTL_MS;
 
     await expect(store.checkIn(OWNER, HOST)).resolves.toEqual([]);
+  });
+
+  it("rewrites the last check-in time only once it is stale, so a computer stays online", async () => {
+    let now = 1_000;
+    const store = new LocalSandboxHostStore(env.DB, () => now);
+    const lastSeen = async () =>
+      (
+        await env.DB.prepare(`SELECT last_seen_at FROM local_sandbox_hosts WHERE user_id = ?`)
+          .bind(OWNER)
+          .first<{ last_seen_at: number }>()
+      )?.last_seen_at;
+
+    await store.checkIn(OWNER, HOST);
+    now += LOCAL_HOST_SEEN_REFRESH_MS - 1;
+    await store.checkIn(OWNER, HOST);
+    await expect(lastSeen()).resolves.toBe(1_000);
+
+    await store.checkIn(OWNER, { ...HOST, runnerVersion: "0.2.0" });
+    await expect(lastSeen()).resolves.toBe(now);
+
+    const refreshedAt = now;
+    now += LOCAL_HOST_SEEN_REFRESH_MS;
+    await store.checkIn(OWNER, { ...HOST, runnerVersion: "0.2.0" });
+    await expect(lastSeen()).resolves.toBe(now);
+    expect(now - refreshedAt).toBeLessThan(LOCAL_HOST_ONLINE_WINDOW_MS);
+    await expect(store.isOnline(OWNER)).resolves.toBe(true);
   });
 
   it("counts a computer online only shortly after it checked in", async () => {

@@ -162,12 +162,17 @@ export function permissionRequirement(permission: PermissionId): RouteAuthorizat
 /** Require an active user with a global permission, optionally allowing service actors. */
 export function requirePermission(
   permission: PermissionId,
-  options?: { service?: "actor" | "deny"; actorlessGrants?: readonly ActorlessServiceGrant[] }
+  options?: {
+    service?: "actor" | "deny";
+    actorlessGrants?: readonly ActorlessServiceGrant[];
+    /** Overrides whether an allowed request is audited; denials are always audited. */
+    auditAllowed?: boolean;
+  }
 ): RouteAuthorization {
   return {
     kind: "active-user",
     allOf: [permissionRequirement(permission)],
-    auditAllowed: AUDITED_ALLOWED_PERMISSIONS.has(permission),
+    auditAllowed: options?.auditAllowed ?? AUDITED_ALLOWED_PERMISSIONS.has(permission),
     service:
       options?.service === "deny"
         ? { kind: "deny" }

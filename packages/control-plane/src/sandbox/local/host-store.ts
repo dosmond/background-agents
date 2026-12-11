@@ -2,6 +2,12 @@ import type { SqlDatabase } from "../../db/sql-database";
 
 /** A computer counts as online for this long after it last checked in. */
 export const LOCAL_HOST_ONLINE_WINDOW_MS = 30_000;
+/**
+ * How stale `last_seen_at` may get before a check-in rewrites it. The computer checks in every few
+ * seconds; refreshing on each one spent most of D1's free daily write allowance. Kept well inside
+ * LOCAL_HOST_ONLINE_WINDOW_MS so a computer that keeps checking in never looks offline.
+ */
+export const LOCAL_HOST_SEEN_REFRESH_MS = 15_000;
 /** How long a request waits for the computer to collect it; matches the bootstrap token's life. */
 export const LOCAL_COMMAND_TTL_MS = 15 * 60_000;
 /** Longest host name stored; the desktop app sends the computer's name. */
@@ -87,13 +93,17 @@ export class LocalSandboxHostStore {
            ON CONFLICT (user_id) DO UPDATE SET
              name = excluded.name,
              runner_version = excluded.runner_version,
-             last_seen_at = excluded.last_seen_at`
+             last_seen_at = excluded.last_seen_at
+           WHERE local_sandbox_hosts.last_seen_at <= ?
+              OR local_sandbox_hosts.name IS NOT excluded.name
+              OR local_sandbox_hosts.runner_version IS NOT excluded.runner_version`
         )
         .bind(
           userId,
           host.name.slice(0, HOST_NAME_MAX_LENGTH),
           host.runnerVersion.slice(0, RUNNER_VERSION_MAX_LENGTH),
-          now
+          now,
+          now - LOCAL_HOST_SEEN_REFRESH_MS
         ),
       this.db
         .prepare(`DELETE FROM local_sandbox_commands WHERE user_id = ? AND expires_at <= ?`)

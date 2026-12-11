@@ -67,8 +67,13 @@ localHostRoutes.post(
   admit({
     ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
     // Receiving a launch hands the computer the session's environment, which sandbox access
-    // already exposes through a cloud sandbox's terminal.
-    authorization: requirePermission("sessions.sandbox_access", { service: "deny" }),
+    // already exposes through a cloud sandbox's terminal. The computer polls this every few
+    // seconds, so an allowed check-in is not audited (a denial still is); each launch it collects
+    // was audited when the session that queued it was created.
+    authorization: requirePermission("sessions.sandbox_access", {
+      service: "deny",
+      auditAllowed: false,
+    }),
     personalAccessTokens: "accept",
     cacheControl: "private, no-store",
   }),
