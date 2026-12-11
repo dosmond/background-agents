@@ -124,6 +124,14 @@ describe("ClaudeUsageIndicator", () => {
     expect(screen.getByText("62% used")).toBeInTheDocument();
     expect(screen.getByText("18% used")).toBeInTheDocument();
     expect(screen.getByText(/^Resets in /)).toBeInTheDocument();
+    expect(screen.queryByText(/from rate-limit headers/)).not.toBeInTheDocument();
+  });
+
+  it("notes a reading taken from rate-limit headers", async () => {
+    mocks.usage = { ...available(30, 5), source: "rate_limit_headers" };
+    render(<ClaudeUsageIndicator />);
+    fireEvent.click(screen.getByRole("button", { name: /Claude usage/ }));
+    expect(await screen.findByText(/from rate-limit headers/)).toBeInTheDocument();
   });
 
   it("asks for a reconnect when the credential is no longer usable", async () => {

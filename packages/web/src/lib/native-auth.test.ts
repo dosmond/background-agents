@@ -81,6 +81,8 @@ describe("mobileAuthConfig", () => {
     // Starting sessions on the person's own computer, without being able to pose as it.
     expect(config.scope.split(" ")).toContain("sessions.local_start");
     expect(config.scope.split(" ")).not.toContain("sessions.sandbox_access");
+    // The usage rings.
+    expect(config.scope.split(" ")).toContain("provider_accounts.read");
   });
 });
 

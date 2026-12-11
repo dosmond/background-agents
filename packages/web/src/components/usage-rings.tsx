@@ -258,6 +258,7 @@ export function ClaudeUsageIndicator({ side = "right" }: { side?: "right" | "top
               {new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(
                 usage.fetchedAt
               )}
+              {usage.source === "rate_limit_headers" ? " · from rate-limit headers" : ""}
             </p>
           )}
         </div>
