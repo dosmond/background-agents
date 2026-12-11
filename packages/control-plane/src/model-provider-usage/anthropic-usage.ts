@@ -24,12 +24,6 @@ export const ANTHROPIC_USAGE_TIMEOUT_MS = 10_000;
 export const ANTHROPIC_MESSAGES_URL = `${ANTHROPIC_API_BASE_URL}/v1/messages`;
 /** The cheapest current model: the probe only needs the response headers. */
 export const ANTHROPIC_RATE_LIMIT_PROBE_MODEL = "claude-haiku-5-5";
-/**
- * Anthropic accepts a subscription OAuth token on the Messages API only for
- * Claude Code's requests, which it recognizes by this system prompt.
- */
-export const CLAUDE_CODE_SYSTEM_PROMPT =
-  "You are Claude Code, Anthropic's official CLI for Claude.";
 
 export interface AnthropicUsage {
   fiveHour: ProviderUsageWindow | null;
@@ -211,7 +205,6 @@ export async function fetchAnthropicRateLimitUsage(
       body: JSON.stringify({
         model: ANTHROPIC_RATE_LIMIT_PROBE_MODEL,
         max_tokens: 1,
-        system: CLAUDE_CODE_SYSTEM_PROMPT,
         messages: [{ role: "user", content: "hi" }],
       }),
       signal: AbortSignal.timeout(ANTHROPIC_USAGE_TIMEOUT_MS),
