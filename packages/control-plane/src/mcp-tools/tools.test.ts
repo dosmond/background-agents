@@ -212,6 +212,18 @@ describe("create_session", () => {
     expect(JSON.parse(JSON.stringify(body))).toEqual({ environmentId: "env_1" });
   });
 
+  it("asks for a session on the owner's computer", async () => {
+    const { client, post } = fakeClient({
+      post: (path) =>
+        path === "/sessions" ? { sessionId: "sess_1", status: "created" } : { messageId: "m" },
+    });
+
+    await tool("create_session").run(client, { prompt: "Investigate", sandbox_backend: "local" });
+
+    const [, body] = post.mock.calls[0];
+    expect(JSON.parse(JSON.stringify(body))).toEqual({ sandboxBackend: "local" });
+  });
+
   /** A create that succeeds, then a first prompt that fails with `failure`. */
   function createThenPromptFails(failure: Error) {
     return fakeClient({
@@ -1103,6 +1115,9 @@ describe("tool scopes", () => {
     await expect(
       create.needs(client, { prompt: "x", environment_id: "env_1" }, [])
     ).resolves.toEqual({ needed: [...base, "environments.use"], lookUp: [] });
+    await expect(
+      create.needs(client, { prompt: "x", sandbox_backend: "local" }, [])
+    ).resolves.toEqual({ needed: [...base, "sessions.local_start"], lookUp: [] });
 
     const automation = TOOLS.find((tool) => tool.name === "create_automation")!;
     await expect(
