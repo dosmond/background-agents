@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(287);
+    expect(routes).toHaveLength(288);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(221);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(287);
+    expect(new Set(paths).size).toBe(222);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(288);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -166,6 +166,16 @@ describe("route policy table", () => {
     expect(route?.authorization).toMatchObject({
       kind: "active-user",
       allOf: [{ permission: "analytics.read" }],
+    });
+  });
+
+  it("gates subscription usage with provider_accounts.read for human users only", () => {
+    const route = routeFor("GET", "/model-provider-usage/anthropic");
+    expect(route?.authentication.kind).toBe("user");
+    expect(route?.cacheControl).toBe("private, no-store");
+    expect(route?.authorization).toMatchObject({
+      kind: "active-user",
+      allOf: [{ kind: "permission", permission: "provider_accounts.read" }],
     });
   });
 
@@ -664,6 +674,7 @@ describe("route policy table", () => {
     ],
     ["DELETE", `/model-provider-accounts/anthropic/authorization-codes/${"0".repeat(64)}`, "user"],
     ["GET", "/model-provider-account-defaults", "user"],
+    ["GET", "/model-provider-usage/anthropic", "user"],
     ["PUT", "/model-provider-account-defaults/openai", "user"],
     ["PUT", "/model-provider-account-defaults/anthropic/api-key", "user"],
     ["POST", "/model-providers/anthropic/api-keys", "user"],

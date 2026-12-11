@@ -691,4 +691,74 @@ describe("ModelProviderAccountBroker", () => {
     expect(stores.accounts.getById).toHaveBeenCalledTimes(1);
     expect(stores.credentials.readCredentialState).not.toHaveBeenCalled();
   });
+
+  describe("peekAccess", () => {
+    function expectNoWrites(stores: ModelProviderAccountBrokerStores) {
+      expect(stores.accounts.touchLastUsed).not.toHaveBeenCalled();
+      expect(stores.credentials.tryBeginExchange).not.toHaveBeenCalled();
+      expect(stores.credentials.completeExchange).not.toHaveBeenCalled();
+      expect(stores.atomicWriter.fenceExchangeAndRequireReconnect).not.toHaveBeenCalled();
+    }
+
+    it("returns a usable stored token without touching last use", async () => {
+      const { broker, stores, refresh } = setup({
+        credentialStates: [
+          state({
+            payload: {
+              refreshToken: "refresh",
+              accessToken: "stored",
+              accessTokenExpiresAt: NOW + 3_600_000,
+            },
+            credentialVersion: 4,
+          }),
+        ],
+      });
+      await expect(broker.peekAccess("account-1", "openai")).resolves.toMatchObject({
+        accessToken: "stored",
+        credentialVersion: 4,
+      });
+      expect(refresh).not.toHaveBeenCalled();
+      expectNoWrites(stores);
+    });
+
+    it("returns null instead of refreshing an expiring or in-flight credential", async () => {
+      const expiring = setup({
+        credentialStates: [
+          state({
+            payload: { refreshToken: "refresh", accessToken: "old", accessTokenExpiresAt: NOW + 1 },
+          }),
+        ],
+      });
+      await expect(expiring.broker.peekAccess("account-1", "openai")).resolves.toBeNull();
+      expect(expiring.refresh).not.toHaveBeenCalled();
+      expectNoWrites(expiring.stores);
+
+      const inFlight = setup({
+        credentialStates: [
+          state({
+            payload: {
+              refreshToken: "refresh",
+              accessToken: "old",
+              accessTokenExpiresAt: NOW + 3_600_000,
+            },
+            exchangeState: "in_flight",
+            exchangeOwner: "other",
+            exchangeStartedAt: NOW,
+          }),
+        ],
+      });
+      await expect(inFlight.broker.peekAccess("account-1", "openai")).resolves.toBeNull();
+      expectNoWrites(inFlight.stores);
+    });
+
+    it("rejects an inactive account like getAccess", async () => {
+      const { broker, stores } = setup({
+        providerAccount: account({ status: "reconnect_required" }),
+      });
+      await expect(broker.peekAccess("account-1", "openai")).rejects.toMatchObject({
+        code: "account_inactive",
+      });
+      expectNoWrites(stores);
+    });
+  });
 });

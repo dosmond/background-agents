@@ -44,6 +44,7 @@ import { useSessionFolders } from "@/hooks/use-session-folders";
 import { arrangeSessionsInFolders } from "@/lib/session-folders";
 import { MarkAllReadButton } from "@/components/mark-all-read-button";
 import { UserMenu } from "@/components/sidebar-user-menu";
+import { ClaudeUsageIndicator } from "@/components/usage-rings";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
 import { buildSessionsHref } from "@/lib/session-discovery";
 import { useActiveTeam } from "@/hooks/use-active-team";
@@ -708,8 +709,11 @@ export function SessionSidebar({
       </div>
 
       {isDrawer && (
-        <div className="border-t border-border-muted px-2 py-1.5">
-          <UserMenu user={authSession?.user} />
+        <div className="flex items-center gap-1 border-t border-border-muted px-2 py-1.5">
+          <div className="min-w-0 flex-1">
+            <UserMenu user={authSession?.user} />
+          </div>
+          <ClaudeUsageIndicator side="top" />
         </div>
       )}
 

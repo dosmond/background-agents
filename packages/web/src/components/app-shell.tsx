@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ComponentType, ReactNode } from "react";
 import { PRIMARY_APP_DESTINATIONS, SETTINGS_DESTINATION } from "@/components/app-destinations";
 import { UserMenu } from "@/components/sidebar-user-menu";
+import { ClaudeUsageIndicator } from "@/components/usage-rings";
 import { HomeIcon, PlusIcon, SearchIcon, SidebarIcon } from "@/components/ui/icons";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
@@ -104,6 +105,7 @@ export function AppRail({ onNavigate }: { onNavigate?: RailNavigationGuard }) {
           />
         ))}
         <div className="mt-auto flex flex-col items-center gap-1.5">
+          <ClaudeUsageIndicator side="right" />
           <RailLink
             href={SETTINGS_DESTINATION.href}
             label={SETTINGS_DESTINATION.label}

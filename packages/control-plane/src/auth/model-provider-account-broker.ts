@@ -122,6 +122,38 @@ export class ModelProviderAccountBroker {
     return access;
   }
 
+  /**
+   * The account's current access token when it can be used as stored, without
+   * any write: no last-used touch, no refresh, no fence. Null when the token
+   * would need a refresh (or one is in flight); account and credential
+   * problems throw the same errors as `getAccess`. For read-only callers such
+   * as usage displays, which must not count as use or rotate credentials.
+   */
+  async peekAccess(
+    accountId: string,
+    expectedProvider: ModelProviderId
+  ): Promise<ProviderAccess | null> {
+    const account = await this.requireUsableAccount(accountId, expectedProvider);
+    const adapter = this.registry.get(expectedProvider);
+    if (!adapter) {
+      throw new ModelProviderAccountBrokerError(
+        "provider_unavailable",
+        `Provider account adapter unavailable for ${expectedProvider}`
+      );
+    }
+    const state = await this.readState(accountId, expectedProvider);
+    const credential = this.parseCredential(adapter, state);
+    const cached = adapter.cachedAccess(credential);
+    if (
+      state.exchangeState !== "idle" ||
+      !cached ||
+      cached.accessTokenExpiresAt - this.now() <= adapter.refreshBufferMs
+    ) {
+      return null;
+    }
+    return this.toAccess(account, adapter, credential, cached, state.credentialVersion);
+  }
+
   private async resolveAccess(
     accountId: string,
     expectedProvider: ModelProviderId,
