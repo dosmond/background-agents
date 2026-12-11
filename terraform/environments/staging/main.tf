@@ -12,6 +12,7 @@ module "environment" {
   cloudflare_api_token             = var.cloudflare_api_token
   cloudflare_account_id            = var.cloudflare_account_id
   cloudflare_worker_subdomain      = var.cloudflare_worker_subdomain
+  control_plane_custom_domain      = var.control_plane_custom_domain
   vercel_api_token                 = var.vercel_api_token
   vercel_team_id                   = var.vercel_team_id
   modal_token_id                   = var.modal_token_id

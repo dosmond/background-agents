@@ -18,6 +18,12 @@ variable "cloudflare_worker_subdomain" {
   type        = string
 }
 
+variable "control_plane_custom_domain" {
+  description = "Custom hostname attached to the control plane Worker (the deploy's CONTROL_PLANE_CUSTOM_DOMAIN), or empty. Sandboxes may call back on it, so Modal allows it alongside the workers.dev host."
+  type        = string
+  default     = ""
+}
+
 variable "vercel_api_token" {
   description = "Vercel API token (required only when web_platform = 'vercel'). Do NOT set to empty string — the Vercel provider validates this on init even when no Vercel resources are created. Leave unset to use the built-in dummy token for Cloudflare-only deployments."
   type        = string
