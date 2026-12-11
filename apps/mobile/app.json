@@ -2,7 +2,7 @@
   "expo": {
     "name": "Danstack AI",
     "slug": "danstack-ai",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "danstack",
@@ -36,7 +36,14 @@
           "imageWidth": 76
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#1A1B26",
+          "defaultChannel": "sessions"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

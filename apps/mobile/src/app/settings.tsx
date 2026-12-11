@@ -42,6 +42,11 @@ export default function SettingsScreen() {
         <Row label="Server" value={host} />
       </View>
 
+      <Text style={styles.section}>THIS DEVICE</Text>
+      <View style={styles.card}>
+        <Row label="Notifications" onPress={() => router.push("/notifications")} />
+      </View>
+
       <Text style={styles.section}>ON THE WEB</Text>
       <View style={styles.card}>
         <Row label="Model providers" onPress={() => openWeb("/settings?tab=model-providers")} />

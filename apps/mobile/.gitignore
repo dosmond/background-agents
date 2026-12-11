@@ -41,3 +41,6 @@ example
 # generated native folders
 /ios
 /android
+
+# Firebase config for Android push (see README, "Push notifications"); EAS gets it as a file variable
+google-services.json

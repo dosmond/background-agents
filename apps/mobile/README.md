@@ -81,6 +81,45 @@ eas build --platform android --profile preview   # APK to install from the build
 eas build --platform ios --profile production    # needs an Apple Developer account
 ```
 
+### Push notifications
+
+The control plane notifies a session's owner on their phone when the agent needs them, a session
+fails, or a pull request is opened (and, if turned on, when a turn finishes). Each person picks the
+kinds under **Settings → Notifications**; tapping a notification opens its session. The app
+registers the phone after sign-in and removes it on sign-out. Notifications are sent through Expo's
+push service, which delivers to Android through Firebase Cloud Messaging (FCM), so a build needs a
+one-time Firebase setup before Android can receive anything:
+
+1. In the [Firebase console](https://console.firebase.google.com), create a project (or use an
+   existing one) and add an **Android app** with the package name `me.danstack.agents` (the
+   `android.package` in `app.json`).
+2. Download that app's `google-services.json`. It identifies the Firebase project; it is not a
+   secret in the strict sense, but it is kept out of git (`.gitignore`).
+3. Give it to EAS builds as a file environment variable named `GOOGLE_SERVICES_JSON`, for each
+   environment you build (`preview`, `production`):
+
+   ```bash
+   eas env:create --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json \
+     --environment preview --visibility secret
+   ```
+
+   `app.config.ts` points `android.googleServicesFile` at that file during the build. For a local
+   build, put the file at `apps/mobile/google-services.json` (ignored by git) and run with
+   `GOOGLE_SERVICES_JSON=./google-services.json`.
+
+4. Let Expo send through FCM: in Firebase, **Project settings → Service accounts → Generate new
+   private key**, then upload that JSON to EAS with `eas credentials` (Android → the build profile →
+   **Google Service Account → Manage your Google Service Account Key for Push Notifications (FCM
+   V1)**). Delete the downloaded key afterwards; EAS keeps it.
+5. Make a new build (`eas build --platform android --profile preview`). Adding `expo-notifications`
+   is a native change, so an over-the-air update does not bring push to an existing build.
+
+Optional: if you turn on **Enhanced security for push notifications** in the Expo project settings,
+create an Expo access token and set it as the control plane's `EXPO_ACCESS_TOKEN` secret (in the
+deploy settings, or the `EXPO_ACCESS_TOKEN` GitHub secret for the deploy workflows).
+
+Push notifications do not work in Expo Go on Android or in a simulator; use a build on a phone.
+
 ### Over-the-air updates
 
 Builds check for updates when they start, using EAS Update. Changes to JavaScript and assets reach
