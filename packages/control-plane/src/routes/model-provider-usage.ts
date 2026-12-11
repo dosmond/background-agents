@@ -3,6 +3,10 @@
  * subscription's rate-limit windows has been used. Only `anthropic` (Claude
  * subscriptions) is supported. The response carries percentages and reset
  * times, never a token. Reads only: see `ProviderUsageService`.
+ *
+ * Personal access tokens are accepted so the native apps can show the same
+ * rings; the route still requires `provider_accounts.read`, which a grant
+ * can withhold.
  */
 
 import { Hono } from "hono";
@@ -14,7 +18,10 @@ import { ModelProviderAccountStore } from "../db/model-provider-accounts";
 import { ProviderCredentialStore } from "../db/provider-account-credentials";
 import { ProviderDefaultStore } from "../db/provider-account-defaults";
 import { createLogger } from "../logger";
-import { fetchAnthropicUsage } from "../model-provider-usage/anthropic-usage";
+import {
+  fetchAnthropicRateLimitUsage,
+  fetchAnthropicUsage,
+} from "../model-provider-usage/anthropic-usage";
 import { ProviderUsageCache, ProviderUsageService } from "../model-provider-usage/service";
 import { admit, dispatch } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
@@ -33,6 +40,7 @@ modelProviderUsageRoutes.get(
     ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
     cacheControl: "private, no-store",
     authorization: requirePermission("provider_accounts.read"),
+    personalAccessTokens: "accept",
   }),
   (c) =>
     dispatch(c, async (_request, env, params, ctx) => {
@@ -57,6 +65,7 @@ modelProviderUsageRoutes.get(
         ),
         cache: usageCache,
         fetchUsage: (token) => fetchAnthropicUsage(token),
+        fetchRateLimitUsage: (token) => fetchAnthropicRateLimitUsage(token),
         now: () => Date.now(),
       });
       try {

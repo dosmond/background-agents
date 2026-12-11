@@ -177,6 +177,8 @@ describe("route policy table", () => {
       kind: "active-user",
       allOf: [{ kind: "permission", permission: "provider_accounts.read" }],
     });
+    // The native apps show the rings too; the permission still gates a token.
+    expect(route?.personalAccessTokens).toBe("accept");
   });
 
   it("gates collaborator candidates on always-enforced human session management", () => {
@@ -1042,6 +1044,7 @@ describe("personal access token reach", () => {
         "GET /local-host/status",
         "GET /me/teams",
         "GET /model-preferences",
+        "GET /model-provider-usage/:provider",
         "GET /notification-preferences",
         "GET /repos",
         "GET /sessions",

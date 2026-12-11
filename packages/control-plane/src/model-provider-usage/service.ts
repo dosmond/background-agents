@@ -5,10 +5,16 @@
  * token is taken as stored (the broker's write-free `peekAccess`), and the
  * provider's answer is cached in memory per account and credential version.
  * Nothing here writes to D1 or KV, so polling it costs no storage writes.
+ *
+ * The usage endpoint is tried first. When it refuses the token (a Claude
+ * setup token is inference-only), the reading comes from the rate-limit
+ * headers of a one-token Messages request instead, and the refusal is
+ * remembered for the credential version so later reads go straight there.
  */
 
 import type {
   ProviderUsageResponse,
+  ProviderUsageSource,
   ProviderUsageUnavailableReason,
 } from "@open-inspect/shared/types/provider-usage";
 import {
@@ -21,7 +27,7 @@ import type {
 } from "../db/model-provider-accounts";
 import type { ProviderDefaultStore } from "../db/provider-account-defaults";
 import { createLogger } from "../logger";
-import type { AnthropicUsageFetchResult } from "./anthropic-usage";
+import type { AnthropicUsage, AnthropicUsageFetchResult } from "./anthropic-usage";
 
 const logger = createLogger("model-provider-usage");
 
@@ -34,6 +40,13 @@ export const USAGE_RATE_LIMITED_CACHE_TTL_MS = 5 * 60_000;
  * includes the version, so a reconnect is seen immediately.
  */
 export const USAGE_REFUSED_CACHE_TTL_MS = 30 * 60_000;
+/**
+ * How long a reading from rate-limit headers is reused. Each one costs a
+ * (one-token) request against the subscription, so it is read less often.
+ */
+export const USAGE_RATE_LIMIT_HEADERS_CACHE_TTL_MS = 5 * 60_000;
+/** How long the usage endpoint's refusal of a credential version is remembered. */
+export const USAGE_API_REFUSAL_MEMORY_MS = 6 * 60 * 60_000;
 /** Bounds memory; a single-tenant deployment has a handful of accounts. */
 const USAGE_CACHE_MAX_ENTRIES = 64;
 
@@ -49,6 +62,8 @@ interface CacheEntry {
 export class ProviderUsageCache {
   private readonly entries = new Map<string, CacheEntry>();
   private readonly inflight = new Map<string, Promise<CacheEntry>>();
+  /** Keys whose token the usage endpoint refused, with when to try it again. */
+  private readonly usageApiRefusals = new Map<string, number>();
 
   async getOrLoad(
     key: string,
@@ -73,9 +88,29 @@ export class ProviderUsageCache {
     return entry.value;
   }
 
+  /** Whether the usage endpoint refused this key's token recently enough to skip it. */
+  usageApiRefused(key: string, now: number): boolean {
+    const until = this.usageApiRefusals.get(key);
+    if (until === undefined) return false;
+    if (until > now) return true;
+    this.usageApiRefusals.delete(key);
+    return false;
+  }
+
+  rememberUsageApiRefusal(key: string, until: number): void {
+    this.usageApiRefusals.delete(key);
+    this.usageApiRefusals.set(key, until);
+    while (this.usageApiRefusals.size > USAGE_CACHE_MAX_ENTRIES) {
+      const oldest = this.usageApiRefusals.keys().next().value;
+      if (oldest === undefined) break;
+      this.usageApiRefusals.delete(oldest);
+    }
+  }
+
   clear(): void {
     this.entries.clear();
     this.inflight.clear();
+    this.usageApiRefusals.clear();
   }
 }
 
@@ -84,12 +119,30 @@ export interface ProviderUsageServiceDependencies {
   defaults: Pick<ProviderDefaultStore, "get">;
   broker: Pick<ModelProviderAccountBroker, "peekAccess">;
   cache: ProviderUsageCache;
+  /** The usage endpoint. */
   fetchUsage: (accessToken: string) => Promise<AnthropicUsageFetchResult>;
+  /** The rate-limit headers of a one-token Messages request: the fallback. */
+  fetchRateLimitUsage: (accessToken: string) => Promise<AnthropicUsageFetchResult>;
   now: () => number;
 }
 
 function unavailable(reason: ProviderUsageUnavailableReason): ProviderUsageResponse {
   return { status: "unavailable", provider: "anthropic", reason };
+}
+
+function available(
+  usage: AnthropicUsage,
+  source: ProviderUsageSource,
+  fetchedAt: number
+): ProviderUsageResponse {
+  return {
+    status: "available",
+    provider: "anthropic",
+    fiveHour: usage.fiveHour,
+    sevenDay: usage.sevenDay,
+    source,
+    fetchedAt,
+  };
 }
 
 export class ProviderUsageService {
@@ -117,54 +170,91 @@ export class ProviderUsageService {
     if (!access) return unavailable("reconnect_required");
 
     const token = access.accessToken;
-    return this.deps.cache.getOrLoad(
-      `anthropic:${account.id}:${access.credentialVersion}`,
-      this.deps.now(),
-      async () => {
-        const result = await this.deps.fetchUsage(token);
-        const now = this.deps.now();
-        switch (result.kind) {
-          case "ok":
-            return {
-              value: {
-                status: "available",
-                provider: "anthropic",
-                fiveHour: result.usage.fiveHour,
-                sevenDay: result.usage.sevenDay,
-                fetchedAt: now,
-              },
-              expiresAt: now + USAGE_CACHE_TTL_MS,
-            };
-          case "rate_limited":
-            return {
-              value: unavailable("rate_limited"),
-              expiresAt: now + USAGE_RATE_LIMITED_CACHE_TTL_MS,
-            };
-          case "unauthorized":
-          case "insufficient_scope":
-            logger.info("provider_usage.refused", {
-              event: "provider_usage.refused",
-              provider: "anthropic",
-              provider_account_id: account.id,
-              reason: result.kind,
-            });
-            return {
-              value: unavailable(
-                result.kind === "unauthorized" ? "reconnect_required" : "insufficient_scope"
-              ),
-              expiresAt: now + USAGE_REFUSED_CACHE_TTL_MS,
-            };
-          case "upstream_error":
-            logger.warn("provider_usage.upstream_error", {
-              event: "provider_usage.upstream_error",
-              provider: "anthropic",
-              provider_account_id: account.id,
-              status: result.status ?? null,
-            });
-            return { value: unavailable("upstream_error"), expiresAt: now + USAGE_CACHE_TTL_MS };
-        }
+    const key = `anthropic:${account.id}:${access.credentialVersion}`;
+    return this.deps.cache.getOrLoad(key, this.deps.now(), async () => {
+      if (this.deps.cache.usageApiRefused(key, this.deps.now())) {
+        return this.loadFromRateLimitHeaders(account.id, token);
       }
-    );
+      const result = await this.deps.fetchUsage(token);
+      const now = this.deps.now();
+      switch (result.kind) {
+        case "ok":
+          return {
+            value: available(result.usage, "usage_api", now),
+            expiresAt: now + USAGE_CACHE_TTL_MS,
+          };
+        case "rate_limited":
+          return {
+            value: unavailable("rate_limited"),
+            expiresAt: now + USAGE_RATE_LIMITED_CACHE_TTL_MS,
+          };
+        case "unauthorized":
+        case "insufficient_scope":
+          // The usage endpoint wants more than inference; the Messages API decides whether the
+          // token itself still works.
+          logger.info("provider_usage.usage_api_refused", {
+            event: "provider_usage.usage_api_refused",
+            provider: "anthropic",
+            provider_account_id: account.id,
+            reason: result.kind,
+          });
+          this.deps.cache.rememberUsageApiRefusal(key, now + USAGE_API_REFUSAL_MEMORY_MS);
+          return this.loadFromRateLimitHeaders(account.id, token);
+        case "upstream_error":
+          logger.warn("provider_usage.upstream_error", {
+            event: "provider_usage.upstream_error",
+            provider: "anthropic",
+            provider_account_id: account.id,
+            source: "usage_api",
+            status: result.status ?? null,
+          });
+          return { value: unavailable("upstream_error"), expiresAt: now + USAGE_CACHE_TTL_MS };
+      }
+    });
+  }
+
+  private async loadFromRateLimitHeaders(accountId: string, token: string): Promise<CacheEntry> {
+    const result = await this.deps.fetchRateLimitUsage(token);
+    const now = this.deps.now();
+    switch (result.kind) {
+      case "ok":
+        return {
+          value: available(result.usage, "rate_limit_headers", now),
+          expiresAt: now + USAGE_RATE_LIMIT_HEADERS_CACHE_TTL_MS,
+        };
+      case "rate_limited":
+        return {
+          value: unavailable("rate_limited"),
+          expiresAt: now + USAGE_RATE_LIMITED_CACHE_TTL_MS,
+        };
+      case "unauthorized":
+      case "insufficient_scope":
+        logger.info("provider_usage.refused", {
+          event: "provider_usage.refused",
+          provider: "anthropic",
+          provider_account_id: accountId,
+          source: "rate_limit_headers",
+          reason: result.kind,
+        });
+        return {
+          value: unavailable(
+            result.kind === "unauthorized" ? "reconnect_required" : "insufficient_scope"
+          ),
+          expiresAt: now + USAGE_REFUSED_CACHE_TTL_MS,
+        };
+      case "upstream_error":
+        logger.warn("provider_usage.upstream_error", {
+          event: "provider_usage.upstream_error",
+          provider: "anthropic",
+          provider_account_id: accountId,
+          source: "rate_limit_headers",
+          status: result.status ?? null,
+        });
+        return {
+          value: unavailable("upstream_error"),
+          expiresAt: now + USAGE_RATE_LIMIT_HEADERS_CACHE_TTL_MS,
+        };
+    }
   }
 
   /**

@@ -23,8 +23,8 @@ export type ProviderUsageWindow = z.infer<typeof providerUsageWindowSchema>;
 /**
  * Why usage could not be shown. `not_connected`: no active subscription account.
  * `reconnect_required`: the account's credential has expired or was rejected.
- * `insufficient_scope`: the stored token may not read usage (Claude setup tokens are
- * inference-only). `rate_limited` / `upstream_error`: the provider did not answer usefully.
+ * `insufficient_scope`: the stored token may read neither the usage endpoint nor
+ * the rate-limit headers. `rate_limited` / `upstream_error`: the provider did not answer usefully.
  */
 export const providerUsageUnavailableReasonSchema = z.enum([
   "not_connected",
@@ -35,6 +35,14 @@ export const providerUsageUnavailableReasonSchema = z.enum([
 ]);
 export type ProviderUsageUnavailableReason = z.infer<typeof providerUsageUnavailableReasonSchema>;
 
+/**
+ * Where a reading came from. `usage_api`: the provider's usage endpoint.
+ * `rate_limit_headers`: the rate-limit headers of a minimal inference request,
+ * used when the stored token may not read the usage endpoint.
+ */
+export const providerUsageSourceSchema = z.enum(["usage_api", "rate_limit_headers"]);
+export type ProviderUsageSource = z.infer<typeof providerUsageSourceSchema>;
+
 export const providerUsageResponseSchema = z.discriminatedUnion("status", [
   z.strictObject({
     status: z.literal("available"),
@@ -43,6 +51,8 @@ export const providerUsageResponseSchema = z.discriminatedUnion("status", [
     fiveHour: providerUsageWindowSchema.nullable(),
     /** The seven-day (weekly) window; null when the provider reports none. */
     sevenDay: providerUsageWindowSchema.nullable(),
+    /** Where the numbers came from; absent from older control planes. */
+    source: providerUsageSourceSchema.optional(),
     /** When the control plane read these numbers from the provider, in epoch milliseconds. */
     fetchedAt: z.number().int().nonnegative(),
   }),

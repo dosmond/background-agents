@@ -14,6 +14,20 @@ describe("providerUsageResponseSchema", () => {
     ).toBe(true);
   });
 
+  it("accepts a known source and rejects an unknown one", () => {
+    const base = {
+      status: "available",
+      provider: "anthropic",
+      fiveHour: null,
+      sevenDay: null,
+      fetchedAt: 1,
+    };
+    for (const source of ["usage_api", "rate_limit_headers"]) {
+      expect(providerUsageResponseSchema.safeParse({ ...base, source }).success).toBe(true);
+    }
+    expect(providerUsageResponseSchema.safeParse({ ...base, source: "guess" }).success).toBe(false);
+  });
+
   it("accepts an unavailable reason and rejects unknown ones", () => {
     expect(
       providerUsageResponseSchema.safeParse({
