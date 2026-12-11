@@ -213,7 +213,11 @@ describe("buildThread", () => {
       "Edit app.ts",
       "Bash npm test",
     ]);
-    expect(workSummary(row)).toBe("Ran 4 tools · 2m 10s");
+    expect(rows.find((item) => item.kind === "notice")).toMatchObject({
+      message: "Opened a pull request",
+      url: "https://example.test/pr/1",
+    });
+    expect(workSummary(row)).toBe("Worked for 2m 10s · 4 tools");
   });
 
   it("gives each turn its own row", () => {
@@ -227,7 +231,7 @@ describe("buildThread", () => {
       { working: false }
     );
     expect(shape(rows).slice(5)).toEqual(["user:Now the docs", "work:1"]);
-    expect(workSummary(work(rows, 1))).toBe("Ran 1 tool · 5s");
+    expect(workSummary(work(rows, 1))).toBe("Worked for 5s · 1 tool");
   });
 
   it("shows the running turn's current call and finished count, at its latest call", () => {

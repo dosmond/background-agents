@@ -41,6 +41,8 @@ export type TimelineItem =
       key: string;
       message: string;
       tone: "info" | "success" | "warning";
+      /** A page the notice points at, such as the pull request it reports. */
+      url?: string;
       timestamp: number;
     };
 
@@ -218,6 +220,7 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
             key: `pr:${eventId}`,
             message: `Opened a pull request`,
             tone: "success",
+            ...(typeof e.url === "string" && e.url ? { url: e.url } : {}),
             timestamp,
           });
         }
@@ -305,8 +308,13 @@ export function buildThread(
   return rows;
 }
 
-/** "Ran 14 tools · 2m 10s" for a finished turn's work row. */
+/**
+ * A finished turn's marker: "Worked for 2m 10s · 14 tools", or "Ran 14 tools" when the turn's
+ * length is unknown.
+ */
 export function workSummary(row: WorkRow): string {
-  const count = `Ran ${row.tools.length} ${row.tools.length === 1 ? "tool" : "tools"}`;
-  return row.durationMs === undefined ? count : `${count} · ${formatDuration(row.durationMs)}`;
+  const tools = `${row.tools.length} ${row.tools.length === 1 ? "tool" : "tools"}`;
+  return row.durationMs === undefined
+    ? `Ran ${tools}`
+    : `Worked for ${formatDuration(row.durationMs)} · ${tools}`;
 }
