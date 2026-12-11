@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TimelineEnvelope } from "./api-types";
-import { buildTimeline, summarizeToolArgs } from "./timeline";
+import { buildThread, buildTimeline, workSummary, type ThreadRow, type WorkRow } from "./timeline";
 
 let sequence = 0;
 function envelope(event: Record<string, unknown>): TimelineEnvelope {
@@ -56,7 +56,8 @@ describe("buildTimeline", () => {
       kind: "tool",
       status: "done",
       output: "README.md",
-      summary: "ls",
+      name: "Bash",
+      label: "ls",
     });
   });
 
@@ -95,17 +96,10 @@ describe("buildTimeline", () => {
       envelope({ type: "push_complete", branchName: "agent/fix" }),
     ]);
     expect(items).toMatchObject([
+      { kind: "turn_end", messageId: "m1" },
       { kind: "error", message: "Rate limited" },
       { kind: "notice", message: "Pushed to agent/fix", tone: "success" },
     ]);
-  });
-});
-
-describe("summarizeToolArgs", () => {
-  it("prefers descriptive fields and keeps the first line", () => {
-    expect(summarizeToolArgs({ command: "npm test\n--watch=false" })).toBe("npm test");
-    expect(summarizeToolArgs({ filePath: "src/a.ts", other: "x" })).toBe("src/a.ts");
-    expect(summarizeToolArgs({})).toBe("");
   });
 
   it("shows the agent's screenshots and videos, captioned", () => {
@@ -135,5 +129,164 @@ describe("summarizeToolArgs", () => {
       },
       { kind: "media", artifactId: "a2", mediaType: "video", caption: "Video recording" },
     ]);
+  });
+});
+
+/** Events carry their timestamp in seconds. */
+function at(seconds: number, event: Record<string, unknown>): TimelineEnvelope {
+  return envelope({ ...event, timestamp: seconds });
+}
+
+function tool(seconds: number, messageId: string, callId: string, extra: Record<string, unknown>) {
+  return at(seconds, { type: "tool_call", messageId, callId, ...extra });
+}
+
+function shape(rows: ThreadRow[]): string[] {
+  return rows.map((row) => {
+    switch (row.kind) {
+      case "user":
+        return `user:${row.content}`;
+      case "assistant":
+        return `text:${row.text}`;
+      case "work":
+        return `work:${row.tools.length}${row.running ? ":running" : ""}`;
+      default:
+        return row.kind;
+    }
+  });
+}
+
+function work(rows: ThreadRow[], index = 0): WorkRow {
+  const found = rows.filter((row): row is WorkRow => row.kind === "work")[index];
+  if (!found) throw new Error("no work row");
+  return found;
+}
+
+describe("buildThread", () => {
+  const finishedTurn = [
+    at(100, { type: "user_message", messageId: "m1", content: "Fix the bug" }),
+    tool(101, "m1", "c1", { tool: "Read", args: { file_path: "src/app.ts" }, status: "completed" }),
+    tool(102, "m1", "c2", { tool: "Grep", args: { pattern: "TODO" }, status: "completed" }),
+    at(103, { type: "token", messageId: "m1", partId: "p1", content: "Found it, fixing now." }),
+    tool(104, "m1", "c3", { tool: "Edit", args: { file_path: "src/app.ts" }, status: "completed" }),
+    tool(105, "m1", "c4", { tool: "Bash", args: { command: "npm test" }, status: "error" }),
+    at(110, { type: "artifact", artifactType: "pr", url: "https://example.test/pr/1" }),
+    at(229, { type: "token", messageId: "m1", partId: "p2", content: "Done." }),
+    at(230, { type: "execution_complete", messageId: "m1", success: true }),
+  ];
+
+  it("folds a finished turn's tool calls into one row and keeps everything else visible", () => {
+    const rows = buildThread(buildTimeline(finishedTurn), { working: false });
+    expect(shape(rows)).toEqual([
+      "user:Fix the bug",
+      "work:4",
+      "text:Found it, fixing now.",
+      "notice",
+      "text:Done.",
+    ]);
+    const row = work(rows);
+    expect(row).toMatchObject({ running: false, finished: 4, failed: 1, durationMs: 130_000 });
+    expect(row.tools.map((call) => `${call.name} ${call.label}`)).toEqual([
+      "Read app.ts",
+      'Grep "TODO"',
+      "Edit app.ts",
+      "Bash npm test",
+    ]);
+    expect(workSummary(row)).toBe("Ran 4 tools · 2m 10s");
+  });
+
+  it("gives each turn its own row", () => {
+    const rows = buildThread(
+      buildTimeline([
+        ...finishedTurn,
+        at(300, { type: "user_message", messageId: "m2", content: "Now the docs" }),
+        tool(301, "m2", "c5", { tool: "Write", args: { file_path: "README.md" }, status: "done" }),
+        at(305, { type: "execution_complete", messageId: "m2", success: true }),
+      ]),
+      { working: false }
+    );
+    expect(shape(rows).slice(5)).toEqual(["user:Now the docs", "work:1"]);
+    expect(workSummary(work(rows, 1))).toBe("Ran 1 tool · 5s");
+  });
+
+  it("shows the running turn's current call and finished count, at its latest call", () => {
+    const rows = buildThread(
+      buildTimeline([
+        at(100, { type: "user_message", messageId: "m1", content: "Go" }),
+        tool(101, "m1", "c1", { tool: "Read", args: { filePath: "a.ts" }, status: "completed" }),
+        at(102, { type: "token", messageId: "m1", partId: "p1", content: "Running tests." }),
+        tool(103, "m1", "c2", { tool: "bash", args: { command: "npm test" }, status: "running" }),
+      ]),
+      { working: true }
+    );
+    expect(shape(rows)).toEqual(["user:Go", "text:Running tests.", "work:2:running"]);
+    const row = work(rows);
+    expect(row).toMatchObject({ running: true, finished: 1, durationMs: undefined });
+    expect(row.current).toMatchObject({ name: "Bash", label: "npm test" });
+    // The key stays put when the turn finishes, so an expanded row stays expanded.
+    expect(row.key).toBe("work:tool:c1");
+  });
+
+  it("treats an unfinished turn as done once the agent has stopped", () => {
+    const rows = buildThread(
+      buildTimeline([
+        at(100, { type: "user_message", messageId: "m1", content: "Go" }),
+        tool(101, "m1", "c1", { tool: "Read", args: { filePath: "a.ts" }, status: "running" }),
+      ]),
+      { working: false }
+    );
+    expect(work(rows)).toMatchObject({ running: false, durationMs: undefined });
+    expect(workSummary(work(rows))).toBe("Ran 1 tool");
+  });
+
+  it("only the last turn can be running", () => {
+    const rows = buildThread(
+      buildTimeline([
+        at(100, { type: "user_message", messageId: "m1", content: "One" }),
+        tool(101, "m1", "c1", { tool: "Read", args: {}, status: "completed" }),
+        at(200, { type: "user_message", messageId: "m2", content: "Two" }),
+        tool(201, "m2", "c2", { tool: "Read", args: {}, status: "running" }),
+      ]),
+      { working: true }
+    );
+    expect(shape(rows)).toEqual(["user:One", "work:1", "user:Two", "work:1:running"]);
+  });
+
+  it("does not take another prompt's completion as this turn's", () => {
+    const rows = buildThread(
+      buildTimeline([
+        at(100, { type: "user_message", messageId: "m2", content: "Two" }),
+        tool(101, "m2", "c1", { tool: "Read", args: {}, status: "completed" }),
+        at(102, { type: "execution_complete", messageId: "m1", success: true }),
+      ]),
+      { working: true }
+    );
+    expect(work(rows).running).toBe(true);
+  });
+
+  it("groups tool calls that come before the first prompt in view", () => {
+    const rows = buildThread(
+      buildTimeline([
+        tool(101, "m0", "c1", { tool: "Read", args: {}, status: "completed" }),
+        tool(102, "m0", "c2", { tool: "Read", args: {}, status: "completed" }),
+        at(103, { type: "execution_complete", messageId: "m0", success: true }),
+        at(104, { type: "user_message", messageId: "m1", content: "Next" }),
+      ]),
+      { working: false }
+    );
+    expect(shape(rows)).toEqual(["work:2", "user:Next"]);
+    expect(work(rows).durationMs).toBeUndefined();
+  });
+
+  it("leaves turns without tool calls alone and keeps errors visible", () => {
+    const rows = buildThread(
+      buildTimeline([
+        at(100, { type: "user_message", messageId: "m1", content: "Hi" }),
+        at(101, { type: "token", messageId: "m1", content: "Hello!" }),
+        at(102, { type: "execution_complete", messageId: "m1", success: false, error: "Boom" }),
+      ]),
+      { working: false }
+    );
+    expect(shape(rows)).toEqual(["user:Hi", "text:Hello!", "error"]);
   });
 });
