@@ -538,6 +538,45 @@ test("supplied generated secrets are uploaded under each Worker's binding name",
   assert.equal(cp.upload.IMAGE_CALLBACK_TOKEN_PEPPER, "pepper");
 });
 
+test("a control plane custom domain needs a zone and a bare hostname", () => {
+  rejects(
+    { CONTROL_PLANE_CUSTOM_DOMAIN: "api.example.com" },
+    /requires a non-empty CLOUDFLARE_ZONE_ID/
+  );
+  rejects(
+    { CONTROL_PLANE_CUSTOM_DOMAIN: "https://api.example.com", CLOUDFLARE_ZONE_ID: "z" },
+    /CONTROL_PLANE_CUSTOM_DOMAIN must be a bare hostname/
+  );
+  rejects(
+    {
+      CONTROL_PLANE_CUSTOM_DOMAIN: "app.example.com",
+      CLOUDFLARE_CUSTOM_DOMAIN: "app.example.com",
+      WEB_PLATFORM: "cloudflare",
+      CLOUDFLARE_ZONE_ID: "z",
+    },
+    /must be different hostnames/
+  );
+});
+
+test("the control plane serves its custom domain and names it as its own URL", () => {
+  const controlPlane = worker(
+    plan({ CONTROL_PLANE_CUSTOM_DOMAIN: "api.example.com", CLOUDFLARE_ZONE_ID: "zone" }),
+    "control-plane"
+  );
+  assert.deepEqual(controlPlane.wrangler.routes, [
+    { pattern: "api.example.com", zone_id: "zone", custom_domain: true },
+  ]);
+  assert.equal(controlPlane.wrangler.workers_dev, true, "the workers.dev address keeps working");
+  assert.equal(controlPlane.wrangler.vars.WORKER_URL, "https://api.example.com");
+
+  const plain = worker(plan(), "control-plane");
+  assert.equal(plain.wrangler.routes, undefined);
+  assert.equal(
+    plain.wrangler.vars.WORKER_URL,
+    "https://open-inspect-control-plane-acme.acct.workers.dev"
+  );
+});
+
 test("the web Worker is planned only for the Cloudflare platform", () => {
   assert.equal(planWeb(settings()), null);
   const web = planWeb(

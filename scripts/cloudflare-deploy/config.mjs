@@ -155,6 +155,7 @@ export function readSettings(env) {
     workerSubdomain: required("CLOUDFLARE_WORKER_SUBDOMAIN").trim(),
     zoneId: trimmed("CLOUDFLARE_ZONE_ID"),
     customDomain: trimmed("CLOUDFLARE_CUSTOM_DOMAIN"),
+    controlPlaneCustomDomain: trimmed("CONTROL_PLANE_CUSTOM_DOMAIN"),
     vercelCustomDomain: trimmed("VERCEL_CUSTOM_DOMAIN"),
     r2MediaBucketName: trimmed("R2_MEDIA_BUCKET_NAME"),
     webPlatform: trimmed("WEB_PLATFORM"),
@@ -274,6 +275,7 @@ function derived(s) {
     admissionAllowlist,
     unsafeAllowAllEffective: s.unsafeAllowAllUsers && !admissionAllowlist,
     customDomainEnabled: s.webPlatform === "cloudflare" && s.customDomain !== "" && s.zoneId !== "",
+    controlPlaneCustomDomainEnabled: s.controlPlaneCustomDomain !== "" && s.zoneId !== "",
   };
 }
 
@@ -301,6 +303,19 @@ function validate(s, errors) {
   fail(
     s.customDomain === "" || d.customDomainEnabled,
     'CLOUDFLARE_CUSTOM_DOMAIN is set but would be silently ignored: it requires WEB_PLATFORM = "cloudflare" and a non-empty CLOUDFLARE_ZONE_ID.'
+  );
+
+  fail(
+    s.controlPlaneCustomDomain === "" || HOSTNAME.test(s.controlPlaneCustomDomain),
+    "CONTROL_PLANE_CUSTOM_DOMAIN must be a bare hostname such as 'api.example.com' — no scheme, port, path, trailing dot, or whitespace."
+  );
+  fail(
+    s.controlPlaneCustomDomain === "" || d.controlPlaneCustomDomainEnabled,
+    "CONTROL_PLANE_CUSTOM_DOMAIN is set but would be silently ignored: it requires a non-empty CLOUDFLARE_ZONE_ID."
+  );
+  fail(
+    s.controlPlaneCustomDomain === "" || s.controlPlaneCustomDomain !== s.customDomain,
+    "CONTROL_PLANE_CUSTOM_DOMAIN and CLOUDFLARE_CUSTOM_DOMAIN must be different hostnames."
   );
 
   fail(
@@ -576,6 +591,12 @@ export function urls(s) {
     : `${names.web}.${s.workerSubdomain}.workers.dev`;
   return {
     controlPlaneUrl: `https://${controlPlaneHost}`,
+    // The control plane's own address: the custom domain when one is attached. The hosted MCP
+    // server names it as its OAuth resource. Clients configured with the workers.dev address keep
+    // working, because workers.dev stays enabled.
+    controlPlanePublicUrl: derived(s).controlPlaneCustomDomainEnabled
+      ? `https://${s.controlPlaneCustomDomain}`
+      : `https://${controlPlaneHost}`,
     wsUrl: `wss://${controlPlaneHost}`,
     webAppUrl:
       s.webPlatform === "cloudflare"
@@ -612,7 +633,7 @@ function controlPlaneVars(s, artifact) {
     ALLOWED_EMAILS: s.allowedEmails,
     ALLOWED_GITHUB_ORGS: s.allowedGithubOrgs,
     UNSAFE_ALLOW_ALL_USERS: String(s.unsafeAllowAllUsers),
-    WORKER_URL: u.controlPlaneUrl,
+    WORKER_URL: u.controlPlanePublicUrl,
     DEPLOYMENT_NAME: s.deploymentName,
     APP_NAME: s.appName,
     GITHUB_BOT_USERNAME: s.githubBotUsername,
@@ -754,6 +775,13 @@ export function planWorkers(s, resources) {
     wrangler: {
       name: n.controlPlane,
       ...WORKER_BASE,
+      ...(derived(s).controlPlaneCustomDomainEnabled
+        ? {
+            routes: [
+              { pattern: s.controlPlaneCustomDomain, zone_id: s.zoneId, custom_domain: true },
+            ],
+          }
+        : {}),
       kv_namespaces: [kvBinding("REPOS_CACHE", n.kv.sessionIndex, kvIds)],
       d1_databases: [
         { binding: "DB", database_id: resources.d1DatabaseId, database_name: n.d1Database },
