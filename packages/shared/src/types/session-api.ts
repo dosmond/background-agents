@@ -8,6 +8,7 @@ import type { EventResponse } from "./sandbox-events";
 import { MAX_WEB_PROMPT_CHARS, promptContentSchema } from "./prompts";
 import { modelProviderSelectionsSchema } from "./provider-accounts";
 import { sessionVisibilitySchema } from "./teams";
+import { childSessionKindSchema, type ChildSessionKind } from "./child-results";
 import {
   messageSourceSchema,
   sessionStatusSchema,
@@ -148,9 +149,13 @@ export type CallbackContext = z.infer<typeof callbackContextSchema>;
 
 /**
  * Sources a public prompt caller may assert. "automation" decides who opens a
- * PR, and it and "agent" are minted only on internal paths.
+ * PR, and it, "agent" and "child_result" are minted only on internal paths.
  */
-export const publicPromptSourceSchema = messageSourceSchema.exclude(["automation", "agent"]);
+export const publicPromptSourceSchema = messageSourceSchema.exclude([
+  "automation",
+  "agent",
+  "child_result",
+]);
 
 export const sendPromptRequestSchema = z
   .object({
@@ -433,6 +438,11 @@ export const spawnChildSessionRequestSchema = z.object({
   repoName: z.string().optional(),
   model: z.string().optional(),
   reasoningEffort: z.string().optional(),
+  /**
+   * Whom the child works for. Sandbox tools always send it; a request without it comes from a
+   * runtime that predates kinds and gets `owned`, which is what every child was before.
+   */
+  kind: childSessionKindSchema.optional(),
 });
 
 export type SpawnChildSessionRequest = z.infer<typeof spawnChildSessionRequestSchema>;
@@ -440,7 +450,36 @@ export type SpawnChildSessionRequest = z.infer<typeof spawnChildSessionRequestSc
 /** Request body for POST /sessions/:parentId/children/:childId/cancel. */
 export const cancelChildSessionRequestSchema = z.object({
   cancelNested: z.boolean().optional(),
+  /** Cancel even though an owned child of the cancelled session is still running. */
+  force: z.boolean().optional(),
 });
+
+/** Request body for POST /sessions/:id/archive; an empty body means no options. */
+export const archiveSessionRequestSchema = z.object({
+  /** Archive even though an owned child is still running; running owned children are cancelled. */
+  force: z.boolean().optional(),
+});
+export type ArchiveSessionRequest = z.infer<typeof archiveSessionRequestSchema>;
+
+/** Error code of the 409 returned when closing a session would strand its running owned children. */
+export const OWNED_CHILDREN_RUNNING_CODE = "owned_children_running";
+
+/** The 409 body a close request gets while owned children are mid-run. */
+export const ownedChildrenRunningResponseSchema = z.object({
+  error: z.string(),
+  code: z.literal(OWNED_CHILDREN_RUNNING_CODE),
+  runningChildren: z.array(z.object({ id: z.string(), title: z.string().nullable() })),
+});
+export type OwnedChildrenRunningResponse = z.infer<typeof ownedChildrenRunningResponseSchema>;
+
+/** Response of taking over (person) or releasing (parent agent) an owned child. */
+export const childOwnershipResponseSchema = z.object({
+  sessionId: z.string(),
+  childKind: childSessionKindSchema,
+  /** False when the child already belonged to the person. */
+  changed: z.boolean(),
+});
+export type ChildOwnershipResponse = z.infer<typeof childOwnershipResponseSchema>;
 
 export type CancelChildSessionRequest = z.infer<typeof cancelChildSessionRequestSchema>;
 
@@ -478,6 +517,8 @@ export interface ChildSessionDetail {
     id: string;
     title: string;
     status: SessionStatus;
+    /** Whom the child works for; added by the router from the session index. */
+    kind?: ChildSessionKind;
     repoOwner: string | null;
     repoName: string | null;
     branchName: string | null;

@@ -5,6 +5,7 @@ import { eventResponseSchema } from "./sandbox-events";
 import { sessionListRepositorySchema, type SessionListRepository } from "./repositories";
 import type { PullRequestLifecycleState } from "./artifacts";
 import type { SessionCapabilities } from "./session-access";
+import { childSessionKindSchema, type ChildSessionKind } from "./child-results";
 
 /**
  * A session's conversation lifecycle: durable, user-visible, and independent
@@ -60,6 +61,8 @@ export const messageSourceSchema = z.enum([
   "github",
   "automation",
   "agent",
+  // A finished owned child's result, queued into its parent by the control plane.
+  "child_result",
 ]);
 export type MessageSource = z.infer<typeof messageSourceSchema>;
 
@@ -142,6 +145,8 @@ export const sessionSummaryBaseSchema = z.object({
   status: sessionStatusSchema,
   parentSessionId: z.string().nullable(),
   spawnSource: spawnSourceSchema,
+  /** Whom a child works for; null for sessions without a parent. Absent from older servers. */
+  childKind: childSessionKindSchema.nullable().optional(),
   environmentId: z.string().nullable(),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -247,6 +252,8 @@ export interface Session {
   status: SessionStatus;
   parentSessionId: string | null;
   spawnSource: SpawnSource;
+  /** Whom a child works for; null for sessions without a parent. */
+  childKind?: ChildSessionKind | null;
   spawnDepth: number;
   createdAt: number;
   updatedAt: number;

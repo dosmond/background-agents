@@ -97,6 +97,17 @@ export type {
 } from "./sessions";
 
 export {
+  CHILD_SESSION_KINDS,
+  childSessionKindSchema,
+  DEFAULT_CHILD_SESSION_KIND,
+  childRunOutcomeSchema,
+  MAX_CHILD_RESULT_REPLY_CHARS,
+  childResultOriginSchema,
+  childResultRequestId,
+} from "./child-results";
+export type { ChildSessionKind, ChildRunOutcome, ChildResultOrigin } from "./child-results";
+
+export {
   teamRoleSchema,
   teamJoinPolicySchema,
   sessionVisibilitySchema,

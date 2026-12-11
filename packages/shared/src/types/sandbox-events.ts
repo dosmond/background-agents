@@ -4,6 +4,7 @@ import { harnessIdSchema } from "../harnesses";
 import { sessionDiffBaselineRepositorySchema } from "./session-diffs";
 import { resolvedSessionAttachmentsSchema } from "./session-attachments";
 import { githubAutofixOriginSchema } from "./github-autofix";
+import { childResultOriginSchema } from "./child-results";
 
 const recordSchema = z.record(z.string(), z.unknown());
 const gitSyncStatusSchema = z.enum(["pending", "in_progress", "completed", "failed"]);
@@ -336,6 +337,8 @@ const nonArtifactSandboxEventSchemas = [
     // events table and every broadcast. attachmentId lets clients stream attachments.
     attachments: resolvedSessionAttachmentsSchema.optional(),
     origin: githubAutofixOriginSchema.optional(),
+    /** Set when the message is a finished child's result rather than a prompt someone wrote. */
+    childResult: childResultOriginSchema.optional(),
   }),
 ] as const;
 

@@ -198,6 +198,10 @@
       "import": "./dist/types/sandbox-shutdown.js",
       "types": "./dist/types/sandbox-shutdown.d.ts"
     },
+    "./types/child-results": {
+      "import": "./dist/types/child-results.js",
+      "types": "./dist/types/child-results.d.ts"
+    },
     "./types/sessions": {
       "import": "./dist/types/sessions.js",
       "types": "./dist/types/sessions.d.ts"
