@@ -1,0 +1,25 @@
+apps/mobile/src/lib/markdown.test.ts
+  s_3e245be56df099::t_ccbd9b3bf6f36e 48-52
+  s_3e245be56df099::t_ef1eef1e370b99 1-47,53-96
+apps/mobile/src/components/markdown.tsx
+  s_3e245be56df099::t_60abb70dbe26f7 1-149
+apps/mobile/src/lib/markdown.ts
+  s_3e245be56df099::t_ccbd9b3bf6f36e 166-168
+  s_3e245be56df099::t_6657d91fee90c7 1-165,169-220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fd046cece5b2a9063c406abe96d9c7ad98f1de48",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
