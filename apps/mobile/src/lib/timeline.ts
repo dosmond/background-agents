@@ -1,4 +1,4 @@
-import type { SandboxEvent, TimelineEnvelope } from "./api-types";
+import type { ChildResultOrigin, SandboxEvent, TimelineEnvelope } from "./api-types";
 import { formatDuration, toolLabel } from "./tool-labels";
 
 /** One entry of a session's folded event timeline. Built from the raw events. */
@@ -9,6 +9,8 @@ export type TimelineItem =
       messageId: string;
       content: string;
       author?: string;
+      /** Set when the message is a child session's result rather than a person's prompt. */
+      childResult?: { childName: string; outcome: "completed" | "failed" | "stopped" };
       timestamp: number;
     }
   | { kind: "assistant"; key: string; text: string; timestamp: number }
@@ -93,12 +95,21 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
     switch (e.type) {
       case "user_message": {
         const author = (e.author as { name?: string } | undefined)?.name;
+        const origin = e.childResult as ChildResultOrigin | undefined;
         upsert({
           kind: "user",
           key: `user:${String(e.messageId)}`,
           messageId: String(e.messageId),
           content: String(e.content ?? ""),
           author,
+          ...(origin?.kind === "child_result"
+            ? {
+                childResult: {
+                  childName: origin.childTitle || origin.childSessionId,
+                  outcome: origin.outcome,
+                },
+              }
+            : {}),
           timestamp,
         });
         break;

@@ -130,6 +130,25 @@ export function isWorking(snapshot: SessionSnapshot | null): boolean {
   );
 }
 
+/**
+ * Whether an agent owns this child session, read once from its parent's child list (ownership is
+ * kept there, not in the session itself). A child without a kind predates kinds and is owned.
+ */
+export function useAgentOwnedChild(sessionId: string, parentSessionId: string | null | undefined) {
+  const { api } = useApi();
+  const resource = usePolledResource(
+    async () => {
+      if (!parentSessionId) return false;
+      const { children } = await api.listChildren(parentSessionId);
+      const child = children.find((candidate) => candidate.id === sessionId);
+      return Boolean(child && child.childKind !== "handoff");
+    },
+    () => null,
+    `owned-child:${sessionId}:${parentSessionId ?? ""}`
+  );
+  return { agentOwned: resource.data ?? false, refresh: resource.refresh };
+}
+
 export function useSessionSnapshot(sessionId: string) {
   const { api } = useApi();
   return usePolledResource(

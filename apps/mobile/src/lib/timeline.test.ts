@@ -14,6 +14,27 @@ function envelope(event: Record<string, unknown>): TimelineEnvelope {
 }
 
 describe("buildTimeline", () => {
+  it("marks a child session's result so it renders apart from a person's prompt", () => {
+    const origin = {
+      kind: "child_result",
+      childSessionId: "child-1",
+      childTitle: null,
+      terminalMessageId: "cm1",
+      outcome: "failed",
+      personPrompted: false,
+      truncated: false,
+    };
+    const [result, prompt] = buildTimeline([
+      envelope({ type: "user_message", messageId: "m1", content: "[Child]", childResult: origin }),
+      envelope({ type: "user_message", messageId: "m2", content: "Thanks" }),
+    ]);
+    expect(result).toMatchObject({
+      kind: "user",
+      childResult: { childName: "child-1", outcome: "failed" },
+    });
+    expect(prompt).not.toHaveProperty("childResult");
+  });
+
   it("keeps only the latest cumulative text of a message part, where it started", () => {
     const items = buildTimeline([
       envelope({ type: "user_message", messageId: "m1", content: "Fix the bug" }),
