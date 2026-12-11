@@ -39,6 +39,16 @@ function statusBadgeVariant(status: SessionStatus) {
   }
 }
 
+/**
+ * Who a child works for. An owned child (the default for older rows without a kind) reports its
+ * results to the parent agent; a handed-off child is the person's own session.
+ */
+export function childOwnerLabel(kind: ChildSessionListResponse["children"][number]["childKind"]) {
+  return kind === "handoff"
+    ? { label: "You", title: "Yours: its results are not sent to the agent" }
+    : { label: "Agent", title: "Owned by the agent: its results go back to this session" };
+}
+
 export function ChildSessionsSection({ sessionId }: ChildSessionsSectionProps) {
   const { fetcher } = useSWRConfig();
   const { data } = useSWR<ChildSessionListResponse>(
@@ -66,6 +76,7 @@ export function ChildSessionsSection({ sessionId }: ChildSessionsSectionProps) {
       <div className="space-y-2">
         {children.map((child) => {
           const prDisplay = pullRequestSummaryDisplay(child.pullRequestSummary);
+          const owner = childOwnerLabel(child.childKind);
           return (
             <Link
               key={child.id}
@@ -84,9 +95,18 @@ export function ChildSessionsSection({ sessionId }: ChildSessionsSectionProps) {
                     {child.title || formatRepoLabel(child.repoOwner, child.repoName)}
                   </span>
                 </div>
-                <Badge variant={statusBadgeVariant(child.status)} className="shrink-0">
-                  {child.status}
-                </Badge>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span
+                    className="text-xs text-muted-foreground"
+                    title={owner.title}
+                    aria-label={`Owner: ${owner.label}`}
+                  >
+                    {owner.label}
+                  </span>
+                  <Badge variant={statusBadgeVariant(child.status)} className="shrink-0">
+                    {child.status}
+                  </Badge>
+                </div>
               </div>
             </Link>
           );

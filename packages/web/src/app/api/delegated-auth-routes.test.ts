@@ -66,6 +66,7 @@ import { POST as refreshPullRequests } from "./sessions/[id]/pull-requests/refre
 import { GET as getSandboxAccess } from "./sessions/[id]/sandbox-access/route";
 import { PATCH as updateSessionTitle } from "./sessions/[id]/title/route";
 import { POST as unarchiveSession } from "./sessions/[id]/unarchive/route";
+import { POST as takeOverSession } from "./sessions/[id]/take-over/route";
 
 const automationParams = { params: Promise.resolve({ id: "auto-1" }) };
 const environmentParams = { params: Promise.resolve({ id: "env_1" }) };
@@ -325,6 +326,11 @@ const routes: RouteCase[] = [
     call: (request) => unarchiveSession(request, sessionParams),
   },
   {
+    method: "POST",
+    path: "/sessions/session-1/take-over",
+    call: (request) => takeOverSession(request, sessionParams),
+  },
+  {
     method: "GET",
     path: "/integrations/slack/channels",
     call: listSlackChannels,
@@ -451,6 +457,7 @@ describe("delegated route authentication", () => {
 
       const badRequestPaths = [
         "/mcp-servers/server-1",
+        "/sessions/session-1/archive",
         "/sessions/session-1/title",
         "/sessions/session-1/read-state",
         "/sessions/inbox/read-state",

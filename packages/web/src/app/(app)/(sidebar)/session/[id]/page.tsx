@@ -12,6 +12,7 @@ import { MediaLightbox } from "@/components/media-lightbox";
 import { SessionHeader } from "@/components/session-header";
 import { SessionDetailsOverlay } from "@/components/session-details-overlay";
 import { SessionPromptComposer } from "@/components/session-prompt-composer";
+import { OwnedChildBar, useAgentOwnedChild } from "@/components/owned-child-bar";
 import { ActionBar } from "@/components/action-bar";
 import { QueuedPromptStack } from "@/components/queued-prompt-stack";
 import { PullRequestCards } from "@/components/pull-request-card";
@@ -131,6 +132,10 @@ function SessionContent({
     events
   );
   const { suggestions: skillSuggestions } = useSessionSkills(sessionId);
+  const parentSessionId = sessionState?.parentSessionId ?? null;
+  const agentOwned = useAgentOwnedChild(sessionId, parentSessionId);
+  // "Message anyway" keeps the agent in charge; the composer stays open for this visit only.
+  const [messagingOwnedChild, setMessagingOwnedChild] = useState<string | null>(null);
 
   const fallbackSessionInfo = {
     repoOwner: initialSnapshot.session.repoOwner,
@@ -405,7 +410,17 @@ function SessionContent({
           />
         </div>
       )}
-      {capabilities.collaborate && (
+      {capabilities.collaborate &&
+        agentOwned &&
+        parentSessionId &&
+        messagingOwnedChild !== sessionId && (
+          <OwnedChildBar
+            sessionId={sessionId}
+            parentSessionId={parentSessionId}
+            onMessageAnyway={() => setMessagingOwnedChild(sessionId)}
+          />
+        )}
+      {capabilities.collaborate && (!agentOwned || messagingOwnedChild === sessionId) && (
         <SessionPromptComposer
           session={{
             id: sessionId,
