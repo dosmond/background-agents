@@ -4,6 +4,7 @@ import type {
   InstallationRepository,
   ListEventsResponse,
   ModelPreferences,
+  ProviderUsageResponse,
   SandboxBackend,
   SessionDiffState,
   SessionListResponse,
@@ -182,6 +183,10 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
         "GET",
         `/sessions/${id(sessionId)}/children`
       );
+    },
+    /** How much of the connected Claude subscription is used; needs `provider_accounts.read`. */
+    getClaudeUsage() {
+      return json<ProviderUsageResponse>(connection, "GET", "/model-provider-usage/anthropic");
     },
     getDiff(sessionId: string) {
       return json<SessionDiffState>(connection, "GET", `/sessions/${id(sessionId)}/diff`);

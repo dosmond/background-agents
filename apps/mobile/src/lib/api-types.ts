@@ -24,6 +24,29 @@ export type HarnessId = "opencode" | "claude" | "codex";
 /** Where a session runs: the deployment's sandboxes, or its owner's computer. */
 export type SandboxBackend = "cloud" | "local";
 
+/** One rate-limit window of the Claude subscription (`types/provider-usage.ts`). */
+export interface ProviderUsageWindow {
+  /** Percent of the window used, 0-100. */
+  percent: number;
+  /** When the window resets, in epoch milliseconds; null when unknown. */
+  resetsAt: number | null;
+}
+
+export type ProviderUsageUnavailableReason =
+  "not_connected" | "reconnect_required" | "insufficient_scope" | "rate_limited" | "upstream_error";
+
+/** `GET /model-provider-usage/anthropic`. */
+export type ProviderUsageResponse =
+  | {
+      status: "available";
+      provider: "anthropic";
+      fiveHour: ProviderUsageWindow | null;
+      sevenDay: ProviderUsageWindow | null;
+      source?: "usage_api" | "rate_limit_headers";
+      fetchedAt: number;
+    }
+  | { status: "unavailable"; provider: "anthropic"; reason: ProviderUsageUnavailableReason };
+
 export interface SessionListItem {
   id: string;
   title: string | null;
