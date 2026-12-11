@@ -1,7 +1,7 @@
 import type { BrowserWindowConstructorOptions } from "electron";
 
 /** The window background while a page loads. */
-export const WINDOW_BACKGROUND = "#0B0B0D";
+export const WINDOW_BACKGROUND = "#1A1A1A";
 
 /** Width the macOS window controls take at the top left, plus breathing room. */
 const TRAFFIC_LIGHT_INSET_PX = 64;

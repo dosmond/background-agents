@@ -2,8 +2,9 @@ import Constants from "expo-constants";
 import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 
+import { useActionSheet } from "@/components/action-sheet";
 import { Icon } from "@/components/icons";
 import { Button, Mono } from "@/components/ui";
 import type { SessionMessageMode } from "@/lib/api-types";
@@ -103,6 +104,7 @@ function SessionMessagesRow() {
 
 export default function SettingsScreen() {
   const { connection, signOut } = useApi();
+  const sheet = useActionSheet();
   const host = new URL(connection.webOrigin).host;
   const openWeb = (path: string) =>
     void WebBrowser.openBrowserAsync(`${connection.webOrigin}${path}`);
@@ -145,17 +147,16 @@ export default function SettingsScreen() {
         variant="danger"
         style={{ marginTop: spacing.xl }}
         onPress={() =>
-          Alert.alert("Sign out?", `You'll need to sign in to ${host} again.`, [
-            { text: "Cancel", style: "cancel" },
-            {
-              text: "Sign out",
-              style: "destructive",
-              onPress: () => {
-                router.dismissAll();
-                void signOut();
-              },
+          sheet.confirm({
+            title: "Sign out?",
+            message: `You'll need to sign in to ${host} again.`,
+            confirmLabel: "Sign out",
+            icon: "signOut",
+            onConfirm: () => {
+              router.dismissAll();
+              void signOut();
             },
-          ])
+          })
         }
       />
       <Text style={styles.footer}>

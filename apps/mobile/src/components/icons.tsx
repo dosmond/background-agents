@@ -73,6 +73,22 @@ const ICONS = {
       <Path d="M12 8v5M12 16v.01" />
     </>
   ),
+  archive: (
+    <>
+      <Rect x={4} y={5} width={16} height={4} rx={1} />
+      <Path d="M6 9v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9M10 13h4" />
+    </>
+  ),
+  unarchive: (
+    <>
+      <Rect x={4} y={5} width={16} height={4} rx={1} />
+      <Path d="M6 9v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9M12 17v-5M9.5 14.5 12 12l2.5 2.5" />
+    </>
+  ),
+  signOut: <Path d="M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h4M14 8l4 4-4 4M18 12H9" />,
+  hand: (
+    <Path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11M11 10V5a1.5 1.5 0 0 1 3 0v6M14 10.5V6.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.5a5 5 0 0 1-3.9-1.9L4.3 15.3a1.5 1.5 0 0 1 2.3-1.9L8 15" />
+  ),
 } as const;
 
 export type IconName = keyof typeof ICONS;

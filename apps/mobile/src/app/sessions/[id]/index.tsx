@@ -2,8 +2,6 @@ import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  ActionSheetIOS,
-  Alert,
   FlatList,
   Platform,
   Pressable,
@@ -17,6 +15,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useActionSheet, type SheetAction } from "@/components/action-sheet";
 import { Icon } from "@/components/icons";
 import { Markdown } from "@/components/markdown";
 import { MediaCard, MediaViewer, type MediaItem } from "@/components/media";
@@ -419,6 +418,7 @@ export default function SessionScreen() {
   const keyboardHeight = useKeyboardHeight();
   const keyboardVisible = keyboardHeight > 0;
   const { api, connection } = useApi();
+  const sheet = useActionSheet();
   const { data, error, loading, refreshing, refresh } = useSessionSnapshot(id);
   const [tab, setTab] = useState<Tab>(initialTab === "changes" ? "changes" : "chat");
   const [draft, setDraft] = useState("");
@@ -485,62 +485,57 @@ export default function SessionScreen() {
           setSendError(cause instanceof Error ? cause.message : "Could not archive");
           return;
         }
-        Alert.alert("Child sessions are running", `${cause.message}`, [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Archive anyway",
-            style: "destructive",
-            onPress: () =>
-              void api.archive(sessionId, { force: true }).then(
-                () => router.back(),
-                (error: unknown) =>
-                  setSendError(error instanceof Error ? error.message : "Could not archive")
-              ),
-          },
-        ]);
+        sheet.confirm({
+          title: "Child sessions are running",
+          message: cause.message,
+          confirmLabel: "Archive anyway",
+          icon: "archive",
+          onConfirm: () =>
+            void api.archive(sessionId, { force: true }).then(
+              () => router.back(),
+              (error: unknown) =>
+                setSendError(error instanceof Error ? error.message : "Could not archive")
+            ),
+        });
       }
     },
-    [api]
+    [api, sheet]
   );
 
   const openActions = useCallback(() => {
     if (!session) return;
     haptics.tap();
     const webUrl = `${connection.webOrigin}/session/${encodeURIComponent(session.id)}`;
-    const actions: { label: string; run(): void; destructive?: boolean }[] = [
-      { label: "Open in browser", run: () => void WebBrowser.openBrowserAsync(webUrl) },
+    const actions: SheetAction[] = [
+      {
+        label: "Open in browser",
+        icon: "external",
+        onPress: () => void WebBrowser.openBrowserAsync(webUrl),
+      },
       archived
-        ? { label: "Unarchive", run: () => void api.unarchive(session.id).then(refresh) }
+        ? {
+            label: "Unarchive",
+            icon: "unarchive",
+            onPress: () => void api.unarchive(session.id).then(refresh),
+          }
         : {
             label: "Archive",
+            icon: "archive",
             destructive: true,
-            run: () => void archive(session.id),
+            onPress: () => void archive(session.id),
           },
     ];
     if (pullRequestUrl)
       actions.unshift({
         label: "Open pull request",
-        run: () => void WebBrowser.openBrowserAsync(pullRequestUrl),
+        icon: "pullRequest",
+        onPress: () => void WebBrowser.openBrowserAsync(pullRequestUrl),
       });
     if (agentOwned && !archived)
-      actions.unshift({ label: "Take over", run: () => void takeOver() });
-    if (Platform.OS === "ios") {
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          title: sessionTitle(session),
-          options: [...actions.map((action) => action.label), "Cancel"],
-          cancelButtonIndex: actions.length,
-          destructiveButtonIndex: actions.findIndex((action) => action.destructive),
-        },
-        (index) => actions[index]?.run()
-      );
-    } else {
-      Alert.alert(sessionTitle(session), undefined, [
-        ...actions.map((action) => ({ text: action.label, onPress: action.run })),
-        { text: "Cancel", style: "cancel" as const },
-      ]);
-    }
+      actions.unshift({ label: "Take over", icon: "hand", onPress: () => void takeOver() });
+    sheet.show({ title: sessionTitle(session), actions });
   }, [
+    sheet,
     session,
     connection.webOrigin,
     archived,
