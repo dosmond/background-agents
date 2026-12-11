@@ -9,73 +9,143 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { EmptyState, ErrorBanner, SectionHeader, StatusDot } from "@/components/ui";
+import { Icon, type IconName } from "@/components/icons";
+import { NEW_TASK_BAR_HEIGHT, NewTaskBar } from "@/components/new-task-bar";
+import {
+  EmptyState,
+  ErrorBanner,
+  IconButton,
+  InlineSpinner,
+  SectionHeader,
+  SkeletonRows,
+} from "@/components/ui";
 import { ClaudeUsageIndicator, useClaudeUsage } from "@/components/usage-rings";
 import type { SessionListItem } from "@/lib/api-types";
 import { useApi } from "@/lib/auth";
-import { relativeTime, repoLabel, sessionTitle, STATUS_LABELS } from "@/lib/format";
-import { groupSessions, statusTone, useSessionList, type SessionFilter } from "@/lib/hooks";
-import { colors, radius, spacing } from "@/lib/theme";
+import { relativeTime, sessionTitle } from "@/lib/format";
+import { haptics } from "@/lib/haptics";
+import { useSessionList, type SessionFilter } from "@/lib/hooks";
+import { groupSessions, pullRequestState, type PullRequestState } from "@/lib/session-groups";
+import { colors, radius, spacing, type } from "@/lib/theme";
+
+/** Width of the leading status column; separators and skeletons line up with the title. */
+const INDICATOR_WIDTH = 20;
+const ROW_INSET = spacing.lg + INDICATOR_WIDTH + spacing.sm;
+
+const PR_LABELS: Record<PullRequestState, { label: string; icon: IconName; color: string }> = {
+  open: { label: "PR open", icon: "pullRequest", color: colors.success },
+  draft: { label: "Draft PR", icon: "pullRequest", color: colors.textMuted },
+  merged: { label: "Merged", icon: "merged", color: "#B48CF2" },
+  closed: { label: "PR closed", icon: "pullRequest", color: colors.textFaint },
+};
+
+/** What a row says about its state, when the indicator alone is not enough. */
+function statusWord(session: SessionListItem): { text: string; color: string } | null {
+  switch (session.status) {
+    case "active":
+      return { text: "Working", color: colors.running };
+    case "failed":
+      return { text: "Failed", color: colors.danger };
+    case "cancelled":
+      return { text: "Stopped", color: colors.textMuted };
+    case "created":
+      return { text: "Not started", color: colors.textMuted };
+    default:
+      return null;
+  }
+}
+
+/** The leading mark of a row: a spinner while working, an accent dot when unread. */
+function RowIndicator({ session }: { session: SessionListItem }) {
+  if (session.status === "active") return <InlineSpinner />;
+  if (session.readState?.unread)
+    return <View style={[styles.dot, { backgroundColor: colors.accent, width: 9, height: 9 }]} />;
+  if (session.status === "failed")
+    return <View style={[styles.dot, { backgroundColor: colors.danger }]} />;
+  if (session.status === "completed")
+    return <View style={[styles.dot, { backgroundColor: colors.textFaint }]} />;
+  return <View style={[styles.dot, styles.dotHollow]} />;
+}
 
 function SessionRow({ session }: { session: SessionListItem }) {
-  const repo = repoLabel(session);
-  const unread = session.readState?.unread;
+  const unread = Boolean(session.readState?.unread);
+  const status = statusWord(session);
+  const pr = pullRequestState(session);
+  const prLabel = pr ? PR_LABELS[pr] : null;
   return (
     <Pressable
       onPress={() => router.push({ pathname: "/sessions/[id]", params: { id: session.id } })}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surface }]}
+      accessibilityRole="button"
     >
-      <View style={styles.rowDot}>
-        <StatusDot tone={statusTone(session.status)} />
+      <View style={styles.indicator}>
+        <RowIndicator session={session} />
       </View>
-      <View style={{ flex: 1, gap: 3 }}>
+      <View style={styles.rowBody}>
         <View style={styles.rowTop}>
-          <Text style={[styles.rowTitle, unread && { fontWeight: "700" }]} numberOfLines={1}>
+          <Text style={[styles.rowTitle, unread && styles.rowTitleUnread]} numberOfLines={1}>
             {sessionTitle(session)}
           </Text>
           <Text style={styles.rowTime}>{relativeTime(session.updatedAt)}</Text>
         </View>
         <View style={styles.rowMeta}>
-          <Text style={styles.rowMetaText} numberOfLines={1}>
-            {[repo, STATUS_LABELS[session.status]].filter(Boolean).join("  ·  ")}
-          </Text>
-          {session.prCount ? <Text style={styles.prBadge}>PR</Text> : null}
-          {unread ? <View style={styles.unreadDot} /> : null}
+          {session.repoName ? (
+            <Text style={styles.rowMetaText} numberOfLines={1}>
+              {session.repoName}
+            </Text>
+          ) : null}
+          {status ? (
+            <>
+              <Text style={styles.metaSeparator}>·</Text>
+              <Text style={[styles.rowMetaText, { color: status.color }]}>{status.text}</Text>
+            </>
+          ) : null}
+          {prLabel ? (
+            <>
+              <Text style={styles.metaSeparator}>·</Text>
+              <Icon name={prLabel.icon} size={13} color={prLabel.color} strokeWidth={2} />
+              <Text style={[styles.rowMetaText, { color: prLabel.color }]}>{prLabel.label}</Text>
+            </>
+          ) : null}
         </View>
       </View>
-    </Pressable>
-  );
-}
-
-function HeaderButton({ label, onPress }: { label: string; onPress(): void }) {
-  return (
-    <Pressable onPress={onPress} hitSlop={10} style={styles.headerButton}>
-      <Text style={styles.headerButtonText}>{label}</Text>
     </Pressable>
   );
 }
 
 export default function SessionsScreen() {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const { connection } = useApi();
   const [filter, setFilter] = useState<SessionFilter>("recent");
+  const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const { data, error, loading, refreshing, refresh } = useSessionList(filter);
   const usage = useClaudeUsage();
+  const archived = filter === "archived";
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: connection.appName,
-      headerLeft: () => <HeaderButton label="Settings" onPress={() => router.push("/settings")} />,
+      title: archived ? "Archived" : connection.appName,
       headerRight: () => (
         <View style={styles.headerRight}>
           <ClaudeUsageIndicator usage={usage} />
-          <HeaderButton label="New" onPress={() => router.push("/new")} />
+          <IconButton
+            icon="search"
+            label="Search sessions"
+            onPress={() => {
+              haptics.select();
+              setSearching((value) => !value);
+              setQuery("");
+            }}
+          />
+          <IconButton icon="settings" label="Settings" onPress={() => router.push("/settings")} />
         </View>
       ),
     });
-  }, [navigation, connection.appName, usage]);
+  }, [navigation, connection.appName, usage, archived]);
 
   const sections = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -83,125 +153,178 @@ export default function SessionsScreen() {
       (session) =>
         !needle ||
         sessionTitle(session).toLowerCase().includes(needle) ||
-        (repoLabel(session) ?? "").toLowerCase().includes(needle)
+        `${session.repoOwner ?? ""}/${session.repoName ?? ""}`.toLowerCase().includes(needle)
     );
-    if (filter === "archived") return visible.length ? [{ title: "Archived", data: visible }] : [];
-    const { working, recent } = groupSessions(visible);
-    return [
-      ...(working.length ? [{ title: "Working", data: working }] : []),
-      ...(recent.length ? [{ title: "Recent", data: recent }] : []),
-    ];
-  }, [data, query, filter]);
+    if (archived)
+      return visible.length ? [{ id: "archived", title: "Archived", data: visible }] : [];
+    return groupSessions(visible);
+  }, [data, query, archived]);
+
+  const firstLoad = loading && !data;
 
   return (
-    <SectionList
-      style={{ backgroundColor: colors.background }}
-      contentInsetAdjustmentBehavior="automatic"
-      sections={sections}
-      keyExtractor={(item) => item.id}
-      renderItem={({ item }) => <SessionRow session={item} />}
-      renderSectionHeader={({ section }) => (
-        <SectionHeader title={section.title} count={section.data.length} />
-      )}
-      stickySectionHeadersEnabled={false}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.textMuted} />
-      }
-      ListHeaderComponent={
-        <View style={styles.controls}>
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search sessions"
-            placeholderTextColor={colors.textFaint}
-            style={styles.search}
-            clearButtonMode="while-editing"
-            autoCorrect={false}
+    <View style={styles.screen}>
+      <SectionList
+        style={styles.screen}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        sections={sections}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => <SessionRow session={item} />}
+        renderSectionHeader={({ section }) =>
+          archived ? null : <SectionHeader title={section.title} count={section.data.length} />
+        }
+        stickySectionHeadersEnabled={false}
+        contentContainerStyle={{
+          paddingBottom: archived
+            ? insets.bottom + spacing.xl
+            : NEW_TASK_BAR_HEIGHT + insets.bottom,
+        }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            tintColor={colors.textMuted}
+            colors={[colors.accent]}
+            progressBackgroundColor={colors.surfaceRaised}
           />
-          <View style={styles.segment}>
-            {(["recent", "archived"] as const).map((value) => (
+        }
+        ListHeaderComponent={
+          <View>
+            {searching ? (
+              <View style={styles.search}>
+                <Icon name="search" size={17} color={colors.textFaint} />
+                <TextInput
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Search by title or repository"
+                  placeholderTextColor={colors.textFaint}
+                  style={styles.searchInput}
+                  autoFocus
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  returnKeyType="search"
+                />
+                {query ? (
+                  <Pressable onPress={() => setQuery("")} hitSlop={10} accessibilityLabel="Clear">
+                    <Icon name="close" size={16} color={colors.textMuted} />
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+            {archived ? (
               <Pressable
-                key={value}
-                onPress={() => setFilter(value)}
-                style={[styles.segmentItem, filter === value && styles.segmentItemActive]}
+                onPress={() => setFilter("recent")}
+                style={styles.archivedBanner}
+                accessibilityRole="button"
               >
-                <Text style={[styles.segmentText, filter === value && styles.segmentTextActive]}>
-                  {value === "recent" ? "Sessions" : "Archived"}
-                </Text>
+                <Text style={styles.archivedBannerText}>Showing archived sessions</Text>
+                <Text style={styles.archivedBannerAction}>Done</Text>
               </Pressable>
-            ))}
+            ) : null}
+            {error ? <ErrorBanner message={error} onRetry={() => void refresh()} /> : null}
+            {firstLoad ? <SkeletonRows inset={ROW_INSET} /> : null}
           </View>
-          {error ? <ErrorBanner message={error} /> : null}
-        </View>
-      }
-      ListEmptyComponent={
-        loading ? undefined : (
-          <EmptyState
-            title={
-              query
-                ? "No matching sessions"
-                : filter === "archived"
-                  ? "Nothing archived"
-                  : "No sessions yet"
-            }
-            detail={
-              filter === "recent" && !query
-                ? "Start one with New to put an agent to work."
-                : undefined
-            }
-          />
-        )
-      }
-      ItemSeparatorComponent={() => <View style={styles.separator} />}
-    />
+        }
+        ListEmptyComponent={
+          firstLoad ? undefined : (
+            <EmptyState
+              icon={query ? "search" : archived ? "check" : "plus"}
+              title={query ? "No matches" : archived ? "Nothing archived" : "No sessions yet"}
+              detail={
+                query
+                  ? `Nothing matches “${query.trim()}”.`
+                  : archived
+                    ? "Sessions you archive show up here."
+                    : "Describe a task below to put an agent to work."
+              }
+            />
+          )
+        }
+        ListFooterComponent={
+          archived || firstLoad ? undefined : (
+            <Pressable
+              onPress={() => {
+                haptics.select();
+                setFilter("archived");
+              }}
+              style={({ pressed }) => [styles.footerLink, pressed && { opacity: 0.6 }]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.footerLinkText}>Archived sessions</Text>
+              <Icon name="chevronRight" size={15} color={colors.textFaint} />
+            </Pressable>
+          )
+        }
+        ItemSeparatorComponent={() => <View style={styles.separator} />}
+      />
+      {archived ? null : <NewTaskBar />}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  controls: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, gap: spacing.md },
+  screen: { flex: 1, backgroundColor: colors.background },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 2 },
   search: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    color: colors.text,
-    fontSize: 16,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-  },
-  segment: {
     flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.md,
+    minHeight: 44,
     backgroundColor: colors.surface,
     borderRadius: radius.md,
-    padding: 3,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
-  segmentItem: { flex: 1, alignItems: "center", paddingVertical: 7, borderRadius: radius.sm },
-  segmentItemActive: { backgroundColor: colors.surfaceRaised },
-  segmentText: { color: colors.textMuted, fontWeight: "600", fontSize: 13 },
-  segmentTextActive: { color: colors.text },
+  searchInput: { ...type.body, flex: 1, color: colors.text, paddingVertical: 10 },
+  archivedBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.sm,
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+    minHeight: 44,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+  archivedBannerText: { ...type.subhead, flex: 1, color: colors.textMuted },
+  archivedBannerAction: { ...type.label, color: colors.accent },
   row: {
     flexDirection: "row",
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    gap: spacing.md,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.lg,
+    paddingVertical: 12,
+    gap: spacing.sm,
+    minHeight: 64,
   },
-  rowDot: { paddingTop: 7 },
+  indicator: { width: INDICATOR_WIDTH, height: 22, alignItems: "center", justifyContent: "center" },
+  dot: { width: 7, height: 7, borderRadius: 5 },
+  dotHollow: { borderWidth: 1.5, borderColor: colors.textFaint, width: 8, height: 8 },
+  rowBody: { flex: 1, gap: 3 },
   rowTop: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  rowTitle: { flex: 1, color: colors.text, fontSize: 16, fontWeight: "500" },
-  rowTime: { color: colors.textFaint, fontSize: 13 },
-  rowMeta: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  rowMetaText: { flex: 1, color: colors.textMuted, fontSize: 13 },
-  prBadge: {
-    color: colors.success,
-    fontSize: 10,
-    fontWeight: "700",
-    borderWidth: 1,
-    borderColor: colors.success,
-    borderRadius: 4,
-    paddingHorizontal: 4,
-    overflow: "hidden",
+  rowTitle: { ...type.callout, flex: 1, color: colors.text, fontWeight: "500" },
+  rowTitleUnread: { fontWeight: "700" },
+  rowTime: { ...type.caption, color: colors.textFaint, fontVariant: ["tabular-nums"] },
+  rowMeta: { flexDirection: "row", alignItems: "center", gap: 5 },
+  rowMetaText: { ...type.footnote, color: colors.textMuted, flexShrink: 1 },
+  metaSeparator: { ...type.footnote, color: colors.textFaint },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+    marginLeft: ROW_INSET,
   },
-  unreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.info },
-  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 44 },
-  headerButton: { paddingHorizontal: 4 },
-  headerRight: { flexDirection: "row", alignItems: "center", gap: spacing.md },
-  headerButtonText: { color: colors.accent, fontSize: 16, fontWeight: "600" },
+  footerLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    marginTop: spacing.lg,
+    minHeight: 44,
+  },
+  footerLinkText: { ...type.footnote, color: colors.textFaint },
 });

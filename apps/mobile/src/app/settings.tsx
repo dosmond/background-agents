@@ -3,11 +3,23 @@ import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { Icon } from "@/components/icons";
 import { Button, Mono } from "@/components/ui";
 import { useApi } from "@/lib/auth";
-import { colors, radius, spacing } from "@/lib/theme";
+import { colors, radius, spacing, type } from "@/lib/theme";
 
-function Row({ label, value, onPress }: { label: string; value?: string; onPress?(): void }) {
+function Row({
+  label,
+  value,
+  onPress,
+  external,
+}: {
+  label: string;
+  value?: string;
+  onPress?(): void;
+  /** Opens a web page rather than another screen. */
+  external?: boolean;
+}) {
   return (
     <Pressable
       onPress={onPress}
@@ -23,7 +35,11 @@ function Row({ label, value, onPress }: { label: string; value?: string; onPress
           {value}
         </Mono>
       ) : null}
-      {onPress ? <Text style={styles.chevron}>›</Text> : null}
+      {onPress ? (
+        <View style={styles.chevron}>
+          <Icon name={external ? "external" : "chevronRight"} size={16} color={colors.textFaint} />
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -36,22 +52,30 @@ export default function SettingsScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.section}>CONNECTION</Text>
+      <Text style={styles.section}>Connection</Text>
       <View style={styles.card}>
         <Row label="Workspace" value={connection.appName} />
         <Row label="Server" value={host} />
       </View>
 
-      <Text style={styles.section}>THIS DEVICE</Text>
+      <Text style={styles.section}>This device</Text>
       <View style={styles.card}>
         <Row label="Notifications" onPress={() => router.push("/notifications")} />
       </View>
 
-      <Text style={styles.section}>ON THE WEB</Text>
+      <Text style={styles.section}>On the web</Text>
       <View style={styles.card}>
-        <Row label="Model providers" onPress={() => openWeb("/settings?tab=model-providers")} />
-        <Row label="Access tokens" onPress={() => openWeb("/settings?tab=access-tokens")} />
-        <Row label="Open the web app" onPress={() => openWeb("/")} />
+        <Row
+          label="Model providers"
+          onPress={() => openWeb("/settings?tab=model-providers")}
+          external
+        />
+        <Row
+          label="Access tokens"
+          onPress={() => openWeb("/settings?tab=access-tokens")}
+          external
+        />
+        <Row label="Open the web app" onPress={() => openWeb("/")} external />
       </View>
 
       <Button
@@ -85,31 +109,30 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.lg, paddingBottom: 64 },
   section: {
-    color: colors.textFaint,
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    marginTop: spacing.lg,
+    ...type.label,
+    color: colors.textMuted,
+    marginTop: spacing.xl,
     marginBottom: spacing.sm,
+    marginLeft: spacing.xs,
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
     overflow: "hidden",
   },
   row: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 13,
+    paddingHorizontal: spacing.lg,
+    minHeight: 50,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  rowLabel: { color: colors.text, fontSize: 15 },
-  chevron: { color: colors.textFaint, fontSize: 20, marginLeft: "auto" },
+  rowLabel: { ...type.callout, color: colors.text },
+  chevron: { marginLeft: "auto" },
   footer: {
     color: colors.textFaint,
     fontSize: 12,

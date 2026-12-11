@@ -5,6 +5,9 @@ import { AppState } from "react-native";
 import { ApiError } from "./api";
 import type {
   ChildSessionSummary,
+  SessionDiffFile,
+  SessionDiffRepository,
+  SessionDiffState,
   SessionListItem,
   SessionSnapshot,
   SessionStatus,
@@ -177,17 +180,6 @@ export function useSessionList(filter: SessionFilter) {
   );
 }
 
-/** Sessions grouped the way the list shows them: what needs you, what's running, the rest. */
-export function groupSessions(sessions: readonly SessionListItem[]) {
-  const working: SessionListItem[] = [];
-  const recent: SessionListItem[] = [];
-  for (const session of sessions) {
-    (session.status === "active" ? working : recent).push(session);
-  }
-  const byUpdated = (a: SessionListItem, b: SessionListItem) => b.updatedAt - a.updatedAt;
-  return { working: working.sort(byUpdated), recent: recent.sort(byUpdated) };
-}
-
 export function statusTone(status: SessionStatus): "running" | "success" | "danger" | "muted" {
   if (status === "active") return "running";
   if (status === "completed") return "success";
@@ -278,4 +270,77 @@ export function useSubagentFeed(
     `subagent-feed:${sessionId}:${messageId}:${taskCallId}`,
     String(running)
   );
+}
+
+/** One changed file of a session's current diff, with the repository it belongs to. */
+export interface DiffFileRow {
+  repository: SessionDiffRepository;
+  file: SessionDiffFile;
+  revisionId: string;
+}
+
+/** The files a diff state lists, and their line totals. */
+export function diffSummary(state: SessionDiffState | null) {
+  const current = state?.current;
+  const rows: DiffFileRow[] = current
+    ? current.repositories.flatMap((repository) =>
+        (repository.files ?? []).map((file) => ({
+          repository,
+          file,
+          revisionId: current.revisionId,
+        }))
+      )
+    : [];
+  let additions = 0;
+  let deletions = 0;
+  for (const { file } of rows) {
+    additions += file.additions ?? 0;
+    deletions += file.deletions ?? 0;
+  }
+  return {
+    rows,
+    additions,
+    deletions,
+    multiRepo: (current?.repositories.length ?? 0) > 1,
+  };
+}
+
+/**
+ * A session's changed files. Not polled: it loads when the session opens and again each time the
+ * agent stops working, which is when the changes settle. `refresh` reloads on demand (pull to
+ * refresh, or opening the Changes tab while the agent works).
+ */
+export function useSessionDiff(sessionId: string, working: boolean) {
+  const { api } = useApi();
+  const [data, setData] = useState<SessionDiffState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [stops, setStops] = useState(0);
+  const wasWorking = useRef(working);
+
+  useEffect(() => {
+    if (wasWorking.current && !working) setStops((count) => count + 1);
+    wasWorking.current = working;
+  }, [working]);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api.getDiff(sessionId));
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load changes");
+    }
+  }, [api, sessionId]);
+
+  useEffect(() => {
+    void load();
+  }, [load, stops]);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  }, [load]);
+
+  return { data, error, loading: data === null && error === null, refreshing, refresh };
 }

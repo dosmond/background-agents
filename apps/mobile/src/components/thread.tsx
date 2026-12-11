@@ -1,10 +1,16 @@
 import { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { LayoutAnimation, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { Mono, StatusDot } from "@/components/ui";
-import { colors, radius, spacing } from "@/lib/theme";
+import { Icon } from "@/components/icons";
+import { InlineSpinner, Mono, StatusDot } from "@/components/ui";
+import { haptics } from "@/lib/haptics";
+import { colors, radius, spacing, type } from "@/lib/theme";
 import { workSummary, type ToolItem, type WorkRow } from "@/lib/timeline";
 import { outputPreview } from "@/lib/tool-labels";
+
+function animateNextLayout() {
+  LayoutAnimation.configureNext(LayoutAnimation.create(180, "easeInEaseOut", "opacity"));
+}
 
 /** One call in an expanded work row: name and short label; tap to see the head of its output. */
 export function ToolCallRow({ tool }: { tool: ToolItem }) {
@@ -13,17 +19,24 @@ export function ToolCallRow({ tool }: { tool: ToolItem }) {
   const preview = open && tool.output ? outputPreview(tool.output) : null;
   return (
     <Pressable
-      onPress={() => tool.output && setOpen((value) => !value)}
+      onPress={() => {
+        if (!tool.output) return;
+        animateNextLayout();
+        setOpen((value) => !value);
+      }}
       style={styles.toolCall}
       accessibilityRole={tool.output ? "button" : undefined}
+      accessibilityState={tool.output ? { expanded: open } : undefined}
     >
       <View style={styles.toolHeader}>
-        <StatusDot tone={tone} size={5} />
+        <StatusDot tone={tone} size={6} />
         <Text style={styles.toolName}>{tool.name}</Text>
         <Mono style={styles.toolLabel} numberOfLines={1}>
           {tool.label}
         </Mono>
-        {tool.output ? <Text style={styles.chevron}>{open ? "▾" : "▸"}</Text> : null}
+        {tool.output ? (
+          <Icon name={open ? "chevronDown" : "chevronRight"} size={14} color={colors.textFaint} />
+        ) : null}
       </View>
       {preview ? (
         <View style={styles.toolOutput}>
@@ -48,15 +61,19 @@ export function WorkRowView({ row }: { row: WorkRow }) {
   return (
     <View style={styles.work}>
       <Pressable
-        onPress={() => setOpen((value) => !value)}
-        style={styles.workHeader}
+        onPress={() => {
+          haptics.select();
+          animateNextLayout();
+          setOpen((value) => !value);
+        }}
+        style={({ pressed }) => [styles.workHeader, pressed && styles.workHeaderPressed]}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        hitSlop={6}
+        accessibilityHint={open ? "Hides the tool calls" : "Lists the tool calls"}
       >
         {row.running ? (
           <>
-            <ActivityIndicator size="small" color={colors.running} style={styles.workSpinner} />
+            <InlineSpinner />
             {row.current ? (
               <>
                 <Text style={styles.workCurrentName}>{row.current.name}</Text>
@@ -71,6 +88,12 @@ export function WorkRowView({ row }: { row: WorkRow }) {
           </>
         ) : (
           <>
+            <Icon
+              name={row.failed > 0 ? "error" : "check"}
+              size={15}
+              color={row.failed > 0 ? colors.diffRemoveText : colors.textFaint}
+              strokeWidth={2}
+            />
             <Text style={styles.workText} numberOfLines={1}>
               {workSummary(row)}
             </Text>
@@ -78,7 +101,7 @@ export function WorkRowView({ row }: { row: WorkRow }) {
             <View style={{ flex: 1 }} />
           </>
         )}
-        <Text style={styles.chevron}>{open ? "▾" : "▸"}</Text>
+        <Icon name={open ? "chevronDown" : "chevronRight"} size={15} color={colors.textFaint} />
       </Pressable>
       {open ? (
         <View style={styles.workList}>
@@ -92,25 +115,32 @@ export function WorkRowView({ row }: { row: WorkRow }) {
 }
 
 const styles = StyleSheet.create({
-  work: { gap: spacing.xs },
-  workHeader: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 24 },
-  workSpinner: { transform: [{ scale: 0.7 }], width: 14, height: 14 },
-  workText: { color: colors.textMuted, fontSize: 13 },
-  workCurrentName: { color: colors.textMuted, fontSize: 13, fontWeight: "600" },
-  workCount: { color: colors.textFaint, fontSize: 12 },
-  workFailed: { color: colors.diffRemoveText, fontSize: 13 },
+  work: { gap: spacing.xs, marginHorizontal: -spacing.sm },
+  workHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    minHeight: 36,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+  },
+  workHeaderPressed: { backgroundColor: colors.surface },
+  workText: { ...type.footnote, color: colors.textMuted },
+  workCurrentName: { ...type.footnote, color: colors.text, fontWeight: "600" },
+  workCount: { ...type.caption, color: colors.textFaint, fontVariant: ["tabular-nums"] },
+  workFailed: { ...type.footnote, color: colors.diffRemoveText },
   workList: {
     borderLeftWidth: 1,
     borderLeftColor: colors.border,
-    marginLeft: 3,
+    marginLeft: spacing.sm + 7,
     paddingLeft: spacing.md,
     gap: 2,
+    marginBottom: spacing.xs,
   },
-  toolCall: { paddingVertical: 3, gap: spacing.xs },
+  toolCall: { paddingVertical: 6, gap: spacing.xs },
   toolHeader: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  toolName: { color: colors.textMuted, fontSize: 12, fontWeight: "600" },
+  toolName: { ...type.caption, color: colors.textMuted, fontWeight: "600" },
   toolLabel: { flex: 1, fontSize: 12 },
-  chevron: { color: colors.textFaint, fontSize: 12 },
   toolOutput: {
     backgroundColor: colors.codeBackground,
     borderRadius: radius.sm,
@@ -120,5 +150,5 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   toolOutputText: { fontSize: 11, lineHeight: 15 },
-  toolOutputMore: { color: colors.textFaint, fontSize: 11 },
+  toolOutputMore: { ...type.caption, color: colors.textFaint },
 });

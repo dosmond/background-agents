@@ -62,7 +62,18 @@ export interface SessionListItem {
   totalCost?: number;
   messageCount?: number;
   prCount?: number;
+  /** The session's pull requests counted by state; absent from older servers. */
+  pullRequestSummary?: PullRequestSummary;
   readState?: { unread?: boolean };
+}
+
+/** `pullRequestSummarySchema`: a session's pull requests, counted by display state. */
+export interface PullRequestSummary {
+  total: number;
+  open: number;
+  draft: number;
+  merged: number;
+  closed: number;
 }
 
 export interface SessionListResponse {
