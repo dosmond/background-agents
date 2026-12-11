@@ -11,8 +11,11 @@ locals {
   control_plane_worker_name = "open-inspect-control-plane-${local.name_suffix}"
   control_plane_host        = "${local.control_plane_worker_name}.${var.cloudflare_worker_subdomain}.workers.dev"
   control_plane_url         = "https://${local.control_plane_host}"
-  ws_url                    = "wss://${local.control_plane_host}"
-  web_worker_name           = "open-inspect-web-${local.name_suffix}"
+  # Hosts Modal accepts as a sandbox's control_plane_url. The control plane hands out
+  # its custom domain (WORKER_URL) when one is attached, so allow it too.
+  allowed_control_plane_hosts = join(",", compact([local.control_plane_host, var.control_plane_custom_domain]))
+  ws_url                      = "wss://${local.control_plane_host}"
+  web_worker_name             = "open-inspect-web-${local.name_suffix}"
 
   # Web app URL depends on deployment platform. The Cloudflare web Worker is
   # uploaded by the deploy, which may also attach CLOUDFLARE_CUSTOM_DOMAIN;

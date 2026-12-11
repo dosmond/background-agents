@@ -64,3 +64,18 @@ run "vm_requires_modal_credentials" {
   }
   expect_failures = [var.modal_token_id]
 }
+run "modal_allows_only_workers_dev_without_custom_domain" {
+  command = plan
+  assert {
+    condition     = local.allowed_control_plane_hosts == local.control_plane_host
+    error_message = "Without a custom domain Modal must allow only the workers.dev host."
+  }
+}
+run "modal_allows_control_plane_custom_domain" {
+  command = plan
+  variables { control_plane_custom_domain = "api.example.com" }
+  assert {
+    condition     = local.allowed_control_plane_hosts == "${local.control_plane_host},api.example.com"
+    error_message = "Modal must accept the control plane's custom domain, which it hands sandboxes as WORKER_URL."
+  }
+}
