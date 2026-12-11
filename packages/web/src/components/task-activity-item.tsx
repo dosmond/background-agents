@@ -81,7 +81,7 @@ export function TaskActivityItem({
   const result = cleanTaskResult(event.output);
   const isRunning = event.status === "running";
   return (
-    <div className="py-0.5">
+    <div className="scroll-mt-4 py-0.5" data-task-group={expansionKey}>
       <button
         type="button"
         aria-expanded={isExpanded}

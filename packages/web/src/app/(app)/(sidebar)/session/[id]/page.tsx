@@ -6,7 +6,8 @@ import useSWRMutation from "swr/mutation";
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useSessionSocket } from "@/hooks/use-session-socket";
 import { useSessionSkills } from "@/hooks/use-session-skills";
-import { SessionTimeline } from "@/components/session-timeline";
+import { SessionTimeline, type TaskRevealRequest } from "@/components/session-timeline";
+import type { SubagentRevealTarget } from "@/components/sidebar/subagents-section";
 import { MediaLightbox } from "@/components/media-lightbox";
 import { SessionHeader } from "@/components/session-header";
 import { SessionDetailsOverlay } from "@/components/session-details-overlay";
@@ -217,6 +218,12 @@ function SessionContent({
   );
 
   const [selectedMediaArtifactId, setSelectedMediaArtifactId] = useState<string | null>(null);
+  // A fresh object per request, so choosing the same subagent again reveals it again.
+  const [taskReveal, setTaskReveal] = useState<TaskRevealRequest | null>(null);
+  const revealSubagent = useCallback(
+    (target: SubagentRevealTarget) => setTaskReveal({ ...target }),
+    []
+  );
   const { state: diffState, isLoading: diffLoading } = useSessionDiffs(sessionId);
 
   const isBelowLg = useMediaQuery("(max-width: 1023px)");
@@ -352,6 +359,7 @@ function SessionContent({
                 showSkeleton={false}
                 onLoadOlder={loadOlderEvents}
                 onOpenMedia={setSelectedMediaArtifactId}
+                revealTask={taskReveal}
               />
             </SessionFileLinksProvider>
           </Panel>
@@ -548,6 +556,7 @@ function SessionContent({
                 canManageBudget={canManageBudget}
                 activeTab={inspectorTab}
                 onTabChange={selectInspectorTab}
+                onRevealSubagent={revealSubagent}
                 capabilities={capabilities}
                 scope={scope}
               />
@@ -586,6 +595,7 @@ function SessionContent({
               canManageBudget={canManageBudget}
               activeTab={inspectorTab}
               onTabChange={selectInspectorTab}
+              onRevealSubagent={revealSubagent}
               capabilities={capabilities}
               scope={scope}
             />
@@ -615,6 +625,7 @@ function SessionContent({
           canManageBudget={canManageBudget}
           activeTab={inspectorTab}
           onTabChange={selectInspectorTab}
+          onRevealSubagent={revealSubagent}
           capabilities={capabilities}
           scope={scope}
         />

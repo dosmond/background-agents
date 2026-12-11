@@ -68,6 +68,11 @@ function taskKey(messageId: string, callId: string): string {
   return `${messageId}:${callId}`;
 }
 
+/** The id of the `task_group` item a `task` call renders as. */
+export function taskGroupId(messageId: string, callId: string): string {
+  return `task:${taskKey(messageId, callId)}`;
+}
+
 export function eventKey(event: SandboxEvent): string {
   if (event.type === "tool_call") return `tool:${toolCallKey(event)}`;
   const messageId = "messageId" in event ? event.messageId : undefined;
@@ -184,7 +189,7 @@ export function buildTimelineItems(events: SandboxEvent[]): TimelineItem[] {
         type: "task_group",
         event,
         activity: groupFlatEvents(activityByTask.get(key) ?? []),
-        id: `task:${key}`,
+        id: taskGroupId(event.messageId, event.callId),
       });
       continue;
     }

@@ -11,10 +11,12 @@ import { CodeServerSection } from "./sidebar/code-server-section";
 import { VncSection } from "./sidebar/vnc-section";
 import { TunnelUrlsSection } from "./sidebar/tunnel-urls-section";
 import { ChildSessionsSection } from "./sidebar/child-sessions-section";
+import { SubagentsSection, type SubagentRevealTarget } from "./sidebar/subagents-section";
 import { TerminalIcon, LinkIcon } from "@/components/ui/icons";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { buildAuthenticatedUrl } from "@/lib/urls";
 import { extractLatestTasks } from "@/lib/tasks";
+import { deriveSubagents } from "@/lib/subagents";
 import { cn } from "@/lib/utils";
 import type { Artifact, SandboxEvent } from "@/types/session";
 import type { ParticipantPresence, SessionState } from "@open-inspect/shared/types/server-messages";
@@ -65,6 +67,8 @@ interface SessionRightSidebarProps {
   /** The session page owns the tab so the diff view can tell whether the file list is showing. */
   activeTab: SessionInspectorTab;
   onTabChange: (tab: SessionInspectorTab) => void;
+  /** Reveal a subagent's task group in the timeline. */
+  onRevealSubagent?: (target: SubagentRevealTarget) => void;
 }
 
 export type SessionRightSidebarContentProps = SessionRightSidebarProps;
@@ -126,10 +130,16 @@ export function SessionRightSidebarContent({
   capabilities,
   activeTab,
   onTabChange,
+  onRevealSubagent,
   scope,
 }: SessionRightSidebarContentProps) {
   const [downloading, setDownloading] = useState(false);
   const tasks = useMemo(() => extractLatestTasks(events), [events]);
+  const isProcessing = sessionState?.isProcessing ?? false;
+  const hasRunningSubagent = useMemo(
+    () => deriveSubagents(events, { isProcessing }).some((entry) => entry.status === "running"),
+    [events, isProcessing]
+  );
   const warnings = useMemo(
     () =>
       events.filter(
@@ -235,6 +245,13 @@ export function SessionRightSidebarContent({
             )}
             {tab === "tasks" && tasks.length > 0 && (
               <span className="font-mono text-[10px] text-muted-foreground">{tasks.length}</span>
+            )}
+            {tab === "tasks" && hasRunningSubagent && (
+              <span
+                role="img"
+                aria-label="Subagents running"
+                className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent"
+              />
             )}
           </TabsTrigger>
         ))}
@@ -411,6 +428,7 @@ export function SessionRightSidebarContent({
             The agent hasn’t published a task list yet.
           </p>
         )}
+        <SubagentsSection events={events} isProcessing={isProcessing} onReveal={onRevealSubagent} />
         {sessionState && <ChildSessionsSection sessionId={sessionState.id} />}
       </InspectorPanel>
 

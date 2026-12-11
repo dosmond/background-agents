@@ -2,7 +2,7 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { buildTimelineItems } from "@/lib/timeline-items";
@@ -947,5 +947,62 @@ describe("assistant text fade", () => {
     expect(fades("Just arrived")).toBe(true);
     expect(fades("From history")).toBe(false);
     expect(fades("Older page")).toBe(false);
+  });
+});
+
+describe("revealing a subagent's task", () => {
+  const taskTurn: SandboxEvent[] = [
+    { ...event(), content: "Investigate", timestamp: 100 },
+    toolEvent("task", "task-call", 101, { args: { description: "Map the auth flow" } }),
+    {
+      type: "execution_complete",
+      messageId: "message-1",
+      success: true,
+      sandboxId: "sandbox-1",
+      timestamp: 130,
+    },
+  ];
+
+  it("opens the completed turn and the task group, then scrolls to it", async () => {
+    const { rerender } = render(<SessionTimeline {...baseTimelineProps} events={taskTurn} />);
+    expect(screen.getByRole("button", { name: /Worked for/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    expect(screen.queryByRole("button", { name: /Map the auth flow/ })).not.toBeInTheDocument();
+
+    rerender(
+      <SessionTimeline
+        {...baseTimelineProps}
+        events={taskTurn}
+        revealTask={{ messageId: "message-1", taskCallId: "task-call" }}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: /Worked for/ })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+    const task = screen.getByRole("button", { name: /Map the auth flow/ });
+    expect(task).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() =>
+      expect(task.closest("[data-task-group]")?.scrollIntoView).toHaveBeenCalledWith({
+        block: "start",
+      })
+    );
+  });
+
+  it("does nothing for a task the timeline has not loaded", () => {
+    render(
+      <SessionTimeline
+        {...baseTimelineProps}
+        events={taskTurn}
+        revealTask={{ messageId: "message-1", taskCallId: "unknown" }}
+      />
+    );
+    expect(screen.getByRole("button", { name: /Worked for/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
   });
 });

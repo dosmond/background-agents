@@ -22,6 +22,7 @@ import {
   buildSessionTimelineItems,
   isRenderableTimelineEvent,
   eventKey,
+  taskGroupId,
   toolCallKey,
   type DirectTimelineEventType,
   type FlatTimelineItem,
@@ -55,6 +56,12 @@ const EMPTY_EXPANDED_SECTIONS: ReadonlySet<string> = new Set();
 const NOOP_TOGGLE_SECTION = () => {};
 const MAX_AUTOFIX_RAW_FALLBACK_CHARS = 4_000;
 
+/** A request to expand and scroll to one `task` call's group. */
+export interface TaskRevealRequest {
+  messageId: string;
+  taskCallId: string;
+}
+
 export function SessionTimeline({
   events,
   sessionId,
@@ -65,6 +72,7 @@ export function SessionTimeline({
   showSkeleton,
   onLoadOlder,
   onOpenMedia,
+  revealTask = null,
 }: {
   events: SandboxEvent[];
   sessionId: string;
@@ -75,6 +83,8 @@ export function SessionTimeline({
   showSkeleton: boolean;
   onLoadOlder: () => void;
   onOpenMedia: (artifactId: string) => void;
+  /** Expand a task group and scroll to it; each new request object reveals once. */
+  revealTask?: TaskRevealRequest | null;
 }) {
   const pendingMessageIds = useMemo(
     () =>
@@ -158,6 +168,37 @@ export function SessionTimeline({
       if (container) container.scrollTop = container.scrollHeight;
     }
   }, [totalSize]);
+
+  const revealedTaskRef = useRef<TaskRevealRequest | null>(null);
+  useEffect(() => {
+    // Each request reveals once: rows changing afterwards must not scroll back.
+    if (!revealTask || revealedTaskRef.current === revealTask) return;
+    const taskId = taskGroupId(revealTask.messageId, revealTask.taskCallId);
+    const index = virtualRows.findIndex(
+      (row) =>
+        row.type === "item" &&
+        (row.item.id === taskId ||
+          (row.item.type === "work_group" && row.item.activity.some((item) => item.id === taskId)))
+    );
+    if (index < 0) return;
+    revealedTaskRef.current = revealTask;
+    const row = virtualRows[index];
+    if (row.type === "item" && row.item.type === "work_group") {
+      const messageId = row.item.messageId;
+      setExpandedWorkGroups((expanded) => new Set(expanded).add(messageId));
+    }
+    setExpandedTaskSections((expanded) => new Set(expanded).add(`${taskId}:task`));
+    // Stop following new output so the revealed task stays in view.
+    isNearBottomRef.current = false;
+    rowVirtualizer.scrollToIndex(index, { align: "start" });
+    // A task inside a work group sits below the row's start; align it once rendered.
+    requestAnimationFrame(() => {
+      const element = scrollContainerRef.current?.querySelector(
+        `[data-task-group="${CSS.escape(taskId)}"]`
+      );
+      element?.scrollIntoView?.({ block: "start" });
+    });
+  }, [revealTask, rowVirtualizer, virtualRows]);
 
   const toggleToolCall = useCallback((event: ToolCallEvent) => {
     const key = toolCallKey(event);
