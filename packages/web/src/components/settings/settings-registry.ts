@@ -8,6 +8,7 @@ import {
   IntegrationsIcon,
   KeyboardIcon,
   KeyIcon,
+  MailIcon,
   ModelIcon,
   RefreshIcon,
   SparkleIcon,
@@ -106,6 +107,19 @@ export const SETTINGS_GROUPS = [
         panel: lazyPanel(() =>
           import("./keyboard-shortcuts-settings").then(
             ({ KeyboardShortcutsSettings }) => KeyboardShortcutsSettings
+          )
+        ),
+      },
+      {
+        id: "session-messages",
+        label: "Session messages",
+        description: "Let agents message other sessions",
+        keywords: "messages between sessions agents send inbox",
+        icon: MailIcon,
+        visibility: publicSettings,
+        panel: lazyPanel(() =>
+          import("./session-messages-settings").then(
+            ({ SessionMessagesSettings }) => SessionMessagesSettings
           )
         ),
       },
