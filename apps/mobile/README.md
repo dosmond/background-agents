@@ -44,7 +44,9 @@ An Owner must allow the app once, on the web under **Settings → Access tokens*
 Without that, the consent page says the app is not allowed. As a fallback, create an access token on
 the web with the sessions and repositories permissions and choose **Use an access token instead** in
 the app. Starting sessions on your Mac also needs the "Start sessions on your computer" permission;
-a sign-in from before the app asked for it has to be repeated.
+a sign-in from before the app asked for it has to be repeated. The Claude usage rings on the
+sessions screen need the "Read provider accounts" permission (`provider_accounts.read`) in the same
+way; without it they stay hidden.
 
 ## Development
 

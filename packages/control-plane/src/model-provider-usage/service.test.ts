@@ -9,7 +9,9 @@ import type { AnthropicUsageFetchResult } from "./anthropic-usage";
 import {
   ProviderUsageCache,
   ProviderUsageService,
+  USAGE_API_REFUSAL_MEMORY_MS,
   USAGE_CACHE_TTL_MS,
+  USAGE_RATE_LIMIT_HEADERS_CACHE_TTL_MS,
   USAGE_RATE_LIMITED_CACHE_TTL_MS,
 } from "./service";
 
@@ -43,18 +45,30 @@ const OK: AnthropicUsageFetchResult = {
   usage: { fiveHour: { percent: 40, resetsAt: NOW + 3_600_000 }, sevenDay: null },
 };
 
+const HEADERS_OK: AnthropicUsageFetchResult = {
+  kind: "ok",
+  usage: {
+    fiveHour: { percent: 55, resetsAt: NOW + 7_200_000 },
+    sevenDay: { percent: 12, resetsAt: NOW + 86_400_000 },
+  },
+};
+
+const SCOPE_REFUSED: AnthropicUsageFetchResult = { kind: "insufficient_scope" };
+
 function setup(
   options: {
     accounts?: ModelProviderAccount[];
     providerDefault?: Pick<ProviderDefault, "providerAccountId"> | null;
     peek?: () => Promise<ProviderAccess | null>;
     fetchUsage?: (token: string) => Promise<AnthropicUsageFetchResult>;
+    fetchRateLimitUsage?: (token: string) => Promise<AnthropicUsageFetchResult>;
     cache?: ProviderUsageCache;
   } = {}
 ) {
   const accounts = options.accounts ?? [account()];
   let now = NOW;
   const fetchUsage = vi.fn(options.fetchUsage ?? (async () => OK));
+  const fetchRateLimitUsage = vi.fn(options.fetchRateLimitUsage ?? (async () => HEADERS_OK));
   const peekAccess = vi.fn(options.peek ?? (async () => access()));
   const service = new ProviderUsageService({
     accounts: {
@@ -69,11 +83,13 @@ function setup(
     broker: { peekAccess },
     cache: options.cache ?? new ProviderUsageCache(),
     fetchUsage,
+    fetchRateLimitUsage,
     now: () => now,
   });
   return {
     service,
     fetchUsage,
+    fetchRateLimitUsage,
     peekAccess,
     advance: (ms: number) => {
       now += ms;
@@ -83,16 +99,18 @@ function setup(
 
 describe("ProviderUsageService", () => {
   it("returns both windows for the active account, without the token", async () => {
-    const { service, fetchUsage } = setup();
+    const { service, fetchUsage, fetchRateLimitUsage } = setup();
     const result = await service.anthropicUsage();
     expect(result).toEqual({
       status: "available",
       provider: "anthropic",
       fiveHour: { percent: 40, resetsAt: NOW + 3_600_000 },
       sevenDay: null,
+      source: "usage_api",
       fetchedAt: NOW,
     });
     expect(fetchUsage).toHaveBeenCalledWith(TOKEN);
+    expect(fetchRateLimitUsage).not.toHaveBeenCalled();
     expect(JSON.stringify(result)).not.toContain(TOKEN);
   });
 
@@ -140,17 +158,96 @@ describe("ProviderUsageService", () => {
   });
 
   it.each([
-    [{ kind: "unauthorized" }, "reconnect_required"],
-    [{ kind: "insufficient_scope" }, "insufficient_scope"],
     [{ kind: "rate_limited" }, "rate_limited"],
     [{ kind: "upstream_error", status: 502 }, "upstream_error"],
-  ] as const)("maps %o to %s", async (fetched, reason) => {
-    const { service } = setup({ fetchUsage: async () => fetched });
+  ] as const)("maps a usage endpoint %o to %s without the fallback", async (fetched, reason) => {
+    const { service, fetchRateLimitUsage } = setup({ fetchUsage: async () => fetched });
     await expect(service.anthropicUsage()).resolves.toEqual({
       status: "unavailable",
       provider: "anthropic",
       reason,
     });
+    expect(fetchRateLimitUsage).not.toHaveBeenCalled();
+  });
+
+  it.each(["insufficient_scope", "unauthorized"] as const)(
+    "falls back to rate-limit headers when the usage endpoint answers %s",
+    async (kind) => {
+      const { service, fetchRateLimitUsage } = setup({ fetchUsage: async () => ({ kind }) });
+      const result = await service.anthropicUsage();
+      expect(result).toEqual({
+        status: "available",
+        provider: "anthropic",
+        fiveHour: { percent: 55, resetsAt: NOW + 7_200_000 },
+        sevenDay: { percent: 12, resetsAt: NOW + 86_400_000 },
+        source: "rate_limit_headers",
+        fetchedAt: NOW,
+      });
+      expect(fetchRateLimitUsage).toHaveBeenCalledWith(TOKEN);
+      expect(JSON.stringify(result)).not.toContain(TOKEN);
+    }
+  );
+
+  it.each([
+    [{ kind: "upstream_error", status: 200 }, "upstream_error"],
+    [{ kind: "rate_limited" }, "rate_limited"],
+    [{ kind: "unauthorized" }, "reconnect_required"],
+    [{ kind: "insufficient_scope" }, "insufficient_scope"],
+  ] as const)("maps a fallback %o to %s", async (fallback, reason) => {
+    const { service } = setup({
+      fetchUsage: async () => SCOPE_REFUSED,
+      fetchRateLimitUsage: async () => fallback,
+    });
+    await expect(service.anthropicUsage()).resolves.toEqual({
+      status: "unavailable",
+      provider: "anthropic",
+      reason,
+    });
+  });
+
+  it("caches a fallback reading for longer, and skips the refusing endpoint afterwards", async () => {
+    const { service, fetchUsage, fetchRateLimitUsage, advance } = setup({
+      fetchUsage: async () => SCOPE_REFUSED,
+    });
+    await service.anthropicUsage();
+    advance(USAGE_RATE_LIMIT_HEADERS_CACHE_TTL_MS - 1);
+    await service.anthropicUsage();
+    expect(fetchRateLimitUsage).toHaveBeenCalledTimes(1);
+
+    advance(1);
+    await expect(service.anthropicUsage()).resolves.toMatchObject({
+      source: "rate_limit_headers",
+    });
+    expect(fetchRateLimitUsage).toHaveBeenCalledTimes(2);
+    expect(fetchUsage).toHaveBeenCalledTimes(1);
+
+    // Once the refusal is forgotten, the usage endpoint is asked again.
+    advance(USAGE_API_REFUSAL_MEMORY_MS);
+    await service.anthropicUsage();
+    expect(fetchUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets the refusal when the credential version changes", async () => {
+    let version = 1;
+    const { service, fetchUsage } = setup({
+      fetchUsage: async () => SCOPE_REFUSED,
+      peek: async () => access(version),
+    });
+    await service.anthropicUsage();
+    version = 2;
+    await service.anthropicUsage();
+    expect(fetchUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it("backs off after a rate-limited fallback", async () => {
+    const { service, fetchRateLimitUsage, advance } = setup({
+      fetchUsage: async () => SCOPE_REFUSED,
+      fetchRateLimitUsage: async () => ({ kind: "rate_limited" }),
+    });
+    await expect(service.anthropicUsage()).resolves.toMatchObject({ reason: "rate_limited" });
+    advance(USAGE_RATE_LIMITED_CACHE_TTL_MS - 1);
+    await service.anthropicUsage();
+    expect(fetchRateLimitUsage).toHaveBeenCalledTimes(1);
   });
 
   it("reuses a reading for the cache TTL, then fetches again", async () => {

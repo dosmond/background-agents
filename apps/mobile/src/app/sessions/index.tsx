@@ -11,6 +11,7 @@ import {
 } from "react-native";
 
 import { EmptyState, ErrorBanner, SectionHeader, StatusDot } from "@/components/ui";
+import { ClaudeUsageIndicator, useClaudeUsage } from "@/components/usage-rings";
 import type { SessionListItem } from "@/lib/api-types";
 import { useApi } from "@/lib/auth";
 import { relativeTime, repoLabel, sessionTitle, STATUS_LABELS } from "@/lib/format";
@@ -61,14 +62,20 @@ export default function SessionsScreen() {
   const [filter, setFilter] = useState<SessionFilter>("recent");
   const [query, setQuery] = useState("");
   const { data, error, loading, refreshing, refresh } = useSessionList(filter);
+  const usage = useClaudeUsage();
 
   useLayoutEffect(() => {
     navigation.setOptions({
       title: connection.appName,
       headerLeft: () => <HeaderButton label="Settings" onPress={() => router.push("/settings")} />,
-      headerRight: () => <HeaderButton label="New" onPress={() => router.push("/new")} />,
+      headerRight: () => (
+        <View style={styles.headerRight}>
+          <ClaudeUsageIndicator usage={usage} />
+          <HeaderButton label="New" onPress={() => router.push("/new")} />
+        </View>
+      ),
     });
-  }, [navigation, connection.appName]);
+  }, [navigation, connection.appName, usage]);
 
   const sections = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -195,5 +202,6 @@ const styles = StyleSheet.create({
   unreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.info },
   separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 44 },
   headerButton: { paddingHorizontal: 4 },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   headerButtonText: { color: colors.accent, fontSize: 16, fontWeight: "600" },
 });

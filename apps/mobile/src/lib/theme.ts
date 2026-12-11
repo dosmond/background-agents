@@ -13,6 +13,7 @@ export const colors = {
   accent: "#D7B47A",
   accentText: "#16130D",
   running: "#E8B04B",
+  warning: "#E8B04B",
   success: "#4CC38A",
   danger: "#F2555A",
   info: "#6EA8FE",

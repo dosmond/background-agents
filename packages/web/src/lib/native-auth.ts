@@ -34,7 +34,10 @@ function cliRemoteRedirectUri(origin: string): string {
 
 /**
  * Permissions the mobile app and the command-line tool ask for: read and steer sessions, and start
- * them on repositories, in the cloud or on the person's own computer.
+ * them on repositories, in the cloud or on the person's own computer; and read how much of the
+ * connected Claude subscription is used. A permission the person's role lacks is left out of the
+ * token rather than refused, and a sign-in made before a permission was added here lacks it until
+ * the person signs in again.
  */
 const NATIVE_APP_SCOPE = [
   "sessions.read",
@@ -45,6 +48,8 @@ const NATIVE_APP_SCOPE = [
   "repositories.use",
   // Not sessions.sandbox_access: that would also let this sign-in pose as the person's computer.
   "sessions.local_start",
+  // The usage rings: percentages and reset times only, never a credential.
+  "provider_accounts.read",
 ].join(" ");
 
 export const NATIVE_AUTH_RESPONSE_HEADERS = {
