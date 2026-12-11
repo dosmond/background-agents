@@ -37,7 +37,7 @@ const ROW_INSET = spacing.lg + INDICATOR_WIDTH + spacing.sm;
 const PR_LABELS: Record<PullRequestState, { label: string; icon: IconName; color: string }> = {
   open: { label: "PR open", icon: "pullRequest", color: colors.success },
   draft: { label: "Draft PR", icon: "pullRequest", color: colors.textMuted },
-  merged: { label: "Merged", icon: "merged", color: "#B48CF2" },
+  merged: { label: "Merged", icon: "merged", color: colors.merged },
   closed: { label: "PR closed", icon: "pullRequest", color: colors.textFaint },
 };
 

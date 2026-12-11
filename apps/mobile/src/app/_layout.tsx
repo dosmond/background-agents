@@ -4,6 +4,7 @@ import Stack from "expo-router/stack";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 
+import { ActionSheetProvider } from "@/components/action-sheet";
 import { PushNotifications } from "@/components/push-notifications";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { colors } from "@/lib/theme";
@@ -57,40 +58,45 @@ function RootStack() {
   return (
     <>
       <ThemeProvider value={theme}>
-        <StatusBar style="light" />
-        <AuthGate />
-        <PushNotifications />
-        <Stack
-          screenOptions={{
-            headerStyle: { backgroundColor: colors.background },
-            headerTintColor: colors.text,
-            headerTitleStyle: { fontWeight: "600", color: colors.text },
-            headerLargeTitleStyle: { color: colors.text },
-            headerShadowVisible: false,
-            contentStyle: { backgroundColor: colors.background },
-          }}
-        >
-          <Stack.Screen name="index" options={{ headerShown: false }} />
-          <Stack.Screen name="connect" options={{ headerShown: false, gestureEnabled: false }} />
-          <Stack.Protected guard={signedIn}>
-            <Stack.Screen
-              name="sessions/index"
-              options={{ title: "Sessions", headerLargeTitle: true }}
-            />
-            <Stack.Screen name="sessions/[id]/index" options={{ title: "" }} />
-            <Stack.Screen name="sessions/[id]/agents/[taskId]" options={{ title: "Subagent" }} />
-            <Stack.Screen
-              name="sessions/[id]/diff"
-              options={{ title: "Changes", presentation: "modal" }}
-            />
-            <Stack.Screen name="new" options={{ title: "New session", presentation: "modal" }} />
-            <Stack.Screen name="settings" options={{ title: "Settings", presentation: "modal" }} />
-            <Stack.Screen
-              name="notifications"
-              options={{ title: "Notifications", presentation: "modal" }}
-            />
-          </Stack.Protected>
-        </Stack>
+        <ActionSheetProvider>
+          <StatusBar style="light" />
+          <AuthGate />
+          <PushNotifications />
+          <Stack
+            screenOptions={{
+              headerStyle: { backgroundColor: colors.background },
+              headerTintColor: colors.text,
+              headerTitleStyle: { fontWeight: "600", color: colors.text },
+              headerLargeTitleStyle: { color: colors.text },
+              headerShadowVisible: false,
+              contentStyle: { backgroundColor: colors.background },
+            }}
+          >
+            <Stack.Screen name="index" options={{ headerShown: false }} />
+            <Stack.Screen name="connect" options={{ headerShown: false, gestureEnabled: false }} />
+            <Stack.Protected guard={signedIn}>
+              <Stack.Screen
+                name="sessions/index"
+                options={{ title: "Sessions", headerLargeTitle: true }}
+              />
+              <Stack.Screen name="sessions/[id]/index" options={{ title: "" }} />
+              <Stack.Screen name="sessions/[id]/agents/[taskId]" options={{ title: "Subagent" }} />
+              <Stack.Screen
+                name="sessions/[id]/diff"
+                options={{ title: "Changes", presentation: "modal" }}
+              />
+              <Stack.Screen name="new" options={{ title: "New session", presentation: "modal" }} />
+              <Stack.Screen
+                name="settings"
+                options={{ title: "Settings", presentation: "modal" }}
+              />
+              <Stack.Screen
+                name="notifications"
+                options={{ title: "Notifications", presentation: "modal" }}
+              />
+            </Stack.Protected>
+          </Stack>
+        </ActionSheetProvider>
       </ThemeProvider>
     </>
   );
