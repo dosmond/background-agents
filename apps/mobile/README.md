@@ -5,16 +5,20 @@ steer agents, review changes, and start new work from your phone.
 
 ## Features
 
-- **Sessions**: everything you can see, grouped into what's working now and recent work, with
-  search, archive and unread markers. Refreshes every few seconds while an agent is running.
-- **Session view**: the conversation with streamed agent text, collapsible tool calls, the agent's
-  screenshots (tap to view full screen, pinch or double-tap to zoom; videos open in the browser),
-  errors and pushes; a composer to prompt or queue a follow-up; Stop while the agent works; archive
-  or open the session in the browser.
-- **Changes**: the files the session changed, with per-file line diffs.
-- **New session**: pick a repository, where it runs (the cloud, or your Mac while the desktop app is
-  open), the agent (Claude Agent or OpenCode) and a model, and describe the task. Claude Agent
-  sessions can use a connected Claude subscription.
+- **Sessions**: everything you can see, grouped into what needs you (failed, or finished and
+  unread), what's working, today and earlier, with each session's repository, state and pull
+  request. Search, archive and a bar at the bottom to start a new session. Refreshes every few
+  seconds while an agent is running.
+- **Session view**: the conversation, with the agent's replies rendered as Markdown, each turn's
+  tool calls folded into one line ("Worked for 2m · 14 tools"), the agent's screenshots (tap to view
+  full screen, pinch or double-tap to zoom; videos open in the browser), errors, pushes and pull
+  requests; quick actions for the changes and the pull request; a composer to prompt or queue a
+  follow-up; Stop while the agent works; archive or open the session in the browser.
+- **Changes**: the files the session changed, with per-file line diffs (wrap long lines with the
+  Wrap toggle).
+- **New session**: describe the task, pick a repository (the last one is remembered), where it runs
+  (the cloud, or your Mac while the desktop app is open), the agent (Claude Agent or OpenCode) and a
+  model. Claude Agent sessions can use a connected Claude subscription.
 
 ## How it connects
 
