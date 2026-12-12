@@ -245,9 +245,8 @@ These values appear in both files and must be identical, because the deploy name
 artifact Terraform builds from them: `deployment_name`/`DEPLOYMENT_NAME`,
 `cloudflare_account_id`/`CLOUDFLARE_ACCOUNT_ID`,
 `cloudflare_worker_subdomain`/`CLOUDFLARE_WORKER_SUBDOMAIN`, `web_platform`/`WEB_PLATFORM`,
-`sandbox_provider`/`SANDBOX_PROVIDER`, the Modal settings and `MODAL_API_SECRET`, the
-`enable_*_bot`/`ENABLE_*_BOT` flags, and the provider-specific names and sizes for Daytona, E2B and
-Boat.
+`sandbox_provider`/`SANDBOX_PROVIDER`, the Modal settings and `MODAL_API_SECRET`, and the
+`enable_*_bot`/`ENABLE_*_BOT` flags.
 
 Create `terraform/environments/production/backend.tfvars`. The bucket is already fixed as
 `open-inspect-terraform-state` in `backend.tf`; do not override it here:
