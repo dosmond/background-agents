@@ -38,7 +38,13 @@ export interface SessionFolderMenu {
   onMove: (sessionId: string, folderId: string | null) => void;
   /** Asks for a new folder's name, then files the session into it. */
   onMoveToNewFolder: (sessionId: string) => void;
+  /** The row is being dragged toward a folder, and when that drag ends. */
+  onDragStart?: (sessionId: string) => void;
+  onDragEnd?: () => void;
 }
+
+/** Carries a dragged sidebar row's session ID to the folder it is dropped on. */
+export const SESSION_DRAG_TYPE = "application/x-open-inspect-session";
 
 const MOBILE_LONG_PRESS_MS = 450;
 const MOBILE_LONG_PRESS_MOVE_THRESHOLD_PX = 10;
@@ -81,6 +87,8 @@ export function SessionListItem({
   // Filing needs only read access: folders are the viewer's own organization.
   const canFile = canRead && folderMenu !== undefined;
   const currentFolderId = folderMenu?.folderIdBySessionId.get(session.id) ?? null;
+  // Rows are dragged into folders with a pointer; touch keeps the actions menu.
+  const canDrag = canFile && !isMobile;
   const hasActions = canManageLifecycle || canMarkRead || canMarkHierarchyRead || canFile;
   const showHoverArchive = canManageLifecycle && !isMobile;
   const timestamp = session.updatedAt || session.createdAt;
@@ -282,6 +290,17 @@ export function SessionListItem({
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchEnd}
+          draggable={canDrag}
+          onDragStart={(event) => {
+            if (!canDrag) {
+              event.preventDefault();
+              return;
+            }
+            event.dataTransfer.setData(SESSION_DRAG_TYPE, session.id);
+            event.dataTransfer.effectAllowed = "move";
+            folderMenu?.onDragStart?.(session.id);
+          }}
+          onDragEnd={() => folderMenu?.onDragEnd?.()}
           className={`block ${
             !showHoverArchive
               ? "pr-8"
