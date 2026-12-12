@@ -19,7 +19,6 @@ on:
       - "packages/control-plane/**"
       - "packages/github-bot/**"
       - "packages/linear-bot/**"
-      - "packages/mcp-server/**"
       - "packages/preview/**"
       - "packages/sandbox-runtime/**"
       - "packages/sandbox-images/**"
@@ -153,7 +152,6 @@ jobs:
             has '^(packages/control-plane/|terraform/d1/migrations/)' && echo control_plane=true
             has '^packages/web/' && echo web=true
             has '^packages/(github|slack|linear)-bot/' && echo bots=true
-            has '^packages/(mcp-server|control-plane)/' && echo mcp=true
             has '^packages/docs/' && echo docs=true
             has '^apps/desktop/' && echo desktop=true
             has '^apps/mobile/' && echo mobile=true
@@ -191,10 +189,6 @@ jobs:
           npm test -w @open-inspect/github-bot
           npm test -w @open-inspect/slack-bot
           npm test -w @open-inspect/linear-bot
-
-      - name: Test MCP server
-        if: steps.suites.outputs.mcp == 'true'
-        run: npm test -w @open-inspect/mcp-server
 
       - name: Test docs
         if: steps.suites.outputs.docs == 'true'

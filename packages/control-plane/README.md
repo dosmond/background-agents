@@ -921,7 +921,7 @@ token issued through sign-in that lacks a permission the tool needs, which its o
 answers `403` with `error="insufficient_scope"` and the full scope set instead of running. Each tool
 call is then a request to this same app, made in-process with the same bearer token, so the route it
 reaches admits, narrows, and audits it exactly as a direct API call. Tool arguments are never
-logged. The local stdio server in `packages/mcp-server` registers the same tools and is deprecated.
+logged.
 
 Five rules reach past route admission:
 
