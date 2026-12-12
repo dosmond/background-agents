@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODEL, TEST_MODELS, getModelProviderId } from "@open-inspect/shared/models";
 import type { ModelProviderId, ProviderConnection } from "@open-inspect/shared/model-providers";
 import type { SqlDatabase } from "./db/sql-database";
+import { HARNESS_IDS } from "@open-inspect/shared/harnesses";
 import {
   HarnessAdmissionError,
+  assertHarnessEnabled,
   harnessErrorResponse,
   resolveHarnessSelection,
   resolveChildHarnessSelection,
@@ -12,10 +14,18 @@ import {
   validateHarnessExecution,
 } from "./harness-admission";
 
-const { getEnabledModels } = vi.hoisted(() => ({ getEnabledModels: vi.fn() }));
+const { getEnabledModels, getEnabledHarnesses } = vi.hoisted(() => ({
+  getEnabledModels: vi.fn(),
+  getEnabledHarnesses: vi.fn(),
+}));
 vi.mock("./db/model-preferences", () => ({
   ModelPreferencesStore: class {
     getEnabledModels = getEnabledModels;
+    getSnapshot = async () => ({
+      enabledModels: await getEnabledModels(),
+      enabledHarnesses: getEnabledHarnesses() ?? ["opencode", "claude", "codex"],
+      revision: 1,
+    });
   },
 }));
 const db = {} as SqlDatabase;
@@ -26,7 +36,13 @@ describe("consolidated selection boundaries", () => {
     async (harness) => {
       getEnabledModels.mockRejectedValue(new Error("storage unavailable"));
       await expect(
-        validateHarnessExecution(db, { harness, model: DEFAULT_MODEL, reasoningEffort: "invalid" })
+        validateHarnessExecution(
+          db,
+          { harness, model: DEFAULT_MODEL, reasoningEffort: "invalid" },
+          undefined,
+          undefined,
+          HARNESS_IDS
+        )
       ).resolves.toBeUndefined();
       expect(getEnabledModels).not.toHaveBeenCalled();
       expect(resolveHarnessInitialization(harness, { model: "unknown" })).toEqual({
@@ -346,5 +362,57 @@ describe("provider connection admission", () => {
     expect(await harnessErrorResponse(new HarnessAdmissionError("other", 409)).json()).toEqual({
       error: "other",
     });
+  });
+});
+
+describe("disabled harness admission", () => {
+  beforeEach(() => {
+    getEnabledModels.mockReset().mockResolvedValue([DEFAULT_MODEL]);
+    getEnabledHarnesses.mockReset();
+  });
+
+  it("refuses a harness the deployment turned off, with a clear code and message", () => {
+    let caught: unknown;
+    try {
+      assertHarnessEnabled("opencode", ["claude"]);
+    } catch (cause) {
+      caught = cause;
+    }
+    expect(caught).toBeInstanceOf(HarnessAdmissionError);
+    expect(caught).toMatchObject({ status: 400, code: "harness_disabled" });
+    expect((caught as Error).message).toContain("OpenCode agent is turned off");
+    expect(() => assertHarnessEnabled("claude", ["claude"])).not.toThrow();
+  });
+
+  it("returns the harness_disabled code in the error envelope", async () => {
+    const response = harnessErrorResponse(
+      new HarnessAdmissionError("off", 400, "harness_disabled")
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "off", code: "harness_disabled" });
+  });
+
+  it("refuses execution on a disabled harness from the stored preferences", async () => {
+    getEnabledHarnesses.mockReturnValue(["claude"]);
+    await expect(
+      validateHarnessExecution(db, { harness: "opencode", model: DEFAULT_MODEL })
+    ).rejects.toMatchObject({ code: "harness_disabled" });
+    await expect(
+      validateHarnessExecution(db, { harness: "claude", model: DEFAULT_MODEL })
+    ).resolves.toBeUndefined();
+  });
+
+  it("uses the caller's enabled harnesses without reading preferences", async () => {
+    getEnabledModels.mockRejectedValue(new Error("storage unavailable"));
+    await expect(
+      validateHarnessExecution(
+        db,
+        { harness: "opencode", model: DEFAULT_MODEL },
+        undefined,
+        undefined,
+        ["claude"]
+      )
+    ).rejects.toMatchObject({ code: "harness_disabled" });
+    expect(getEnabledModels).not.toHaveBeenCalled();
   });
 });

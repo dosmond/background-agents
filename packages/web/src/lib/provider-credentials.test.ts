@@ -97,4 +97,39 @@ describe("usableCredentialCount unreadable keys", () => {
     ];
     expect(usableCredentialCount("opencode", "openai", providers, [])).toBe(1);
   });
+
+  it("offers OpenCode nothing from an Anthropic key restricted to session titles", () => {
+    // The control plane reports such a provider as not configured for agents.
+    const providers: ModelProviderConnectionStatus[] = [
+      {
+        id: "anthropic",
+        subscription: { connected: true, accounts: 1 },
+        apiKey: {
+          configured: false,
+          keys: [{ id: "t", displayName: "Titles", isDefault: true, fields: {}, titlesOnly: true }],
+        },
+      },
+    ];
+    const accounts = [account("anthropic")];
+    expect(usableCredentialCount("opencode", "anthropic", providers, accounts)).toBe(0);
+    expect(usableCredentialCount("claude", "anthropic", providers, accounts)).toBe(1);
+    expect(harnessesWithCredentials(providers, accounts)).toEqual(["claude"]);
+  });
+
+  it("skips titles-only keys beside keys agents can use", () => {
+    const providers: ModelProviderConnectionStatus[] = [
+      {
+        id: "anthropic",
+        subscription: null,
+        apiKey: {
+          configured: true,
+          keys: [
+            { id: "t", displayName: "Titles", isDefault: false, fields: {}, titlesOnly: true },
+            { id: "a", displayName: "Agents", isDefault: true, fields: {} },
+          ],
+        },
+      },
+    ];
+    expect(usableCredentialCount("opencode", "anthropic", providers, [])).toBe(1);
+  });
 });

@@ -24,6 +24,10 @@ import type { SqlDatabase } from "./sql-database";
  * model_provider_accounts per provider (global scope), each with an encrypted
  * `{ kind: "api_key", fields }` payload bound to the account and provider. One
  * of them is the provider's default API key (model_provider_account_defaults).
+ *
+ * A key may be restricted to naming sessions (`titles_only`). Agents never see such a key: the
+ * reads sessions use (default/oldest key, a pinned key, "has any key", configured providers)
+ * skip it unless asked with `includeTitlesOnly`, which only title generation and Settings do.
  */
 
 export class ProviderApiKeyNotFoundError extends Error {
@@ -49,6 +53,7 @@ interface StoredRow {
   display_name: string;
   created_at: number;
   created_by_name: string | null;
+  titles_only: number;
 }
 
 export interface StoredApiKey {
@@ -59,12 +64,20 @@ export interface StoredApiKey {
   createdByName: string | null;
   createdAt: number;
   fields: Record<string, ApiKeyFieldValue>;
+  /** Used only to name sessions; no agent can use it. */
+  titlesOnly: boolean;
+}
+
+/** Which keys a read sees: agents never see titles-only keys. */
+export interface ApiKeyReadOptions {
+  /** Include keys restricted to session titles (title generation and Settings only). */
+  includeTitlesOnly?: boolean;
 }
 
 /** Active keys of a provider, oldest first; `keyId` narrows to one. */
 const SELECT_KEYS = `SELECT accounts.id, credentials.encrypted_payload,
        credentials.credential_schema_version, credentials.credential_version,
-       accounts.display_name, accounts.created_at,
+       accounts.display_name, accounts.created_at, accounts.titles_only,
        COALESCE(NULLIF(TRIM(users.display_name), ''), users.email) AS created_by_name
 FROM model_provider_accounts AS accounts
 JOIN model_provider_account_credentials AS credentials
@@ -73,6 +86,11 @@ LEFT JOIN users ON users.id = accounts.created_by
 WHERE accounts.provider = ? AND accounts.auth_kind = 'api_key'
   AND accounts.archived_at IS NULL AND accounts.status = 'active'`;
 const ORDER_OLDEST_FIRST = " ORDER BY accounts.created_at, accounts.id";
+
+/** The condition that hides titles-only keys from agents, on an `accounts`-aliased or bare table. */
+function agentKeyFilter(options: ApiKeyReadOptions | undefined, column = "accounts.titles_only") {
+  return options?.includeTitlesOnly ? "" : ` AND ${column} = 0`;
+}
 
 async function decryptRow(env: StoreEnv, provider: ModelProviderId, row: StoredRow) {
   if (row.credential_schema_version !== API_KEY_CREDENTIAL_SCHEMA_VERSION) {
@@ -96,6 +114,7 @@ async function decryptRow(env: StoreEnv, provider: ModelProviderId, row: StoredR
     createdByName: row.created_by_name,
     createdAt: row.created_at,
     fields: payload.fields,
+    titlesOnly: row.titles_only === 1,
   } satisfies StoredApiKey;
 }
 
@@ -103,10 +122,11 @@ async function readStored(
   db: SqlDatabase,
   env: StoreEnv,
   provider: ModelProviderId,
-  keyId: string
+  keyId: string,
+  options?: ApiKeyReadOptions
 ): Promise<StoredApiKey | null> {
   const row = await db
-    .prepare(`${SELECT_KEYS} AND accounts.id = ?`)
+    .prepare(`${SELECT_KEYS}${agentKeyFilter(options)} AND accounts.id = ?`)
     .bind(provider, keyId)
     .first<StoredRow>();
   return row ? decryptRow(env, provider, row) : null;
@@ -163,6 +183,7 @@ export async function listProviderApiKeysTolerant(
         createdByName: string | null;
         createdAt: number;
         isDefault: boolean;
+        titlesOnly: boolean;
         unreadable: true;
       }
   >
@@ -180,6 +201,7 @@ export async function listProviderApiKeysTolerant(
           createdByName: row.created_by_name,
           createdAt: row.created_at,
           isDefault,
+          titlesOnly: row.titles_only === 1,
           unreadable: true,
         };
       }
@@ -190,22 +212,24 @@ export async function listProviderApiKeysTolerant(
 /**
  * One key's fields: the key `keyId`, or the provider's default API key when omitted. The default
  * falls back to the oldest key if the default row is missing or points at nothing usable.
+ * Titles-only keys are skipped unless `options.includeTitlesOnly`.
  */
 export async function readProviderApiKey(
   db: SqlDatabase,
   env: StoreEnv,
   provider: ModelProviderId,
-  keyId?: string
+  keyId?: string,
+  options?: ApiKeyReadOptions
 ): Promise<{ id: string; fields: Record<string, ApiKeyFieldValue>; displayName: string } | null> {
   let stored: StoredApiKey | null;
   if (keyId !== undefined) {
-    stored = await readStored(db, env, provider, keyId);
+    stored = await readStored(db, env, provider, keyId, options);
   } else {
     const defaultId = await readDefaultApiKeyId(db, provider);
-    stored = defaultId ? await readStored(db, env, provider, defaultId) : null;
+    stored = defaultId ? await readStored(db, env, provider, defaultId, options) : null;
     if (!stored) {
       const oldest = await db
-        .prepare(`${SELECT_KEYS}${ORDER_OLDEST_FIRST} LIMIT 1`)
+        .prepare(`${SELECT_KEYS}${agentKeyFilter(options)}${ORDER_OLDEST_FIRST} LIMIT 1`)
         .bind(provider)
         .first<StoredRow>();
       stored = oldest ? await decryptRow(env, provider, oldest) : null;
@@ -216,17 +240,41 @@ export async function readProviderApiKey(
     : null;
 }
 
-/** Whether `keyId` is an active API key of the provider; nothing is decrypted. */
+/**
+ * The key that names sessions: the provider's oldest titles-only key, since someone set it aside
+ * for this; else the key agents would use (default, else oldest).
+ */
+export async function readSessionTitleApiKey(
+  db: SqlDatabase,
+  env: StoreEnv,
+  provider: ModelProviderId
+): Promise<{ id: string; fields: Record<string, ApiKeyFieldValue>; displayName: string } | null> {
+  const titlesOnly = await db
+    .prepare(`${SELECT_KEYS} AND accounts.titles_only = 1${ORDER_OLDEST_FIRST} LIMIT 1`)
+    .bind(provider)
+    .first<StoredRow>();
+  if (titlesOnly) {
+    const stored = await decryptRow(env, provider, titlesOnly);
+    return { id: stored.accountId, fields: stored.fields, displayName: stored.displayName };
+  }
+  return readProviderApiKey(db, env, provider);
+}
+
+/**
+ * Whether `keyId` is an active API key of the provider that agents can use (or any key with
+ * `includeTitlesOnly`); nothing is decrypted.
+ */
 export async function apiKeyExists(
   db: SqlDatabase,
   provider: ModelProviderId,
-  keyId: string
+  keyId: string,
+  options?: ApiKeyReadOptions
 ): Promise<boolean> {
   const row = await db
     .prepare(
       `SELECT 1 AS ok FROM model_provider_accounts
        WHERE id = ? AND provider = ? AND auth_kind = 'api_key' AND archived_at IS NULL
-         AND status = 'active'`
+         AND status = 'active'${agentKeyFilter(options, "titles_only")}`
     )
     .bind(keyId, provider)
     .first<{ ok: number }>();
@@ -234,9 +282,9 @@ export async function apiKeyExists(
 }
 
 /**
- * Whether the provider has any active API key; nothing is decrypted. A session with no key
- * pinned runs on the default key, else the oldest (see readProviderApiKey), so this is exactly
- * whether such a session gets an API key.
+ * Whether the provider has any active API key agents can use; nothing is decrypted. A session
+ * with no key pinned runs on the default key, else the oldest (see readProviderApiKey), so this is
+ * exactly whether such a session gets an API key.
  */
 export async function hasActiveApiKey(
   db: SqlDatabase,
@@ -246,6 +294,7 @@ export async function hasActiveApiKey(
     .prepare(
       `SELECT 1 AS ok FROM model_provider_accounts
        WHERE provider = ? AND auth_kind = 'api_key' AND archived_at IS NULL AND status = 'active'
+         AND titles_only = 0
        LIMIT 1`
     )
     .bind(provider)
@@ -261,15 +310,34 @@ export function providerApiKeyLookup(db: SqlDatabase): ProviderApiKeyLookup {
   };
 }
 
-/** Providers with an active API key, by name only: nothing is decrypted. */
-export async function listConfiguredApiKeyProviders(db: SqlDatabase): Promise<ModelProviderId[]> {
+/** Providers with an active API key agents can use, by name only: nothing is decrypted. */
+export async function listConfiguredApiKeyProviders(
+  db: SqlDatabase,
+  options?: ApiKeyReadOptions
+): Promise<ModelProviderId[]> {
+  return (await listApiKeyProviders(db))
+    .filter((entry) => options?.includeTitlesOnly || entry.agentUsable)
+    .map((entry) => entry.provider);
+}
+
+/**
+ * Every provider with an active API key, and whether agents can use one of them (a key not
+ * restricted to session titles). One query; nothing is decrypted.
+ */
+export async function listApiKeyProviders(
+  db: SqlDatabase
+): Promise<Array<{ provider: ModelProviderId; agentUsable: boolean }>> {
   const rows = await db
     .prepare(
-      `SELECT DISTINCT provider FROM model_provider_accounts
-       WHERE auth_kind = 'api_key' AND archived_at IS NULL AND status = 'active'`
+      `SELECT provider, MIN(titles_only) AS titles_only FROM model_provider_accounts
+       WHERE auth_kind = 'api_key' AND archived_at IS NULL AND status = 'active'
+       GROUP BY provider`
     )
-    .all<{ provider: ModelProviderId }>();
-  return rows.results.map((row) => row.provider);
+    .all<{ provider: ModelProviderId; titles_only: number }>();
+  return rows.results.map((row) => ({
+    provider: row.provider,
+    agentUsable: row.titles_only === 0,
+  }));
 }
 
 function writer(db: SqlDatabase, env: StoreEnv): D1ModelProviderAccountAtomicWriter {
@@ -386,7 +454,7 @@ export async function mergeProviderApiKey(
 ): Promise<void> {
   const atomic = writer(db, env);
   for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
-    const stored = await readStored(db, env, provider, keyId);
+    const stored = await readStored(db, env, provider, keyId, { includeTitlesOnly: true });
     if (!stored) throw new ProviderApiKeyNotFoundError(provider);
     const fields = overlayApiKeyFields(stored.fields, patch);
     let name = displayName;
@@ -453,4 +521,43 @@ export async function deleteProviderApiKey(
   keyId: string
 ): Promise<boolean> {
   return writer(db, env).deleteApiKeyAccount(provider, keyId, Date.now());
+}
+
+/** The key is its provider's default connection, so it cannot be restricted to session titles. */
+export class ProviderApiKeyIsDefaultConnectionError extends Error {
+  constructor() {
+    super(
+      "This key is the provider's default connection. Make another connection the default first."
+    );
+  }
+}
+
+/**
+ * Restrict a key to naming sessions, or lift the restriction. A key that is the provider's
+ * default connection cannot be restricted: sessions without a pin would resolve to a key they may
+ * not use.
+ */
+export async function setProviderApiKeyTitlesOnly(
+  db: SqlDatabase,
+  provider: ModelProviderId,
+  keyId: string,
+  titlesOnly: boolean,
+  actor: { userId: string | null }
+): Promise<void> {
+  if (titlesOnly) {
+    const providerDefault = await new ProviderDefaultStore(db).get(provider);
+    if (providerDefault?.providerAccountId === keyId) {
+      throw new ProviderApiKeyIsDefaultConnectionError();
+    }
+  }
+  const result = await db
+    .prepare(
+      `UPDATE model_provider_accounts
+       SET titles_only = ?, updated_by = ?, updated_at = ?
+       WHERE id = ? AND provider = ? AND auth_kind = 'api_key' AND archived_at IS NULL
+         AND status = 'active'`
+    )
+    .bind(titlesOnly ? 1 : 0, actor.userId, Date.now(), keyId, provider)
+    .run();
+  if (result.meta.changes === 0) throw new ProviderApiKeyNotFoundError(provider);
 }

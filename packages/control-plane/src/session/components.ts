@@ -64,6 +64,7 @@ import { SandboxAccess } from "../sandbox/lifecycle/sandbox-access";
 import { resolveLifecycleTimeouts } from "../sandbox/lifecycle/timeout-settings";
 import { McpServerStore } from "../db/mcp-servers";
 import { UserStore } from "../db/user-store";
+import { ModelPreferencesStore } from "../db/model-preferences";
 import { IntegrationSettingsStore, resolveSlackSettings } from "../db/integration-settings";
 import { SessionIndexStore } from "../db/session-index";
 import { TeamMembershipStore } from "../db/team-memberships";
@@ -182,7 +183,8 @@ import { createSessionRuntimeClientForTrace } from "./runtime-client";
 import { SessionTitleService } from "./title-service";
 import { SessionAutoTitleService } from "./auto-title-service";
 import { createSessionTitleGenerator } from "./title-generation";
-import { readProviderApiKey } from "../db/provider-api-keys";
+import { readSessionTitleApiKey } from "../db/provider-api-keys";
+import { SESSION_TITLE_PROVIDER_ID } from "@open-inspect/shared/model-providers";
 import { parseArtifactMetadata } from "./artifact-metadata";
 import { AuthorizationError, AuthorizationService } from "../authorization/service";
 import { parseTeamsEnforcementMode, resolverDecides } from "../authorization/teams-enforcement";
@@ -515,8 +517,9 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
       titleService.applySessionTitleUpdate(title, { onlyIfUnset: true });
     },
     generateTitle: createSessionTitleGenerator({
+      // A key restricted to titles is preferred here; agents never see it.
       readAnthropicApiKey: async () => {
-        const stored = await readProviderApiKey(db, env, "anthropic");
+        const stored = await readSessionTitleApiKey(db, env, SESSION_TITLE_PROVIDER_ID);
         const apiKey = stored?.fields.ANTHROPIC_API_KEY;
         return typeof apiKey === "string" && apiKey ? apiKey : null;
       },
@@ -632,6 +635,9 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
   const readProviderConnections = createProviderConnectionsCache(() =>
     getProviderConnections(db, env)
   );
+  const readEnabledHarnesses = createProviderConnectionsCache(
+    async () => (await new ModelPreferencesStore(db).getSnapshot()).enabledHarnesses
+  );
   const messageQueue: SessionMessageQueue = new SessionMessageQueue(
     backgroundTasks,
     log,
@@ -648,6 +654,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
       db,
       getHarness: () => getValidHarnessOrDefault(sessionCoreRepository.getSession()?.harness),
       readProviderConnections,
+      readEnabledHarnesses,
       providerAuthenticationError: (model) => userEnvResolver.getProviderAuthenticationError(model),
       log,
     }),

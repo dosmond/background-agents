@@ -17,6 +17,10 @@ import {
   resolveHarnessModel,
   checkHarnessPromptCompatibility,
   selectHarnessProviderSelections,
+  applyHarnessPreferenceChanges,
+  harnessDisabledMessage,
+  normalizeEnabledHarnesses,
+  selectableHarnesses,
 } from "./harnesses";
 import { DEFAULT_MODEL, VALID_MODELS, getReasoningConfig } from "./models";
 
@@ -267,5 +271,45 @@ describe("getHarnessesForProviderAuth", () => {
     expect(getHarnessesForProviderAuth("deepseek", "api_key")).toEqual(["opencode"]);
     expect(getHarnessesForProviderAuth("deepseek", "provider_account")).toEqual([]);
     expect(getHarnessesForProviderAuth("noop", "api_key")).toEqual([...HARNESS_IDS]);
+  });
+});
+
+describe("enabled harnesses", () => {
+  it("normalizes stored values, enabling every harness when unusable", () => {
+    expect(normalizeEnabledHarnesses(["codex", "claude", "codex", "cursor"])).toEqual([
+      "claude",
+      "codex",
+    ]);
+    expect(normalizeEnabledHarnesses(null)).toEqual([...HARNESS_IDS]);
+    expect(normalizeEnabledHarnesses([])).toEqual([...HARNESS_IDS]);
+    expect(normalizeEnabledHarnesses(["cursor"])).toEqual([...HARNESS_IDS]);
+  });
+
+  it("applies membership changes in catalog order", () => {
+    expect(
+      applyHarnessPreferenceChanges(
+        ["opencode", "claude"],
+        [
+          { harness: "opencode", enabled: false },
+          { harness: "codex", enabled: true },
+        ]
+      )
+    ).toEqual(["claude", "codex"]);
+    expect(
+      applyHarnessPreferenceChanges(["claude"], [{ harness: "claude", enabled: false }])
+    ).toEqual([]);
+  });
+
+  it("offers harnesses that are enabled and have credentials, each filter once known", () => {
+    expect(selectableHarnesses(undefined, undefined)).toBeUndefined();
+    expect(selectableHarnesses(["claude", "codex"], undefined)).toEqual(["claude", "codex"]);
+    expect(selectableHarnesses(undefined, ["opencode", "claude"])).toEqual(["opencode", "claude"]);
+    expect(selectableHarnesses(["claude", "codex"], ["opencode", "claude"])).toEqual(["claude"]);
+    expect(selectableHarnesses(["codex"], ["opencode"])).toEqual([]);
+  });
+
+  it("names the disabled harness and where to turn it on", () => {
+    expect(harnessDisabledMessage("opencode")).toContain("OpenCode agent is turned off");
+    expect(harnessDisabledMessage("opencode")).toContain("Settings › Models");
   });
 });

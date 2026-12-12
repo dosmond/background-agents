@@ -79,6 +79,63 @@ function getModelSwitch(name: RegExp) {
   return within(container).getByRole("switch", { name });
 }
 
+describe("ModelsSettings agents", () => {
+  function renderAgents(enabledHarnesses: string[]) {
+    return render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+          fallback: {
+            [MODEL_PREFERENCES_KEY]: {
+              enabledModels: ["openai/gpt-5.4"],
+              enabledHarnesses,
+              revision: 1,
+            },
+          },
+          revalidateIfStale: false,
+        }}
+      >
+        <ModelsSettings />
+      </SWRConfig>
+    );
+  }
+
+  it("turns an agent off with a harness change and keeps the last one on", async () => {
+    const fetchMock = vi.fn(async (_url: unknown, init: RequestInit) => {
+      const body = JSON.parse(init.body as string) as {
+        harnessChanges: Array<{ harness: string; enabled: boolean }>;
+      };
+      const off = new Set(body.harnessChanges.filter((c) => !c.enabled).map((c) => c.harness));
+      return Response.json({
+        enabledModels: ["openai/gpt-5.4"],
+        enabledHarnesses: ["opencode", "claude"].filter((harness) => !off.has(harness)),
+        revision: 2,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderAgents(["opencode", "claude"]);
+
+    const codex = document.getElementById("harness-toggle-codex")!;
+    expect(codex).toHaveAttribute("aria-checked", "false");
+    await user.click(document.getElementById("harness-toggle-opencode")!);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      changes: [],
+      harnessChanges: [{ harness: "opencode", enabled: false }],
+    });
+    await waitFor(() =>
+      expect(document.getElementById("harness-toggle-opencode")).toHaveAttribute(
+        "aria-checked",
+        "false"
+      )
+    );
+    // Claude Agent is now the only agent on, so it cannot be turned off.
+    expect(document.getElementById("harness-toggle-claude")).toBeDisabled();
+    expect(screen.getByText("At least one agent stays on")).toBeInTheDocument();
+  });
+});
+
 describe("ModelsSettings", () => {
   it("shows a skeleton while model preferences load", () => {
     render(

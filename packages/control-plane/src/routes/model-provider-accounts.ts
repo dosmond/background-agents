@@ -1,6 +1,7 @@
 import {
   apiKeyFieldsSchema,
   getModelProvider,
+  supportsTitlesOnlyApiKey,
   type ApiKeyFieldValue,
   type ModelProviderDefinition,
   type ModelProviderId,
@@ -40,6 +41,7 @@ import {
 import { getModelProviderConnectionStatusesWithFields } from "../model-providers/connection-status";
 import {
   ProviderApiKeyConflictError,
+  ProviderApiKeyIsDefaultConnectionError,
   ProviderApiKeyNotFoundError,
   apiKeyExists,
   createProviderApiKey,
@@ -49,6 +51,7 @@ import {
   overlayApiKeyFields,
   providerApiKeyLookup,
   readProviderApiKey,
+  setProviderApiKeyTitlesOnly,
 } from "../db/provider-api-keys";
 import {
   ModelProviderAccountStore,
@@ -808,6 +811,7 @@ async function apiKeyOperation(ctx: RequestContext, operation: () => Promise<Res
   } catch (cause) {
     if (cause instanceof ProviderApiKeyNotFoundError) return error("API key not found", 404);
     if (cause instanceof ProviderApiKeyConflictError) return error(cause.message, 409);
+    if (cause instanceof ProviderApiKeyIsDefaultConnectionError) return error(cause.message, 409);
     logger.error("provider_api_key.operation_failed", {
       event: "provider_api_key.operation_failed",
       request_id: ctx.request_id,
@@ -861,15 +865,28 @@ modelProviderAccountRoutes.patch(`${API_KEYS_PATH}/:keyId`, ACCOUNTS_MANAGE, (c)
         .strictObject({
           fields: apiKeyFieldsSchema(definition, "merge").optional(),
           displayName: modelProviderAccountDisplayNameSchema.optional(),
+          // Restrict the key to naming sessions: no agent can use it.
+          titlesOnly: z.boolean().optional(),
         })
-        .refine((value) => value.fields !== undefined || value.displayName !== undefined),
+        .refine(
+          (value) =>
+            value.fields !== undefined ||
+            value.displayName !== undefined ||
+            value.titlesOnly !== undefined
+        ),
       "Invalid API key fields"
     );
     if (body instanceof Response) return body;
+    if (body.titlesOnly !== undefined && !supportsTitlesOnlyApiKey(definition.id)) {
+      return error(`${definition.displayName} API keys cannot be restricted to titles`, 400);
+    }
     const invalid = body.fields && validateProviderFieldsStructure(definition.id, body.fields);
     if (invalid) return error(invalid, 400);
     const actor = { userId: ctx.principal.userId };
     return apiKeyOperation(ctx, async () => {
+      if (body.titlesOnly !== undefined) {
+        await setProviderApiKeyTitlesOnly(ctx.db, definition.id, keyId, body.titlesOnly, actor);
+      }
       if (body.fields) {
         await mergeProviderApiKey(
           ctx.db,
@@ -880,8 +897,8 @@ modelProviderAccountRoutes.patch(`${API_KEYS_PATH}/:keyId`, ACCOUNTS_MANAGE, (c)
           actor,
           body.displayName
         );
-      } else {
-        await renameProviderApiKey(ctx.db, env, definition.id, keyId, body.displayName!, actor);
+      } else if (body.displayName !== undefined) {
+        await renameProviderApiKey(ctx.db, env, definition.id, keyId, body.displayName, actor);
       }
       return providerStatusResponse(env, ctx, definition);
     });
@@ -943,7 +960,9 @@ modelProviderAccountRoutes.post(`${API_KEYS_PATH}/:keyId/verify`, ACCOUNTS_MANAG
     const body = await parseBody(request, verifyBodySchema(definition), "Invalid API key fields");
     if (body instanceof Response) return body;
     return apiKeyOperation(ctx, async () => {
-      const stored = await readProviderApiKey(ctx.db, env, definition.id, keyId);
+      const stored = await readProviderApiKey(ctx.db, env, definition.id, keyId, {
+        includeTitlesOnly: true,
+      });
       if (!stored) return error("API key not found", 404);
       return verifyFields(definition, overlayApiKeyFields(stored.fields, body.fields ?? {}));
     });

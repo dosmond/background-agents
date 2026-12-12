@@ -6,6 +6,7 @@
  * test/integration/automation-invocations.test.ts.
  */
 
+import type * as ModelPreferencesModule from "../db/model-preferences";
 import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTestBackgroundTasks } from "../background-tasks.test-support";
@@ -38,6 +39,24 @@ vi.mock("../model-providers/connection-status", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getProviderConnections: connectionStatusMocks.getProviderConnections,
 }));
+// Every harness is enabled; the scheduler tests do not exercise deployment preferences.
+vi.mock("../db/model-preferences", async (importOriginal) => {
+  const original = await importOriginal<typeof ModelPreferencesModule>();
+  const { HARNESS_IDS } = await import("@open-inspect/shared/harnesses");
+  const { DEFAULT_ENABLED_MODELS } = await import("@open-inspect/shared/models");
+  return {
+    ...original,
+    ModelPreferencesStore: class extends original.ModelPreferencesStore {
+      async getSnapshot() {
+        return {
+          enabledModels: DEFAULT_ENABLED_MODELS,
+          enabledHarnesses: [...HARNESS_IDS],
+          revision: 0,
+        };
+      }
+    },
+  };
+});
 
 /** A person firing from the browser, with only their live role bounding the run. */
 function asPerson(

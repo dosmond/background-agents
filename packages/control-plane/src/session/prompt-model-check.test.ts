@@ -15,6 +15,7 @@ function check(overrides: Partial<PromptModelCheckDeps> = {}) {
     readProviderConnections: vi.fn(async () => [
       { id: "noop" as const, apiKey: true, subscription: false },
     ]),
+    readEnabledHarnesses: vi.fn(async () => ["opencode", "claude", "codex"] as const),
     providerAuthenticationError: vi.fn(async () => null),
     log: { warn: vi.fn() },
     ...overrides,
@@ -54,6 +55,28 @@ describe("createPromptModelCheck", () => {
         "anthropic/claude-sonnet-4-6"
       )
     ).resolves.toBeNull();
+  });
+
+  it("refuses a prompt on a harness the deployment turned off", async () => {
+    const { deps, run } = check({ readEnabledHarnesses: async () => ["claude"] });
+    await expect(run(TEST_MODELS.default)).resolves.toEqual({
+      code: "HARNESS_MODEL_INCOMPATIBLE",
+      message: expect.stringContaining("OpenCode agent is turned off"),
+    });
+    expect(deps.providerAuthenticationError).not.toHaveBeenCalled();
+  });
+
+  it("treats unreadable enabled harnesses as unknown instead of refusing", async () => {
+    const { deps, run } = check({
+      readEnabledHarnesses: async () => {
+        throw new Error("d1 unavailable");
+      },
+    });
+    await expect(run(TEST_MODELS.default)).resolves.toBeNull();
+    expect(deps.log.warn).toHaveBeenCalledWith(
+      "enabled_harnesses.unavailable",
+      expect.objectContaining({ error: "d1 unavailable" })
+    );
   });
 
   it("reports a provider authentication error as HARNESS_MODEL_INCOMPATIBLE", async () => {

@@ -10,10 +10,7 @@ import {
   type ProviderConnection,
 } from "@open-inspect/shared/model-providers";
 import { isNoopProviderEnabled } from "@open-inspect/shared/models";
-import {
-  listConfiguredApiKeyProviders,
-  listProviderApiKeysTolerant,
-} from "../db/provider-api-keys";
+import { listApiKeyProviders, listProviderApiKeysTolerant } from "../db/provider-api-keys";
 import { describeApiKeyFields } from "./credential-identity";
 import type { SqlDatabase } from "../db/sql-database";
 import type { Env } from "../types";
@@ -30,12 +27,21 @@ interface ConnectionStatusEnv {
  * account counts only while it is `active` and not archived; `disabled` and
  * `reconnect_required` accounts cannot serve a request. API keys live in the
  * provider store; here they are detected by provider name only, and nothing is
- * decrypted (see getModelProviderConnectionStatusesWithFields for the fields).
+ * decrypted (see getModelProviderConnectionStatusesWithFields for the fields). A key restricted
+ * to session titles does not make the API key `configured`: no agent can use it.
  */
 export async function getModelProviderConnectionStatuses(
   db: SqlDatabase,
   env: ConnectionStatusEnv
 ): Promise<ModelProviderConnectionStatus[]> {
+  return (await readConnectionStatuses(db, env)).statuses;
+}
+
+/** The statuses, plus the providers that store any API key (titles-only keys included). */
+async function readConnectionStatuses(
+  db: SqlDatabase,
+  env: ConnectionStatusEnv
+): Promise<{ statuses: ModelProviderConnectionStatus[]; storedApiKeys: Set<string> }> {
   const [accountRows, apiKeyProviders] = await Promise.all([
     db
       .prepare(
@@ -44,14 +50,17 @@ export async function getModelProviderConnectionStatuses(
          GROUP BY provider`
       )
       .all<{ provider: string; accounts: number }>(),
-    listConfiguredApiKeyProviders(db),
+    listApiKeyProviders(db),
   ]);
 
   const activeAccounts = new Map(accountRows.results.map((row) => [row.provider, row.accounts]));
-  const configuredApiKeys = new Set<string>(apiKeyProviders);
+  const configuredApiKeys = new Set<string>(
+    apiKeyProviders.filter((entry) => entry.agentUsable).map((entry) => entry.provider)
+  );
+  const storedApiKeys = new Set<string>(apiKeyProviders.map((entry) => entry.provider));
   const noopEnabled = isNoopProviderEnabled(env);
 
-  return MODEL_PROVIDERS.filter((provider) => noopEnabled || provider.id !== "noop").map(
+  const statuses = MODEL_PROVIDERS.filter((provider) => noopEnabled || provider.id !== "noop").map(
     (provider): ModelProviderConnectionStatus => {
       const accounts = activeAccounts.get(provider.id) ?? 0;
       return {
@@ -61,6 +70,7 @@ export async function getModelProviderConnectionStatuses(
       };
     }
   );
+  return { statuses, storedApiKeys };
 }
 
 /**
@@ -78,19 +88,20 @@ export async function getProviderConnections(
 export const PROVIDER_CONNECTIONS_CACHE_TTL_MS = 30_000;
 
 /**
- * Provider connections read at most once per `ttlMs`, for hot paths such as prompt dispatch in a
+ * Provider connections (or other deployment settings read on the same hot path, such as the
+ * enabled harnesses) read at most once per `ttlMs`, for hot paths such as prompt dispatch in a
  * session Durable Object. A failed read is not cached: the next call reads again. A connection
  * change takes up to `ttlMs` to reach a session; credentials are still resolved fresh when the
  * sandbox starts, so a provider disconnected in that window fails there instead.
  */
-export function createProviderConnectionsCache(
-  read: () => Promise<ProviderConnection[]>,
+export function createProviderConnectionsCache<T = ProviderConnection[]>(
+  read: () => Promise<T>,
   options: { ttlMs?: number; now?: () => number } = {}
-): () => Promise<ProviderConnection[]> {
+): () => Promise<T> {
   const ttlMs = options.ttlMs ?? PROVIDER_CONNECTIONS_CACHE_TTL_MS;
   const now = options.now ?? Date.now;
-  let cached: { value: ProviderConnection[]; expiresAt: number } | null = null;
-  let pending: Promise<ProviderConnection[]> | null = null;
+  let cached: { value: T; expiresAt: number } | null = null;
+  let pending: Promise<T> | null = null;
   return async () => {
     if (cached && now() < cached.expiresAt) return cached.value;
     pending ??= read()
@@ -191,6 +202,7 @@ async function apiKeyStatuses(
           isDefault: key.isDefault,
           fields: {},
           unreadable: true,
+          ...(key.titlesOnly ? { titlesOnly: true } : {}),
           ...creatorFields(key),
         }
       : {
@@ -198,23 +210,27 @@ async function apiKeyStatuses(
           displayName: key.displayName,
           isDefault: key.isDefault,
           fields: fieldStatuses(provider, key.fields),
+          ...(key.titlesOnly ? { titlesOnly: true } : {}),
           ...creatorFields(key),
         }
   );
 }
 
-/** Status for GET /model-providers: configured API keys also report their fields (secrets masked). */
+/**
+ * Status for GET /model-providers: stored API keys also report their fields (secrets masked),
+ * titles-only keys included so Settings can manage them.
+ */
 export async function getModelProviderConnectionStatusesWithFields(
   db: SqlDatabase,
   env: Pick<Env, "PROVIDER_ACCOUNTS_ENCRYPTION_KEY" | "ENABLE_NOOP_PROVIDER">
 ): Promise<ModelProviderConnectionStatus[]> {
-  const statuses = await getModelProviderConnectionStatuses(db, env);
+  const { statuses, storedApiKeys } = await readConnectionStatuses(db, env);
   return Promise.all(
     statuses.map(async (status) => {
       const provider = getModelProvider(status.id);
-      if (!status.apiKey?.configured || !provider) return status;
+      if (!status.apiKey || !storedApiKeys.has(status.id) || !provider) return status;
       const keys = await apiKeyStatuses(db, env, provider);
-      return keys ? { ...status, apiKey: { configured: true, keys } } : status;
+      return keys ? { ...status, apiKey: { configured: status.apiKey.configured, keys } } : status;
     })
   );
 }

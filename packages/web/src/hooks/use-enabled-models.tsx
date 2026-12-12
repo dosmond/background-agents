@@ -18,6 +18,13 @@ import {
   parseProviderConnections,
   type ProviderConnection,
 } from "@open-inspect/shared/model-providers";
+import {
+  HARNESS_IDS,
+  applyHarnessPreferenceChanges,
+  normalizeEnabledHarnesses,
+  type HarnessId,
+  type HarnessPreferenceChange,
+} from "@open-inspect/shared/harnesses";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
 
 export const MODEL_PREFERENCES_KEY = "/api/model-preferences";
@@ -29,6 +36,8 @@ const canonicalModelSchema = z.custom<ValidModel>(
 const modelPreferencesSchema = z.object({
   enabledModels: z.array(canonicalModelSchema).nonempty(),
   revision: z.number().int().nonnegative(),
+  // Parsed leniently by normalizeEnabledHarnesses; absent from older control planes.
+  enabledHarnesses: z.unknown().optional(),
   // Parsed leniently by parseProviderConnections; absent from older control planes.
   providerConnections: z.unknown().optional(),
 });
@@ -49,10 +58,16 @@ export function useEnabledModels(): {
    * filter with `selectableModelOptionsForHarness` or `resolveHarnessModelSelection`.
    */
   providerConnections: ProviderConnection[] | undefined;
+  /**
+   * Harnesses (agents) enabled under Settings › Models; undefined while unknown (loading, failed,
+   * or an older control plane), which hides nothing. The control plane refuses a disabled one.
+   */
+  enabledHarnesses: HarnessId[] | undefined;
   loading: boolean;
   error: unknown;
   saving: boolean;
   updateModels: (changes: readonly ModelPreferenceChange[]) => Promise<void>;
+  updateHarnesses: (changes: readonly HarnessPreferenceChange[]) => Promise<void>;
 } {
   const { data, error, isLoading, mutate } =
     useSWR<ModelPreferencesResponse>(MODEL_PREFERENCES_KEY);
@@ -80,14 +95,32 @@ export function useEnabledModels(): {
     [data?.providerConnections, error, isLoading]
   );
 
-  const updateModels = useCallback(
-    async (changes: readonly ModelPreferenceChange[]): Promise<void> => {
+  const enabledHarnesses = useMemo(
+    () =>
+      isLoading || error || data?.enabledHarnesses === undefined
+        ? undefined
+        : normalizeEnabledHarnesses(data.enabledHarnesses),
+    [data?.enabledHarnesses, error, isLoading]
+  );
+
+  const savePreferences = useCallback(
+    async (
+      changes: readonly ModelPreferenceChange[],
+      harnessChanges: readonly HarnessPreferenceChange[]
+    ): Promise<void> => {
       if (isLoading || error) {
         throw new Error("Model preferences must load before saving");
       }
 
       const next = applyModelPreferenceChanges(enabledModels, changes);
       if (next.length === 0) throw new Error("At least one model must be enabled");
+      const nextHarnesses =
+        harnessChanges.length > 0
+          ? applyHarnessPreferenceChanges(enabledHarnesses ?? [...HARNESS_IDS], harnessChanges)
+          : data?.enabledHarnesses;
+      if (Array.isArray(nextHarnesses) && nextHarnesses.length === 0) {
+        throw new Error("At least one agent must be enabled");
+      }
 
       setActiveWrites((current) => current + 1);
       try {
@@ -96,7 +129,9 @@ export function useEnabledModels(): {
             const res = await browserApiFetch(MODEL_PREFERENCES_KEY, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ changes }),
+              body: JSON.stringify(
+                harnessChanges.length > 0 ? { changes, harnessChanges } : { changes }
+              ),
             });
             const body: unknown = await res.json().catch(() => null);
             if (!res.ok) throw new Error(responseError(body) ?? "Failed to save preferences");
@@ -107,6 +142,7 @@ export function useEnabledModels(): {
           {
             optimisticData: {
               enabledModels: next,
+              enabledHarnesses: nextHarnesses,
               revision: data?.revision ?? INITIAL_MODEL_PREFERENCES_REVISION,
               providerConnections: data?.providerConnections,
             },
@@ -132,16 +168,36 @@ export function useEnabledModels(): {
         setActiveWrites((current) => current - 1);
       }
     },
-    [data?.providerConnections, data?.revision, enabledModels, error, isLoading, mutate]
+    [
+      data?.enabledHarnesses,
+      data?.providerConnections,
+      data?.revision,
+      enabledHarnesses,
+      enabledModels,
+      error,
+      isLoading,
+      mutate,
+    ]
+  );
+
+  const updateModels = useCallback(
+    (changes: readonly ModelPreferenceChange[]) => savePreferences(changes, []),
+    [savePreferences]
+  );
+  const updateHarnesses = useCallback(
+    (harnessChanges: readonly HarnessPreferenceChange[]) => savePreferences([], harnessChanges),
+    [savePreferences]
   );
 
   return {
     enabledModels,
     enabledModelOptions,
     providerConnections,
+    enabledHarnesses,
     loading: isLoading,
     error,
     saving: activeWrites > 0,
     updateModels,
+    updateHarnesses,
   };
 }

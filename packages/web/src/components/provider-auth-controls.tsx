@@ -139,7 +139,8 @@ export function ProviderAuthControls({
   const apiKeyUnavailable = apiKey !== undefined && !apiKey?.configured;
   // Each stored key is one option. Without a key list (status unknown, or a caller that may not
   // read keys) a single option stands for the default API key.
-  const keys = (apiKey?.keys ?? []).filter((key) => !key.unreadable);
+  // Keys restricted to session titles are never offered to an agent.
+  const keys = (apiKey?.keys ?? []).filter((key) => !key.unreadable && !key.titlesOnly);
   const keysListed = keys.length > 0;
   const keyOptionValue = (key: { id: string }) => `${KEY_PREFIX}${key.id}`;
   const defaultKey = keys.find((key) => key.isDefault) ?? keys[0];

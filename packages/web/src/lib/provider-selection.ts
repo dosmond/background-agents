@@ -88,7 +88,8 @@ function apiKeyPinUsable(
 ): boolean {
   const keys = providers.find((status) => status.id === provider)?.apiKey?.keys;
   if (providers.length === 0 || !keys) return true;
-  const readable = keys.filter((key) => !key.unreadable);
+  // A key restricted to session titles cannot serve an agent.
+  const readable = keys.filter((key) => !key.unreadable && !key.titlesOnly);
   return accountId ? readable.some((key) => key.id === accountId) : readable.length > 0;
 }
 

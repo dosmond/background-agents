@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:test";
 import { DEFAULT_ENABLED_MODELS } from "@open-inspect/shared/models";
+import { HARNESS_IDS } from "@open-inspect/shared/harnesses";
 import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { serviceFetch } from "./helpers";
 
@@ -17,6 +18,20 @@ async function getStoredModels(): Promise<unknown> {
     "SELECT enabled_models FROM model_preferences WHERE id = 'global'"
   ).first<{ enabled_models: string }>();
   return row ? JSON.parse(row.enabled_models) : null;
+}
+
+async function getStoredHarnesses(): Promise<unknown> {
+  const row = await env.DB.prepare(
+    "SELECT enabled_harnesses FROM model_preferences WHERE id = 'global'"
+  ).first<{ enabled_harnesses: string | null }>();
+  return row?.enabled_harnesses == null ? null : JSON.parse(row.enabled_harnesses);
+}
+
+function patchHarnesses(harnessChanges: Array<{ harness: string; enabled: boolean }>) {
+  return serviceFetch("https://test.local/model-preferences", {
+    method: "PATCH",
+    body: JSON.stringify({ harnessChanges }),
+  });
 }
 
 async function getStoredRevision(): Promise<number | null> {
@@ -57,6 +72,7 @@ describe("Model preferences API", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       enabledModels: DEFAULT_ENABLED_MODELS,
+      enabledHarnesses: [...HARNESS_IDS],
       revision: 0,
       connectedProviders: [],
       providerConnections: [],
@@ -71,6 +87,7 @@ describe("Model preferences API", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       enabledModels: ["openai/gpt-5.4"],
+      enabledHarnesses: [...HARNESS_IDS],
       revision: 1,
       connectedProviders: [],
       providerConnections: [],
@@ -86,6 +103,7 @@ describe("Model preferences API", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       enabledModels: ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"],
+      enabledHarnesses: [...HARNESS_IDS],
       revision: 1,
       connectedProviders: [],
       providerConnections: [],
@@ -100,6 +118,7 @@ describe("Model preferences API", () => {
 
     expect(await response.json()).toEqual({
       enabledModels: ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"],
+      enabledHarnesses: [...HARNESS_IDS],
       revision: 1,
       connectedProviders: [],
       providerConnections: [],
@@ -113,6 +132,7 @@ describe("Model preferences API", () => {
 
     expect(await response.json()).toEqual({
       enabledModels: DEFAULT_ENABLED_MODELS,
+      enabledHarnesses: [...HARNESS_IDS],
       revision: 1,
       connectedProviders: [],
       providerConnections: [],
@@ -127,6 +147,7 @@ describe("Model preferences API", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       enabledModels: DEFAULT_ENABLED_MODELS,
+      enabledHarnesses: [...HARNESS_IDS],
       revision: 1,
       connectedProviders: [],
       providerConnections: [],
@@ -143,7 +164,11 @@ describe("Model preferences API", () => {
 
     const expected = ["anthropic/claude-sonnet-4-6", "anthropic/claude-haiku-4-5"];
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ enabledModels: expected, revision: 2 });
+    expect(await response.json()).toEqual({
+      enabledModels: expected,
+      enabledHarnesses: [...HARNESS_IDS],
+      revision: 2,
+    });
     expect(await getStoredModels()).toEqual(expected);
     expect(await getStoredRevision()).toBe(2);
   });
@@ -238,5 +263,81 @@ describe("Model preferences API", () => {
       new Set(["openai/gpt-5.4", "anthropic/claude-haiku-4-5", "anthropic/claude-sonnet-4-6"])
     );
     expect(await getStoredRevision()).toBe(3);
+  });
+
+  it("turns agents off and on, storing NULL when every agent is enabled", async () => {
+    await seedPreferences(["openai/gpt-5.4"]);
+
+    const off = await patchHarnesses([{ harness: "opencode", enabled: false }]);
+    expect(off.status).toBe(200);
+    expect(await off.json()).toEqual({
+      enabledModels: ["openai/gpt-5.4"],
+      enabledHarnesses: ["claude", "codex"],
+      revision: 2,
+    });
+    expect(await getStoredHarnesses()).toEqual(["claude", "codex"]);
+    expect(await getStoredModels()).toEqual(["openai/gpt-5.4"]);
+
+    const read = await serviceFetch("https://test.local/model-preferences");
+    expect(await read.json()).toMatchObject({ enabledHarnesses: ["claude", "codex"] });
+
+    const on = await patchHarnesses([{ harness: "opencode", enabled: true }]);
+    expect(await on.json()).toMatchObject({ enabledHarnesses: [...HARNESS_IDS] });
+    expect(await getStoredHarnesses()).toBeNull();
+  });
+
+  it("applies model and agent changes together", async () => {
+    await seedPreferences(["openai/gpt-5.4"]);
+    const response = await serviceFetch("https://test.local/model-preferences", {
+      method: "PATCH",
+      body: JSON.stringify({
+        changes: [{ modelId: "anthropic/claude-sonnet-4-6", enabled: true }],
+        harnessChanges: [{ harness: "codex", enabled: false }],
+      }),
+    });
+    expect(await response.json()).toEqual({
+      enabledModels: ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"],
+      enabledHarnesses: ["opencode", "claude"],
+      revision: 2,
+    });
+  });
+
+  it("keeps at least one agent enabled and rejects invalid agent changes", async () => {
+    await seedPreferences(["openai/gpt-5.4"]);
+    await patchHarnesses([
+      { harness: "opencode", enabled: false },
+      { harness: "codex", enabled: false },
+    ]);
+
+    for (const body of [
+      { harnessChanges: [{ harness: "claude", enabled: false }] },
+      { harnessChanges: [{ harness: "cursor", enabled: true }] },
+      { harnessChanges: [{ harness: "claude", enabled: "no" }] },
+      {
+        harnessChanges: [
+          { harness: "codex", enabled: true },
+          { harness: "codex", enabled: false },
+        ],
+      },
+      { harnessChanges: "claude" },
+      {},
+    ]) {
+      const response = await serviceFetch("https://test.local/model-preferences", {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+    }
+    expect(await getStoredHarnesses()).toEqual(["claude"]);
+    expect(await getStoredRevision()).toBe(2);
+  });
+
+  it("reads an unusable stored agent list as every agent enabled", async () => {
+    await seedPreferences(["openai/gpt-5.4"]);
+    await env.DB.prepare("UPDATE model_preferences SET enabled_harnesses = ? WHERE id = 'global'")
+      .bind(JSON.stringify(["cursor"]))
+      .run();
+    const response = await serviceFetch("https://test.local/model-preferences");
+    expect(await response.json()).toMatchObject({ enabledHarnesses: [...HARNESS_IDS] });
   });
 });

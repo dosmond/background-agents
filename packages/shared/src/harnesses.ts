@@ -113,6 +113,56 @@ export function getHarnessLabel(harness: HarnessId): string {
   return HARNESS_CATALOG[harness].label;
 }
 
+/**
+ * The harnesses enabled for the deployment (Settings › Models), from a stored or wire value:
+ * known ids in HARNESS_IDS order, deduplicated. An absent, malformed or empty value means every
+ * harness, so a deployment that never chose keeps them all.
+ */
+export function normalizeEnabledHarnesses(value: unknown): HarnessId[] {
+  if (!Array.isArray(value)) return [...HARNESS_IDS];
+  const enabled = HARNESS_IDS.filter((harness) => value.includes(harness));
+  return enabled.length > 0 ? enabled : [...HARNESS_IDS];
+}
+
+export interface HarnessPreferenceChange {
+  harness: HarnessId;
+  enabled: boolean;
+}
+
+/** Apply set-membership changes to the enabled harnesses; the result is in HARNESS_IDS order. */
+export function applyHarnessPreferenceChanges(
+  enabledHarnesses: readonly HarnessId[],
+  changes: readonly HarnessPreferenceChange[]
+): HarnessId[] {
+  const next = new Set(enabledHarnesses);
+  for (const { harness, enabled } of changes) {
+    if (enabled) next.add(harness);
+    else next.delete(harness);
+  }
+  return HARNESS_IDS.filter((harness) => next.has(harness));
+}
+
+/** Why a session cannot run on a harness the deployment has turned off. */
+export function harnessDisabledMessage(harness: HarnessId): string {
+  return `The ${getHarnessLabel(harness)} agent is turned off for this deployment. Turn it on under Settings › Models, or choose another agent.`;
+}
+
+/**
+ * Harnesses a new session can be offered: enabled for the deployment and, when known, served by a
+ * connected credential. Either input may be undefined while unknown, which filters nothing.
+ */
+export function selectableHarnesses(
+  enabledHarnesses: readonly HarnessId[] | undefined,
+  harnessesWithCredentials: readonly HarnessId[] | undefined
+): HarnessId[] | undefined {
+  if (!enabledHarnesses && !harnessesWithCredentials) return undefined;
+  return HARNESS_IDS.filter(
+    (harness) =>
+      (!enabledHarnesses || enabledHarnesses.includes(harness)) &&
+      (!harnessesWithCredentials || harnessesWithCredentials.includes(harness))
+  );
+}
+
 /** Preserve explicit native model ids; only legacy harnesses substitute defaults. */
 export function resolveHarnessModel(harness: HarnessId, model?: string | null): string {
   return getHarnessCapabilities(harness).selectionPolicy === "strict"

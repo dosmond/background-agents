@@ -404,7 +404,11 @@ export type ApiKeyFieldStatus =
 export interface ModelProviderConnectionStatus {
   id: ModelProviderId;
   subscription: { connected: boolean; accounts: number } | null; // null when the provider has no subscription method
-  /** null when the provider has no apiKey method; `keys` only for callers allowed to read them. */
+  /**
+   * null when the provider has no apiKey method; `keys` only for callers allowed to read them.
+   * `configured` means a key agents can use is stored: keys restricted to session titles
+   * (`titlesOnly`) are listed in `keys` but do not count.
+   */
   apiKey: {
     configured: boolean;
     keys?: ModelProviderApiKeyStatus[];
@@ -423,6 +427,16 @@ export interface ModelProviderApiKeyStatus {
   /** Who added the key (display name, else email); absent when unknown. */
   createdByName?: string | null;
   createdAt?: number;
+  /** Used only to name sessions; no agent (harness) can use it. */
+  titlesOnly?: boolean;
+}
+
+/** The provider whose API key names sessions; only its keys can be restricted to titles. */
+export const SESSION_TITLE_PROVIDER_ID = "anthropic" satisfies ModelProviderId;
+
+/** Whether a provider's API keys can be restricted to session titles. */
+export function supportsTitlesOnlyApiKey(provider: ModelProviderId): boolean {
+  return provider === SESSION_TITLE_PROVIDER_ID;
 }
 
 const apiKeyFieldValueSchema = z.union([z.string(), z.record(z.string(), z.string())]);
@@ -447,6 +461,7 @@ const modelProviderApiKeyStatusSchema = z.object({
   /** Who added the key and when; absent for keys without a recorded creator. */
   createdByName: z.string().min(1).nullable().optional(),
   createdAt: z.number().int().nonnegative().optional(),
+  titlesOnly: z.boolean().optional(),
 });
 
 export const modelProviderIdSchema = z.enum(

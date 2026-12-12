@@ -21,7 +21,11 @@ import {
   type ReasoningEffort,
   type ValidModel,
 } from "@open-inspect/shared/models";
-import { getHarnessLabel, type HarnessId } from "@open-inspect/shared/harnesses";
+import {
+  getHarnessLabel,
+  selectableHarnesses,
+  type HarnessId,
+} from "@open-inspect/shared/harnesses";
 import { useLaunchPreferences } from "@/hooks/use-launch-preferences";
 import { useFirstPromptLaunch } from "@/hooks/use-first-prompt-launch";
 import { firstPromptDelivery } from "@/lib/first-prompt-delivery";
@@ -185,9 +189,15 @@ export default function Home() {
   const { providers: modelProviders } = useModelProviders();
   // Credentials are unknown (nothing is hidden) until both the statuses and accounts have loaded.
   const credentialsKnown = !providerAccounts.loading;
-  const availableHarnesses = credentialsKnown
-    ? harnessesWithCredentials(modelProviders, providerAccounts.accounts)
-    : undefined;
+  // Offered harnesses are those enabled in Settings › Models that a connected credential can
+  // serve; each filter applies once known. Drafts wait for model preferences (`ready`), so a
+  // draft never starts on a harness the deployment turned off.
+  const availableHarnesses = selectableHarnesses(
+    models.enabledHarnesses,
+    credentialsKnown
+      ? harnessesWithCredentials(modelProviders, providerAccounts.accounts)
+      : undefined
+  );
   const preferences = useLaunchPreferences({
     models,
     providerAccounts,
@@ -715,6 +725,10 @@ function HomeContent({
                     className="text-accent hover:underline"
                   >
                     Settings › Model Providers
+                  </Link>
+                  , and check the agents turned on in{" "}
+                  <Link href="/settings?tab=models" className="text-accent hover:underline">
+                    Settings › Models
                   </Link>
                   .
                 </p>

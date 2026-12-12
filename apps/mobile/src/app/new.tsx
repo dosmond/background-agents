@@ -55,11 +55,21 @@ export default function NewSessionScreen() {
   const keyboardVisible = keyboardHeight > 0;
   const [repos, setRepos] = useState<InstallationRepository[] | null>(null);
   const [models, setModels] = useState<string[]>([]);
+  // Agents the deployment has turned on; null until loaded (or from an older control plane).
+  const [enabledHarnesses, setEnabledHarnesses] = useState<HarnessId[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [repoQuery, setRepoQuery] = useState("");
   const [repo, setRepo] = useState<InstallationRepository | null>(null);
   const [pickingRepo, setPickingRepo] = useState(false);
-  const [harness, setHarness] = useState<HarnessId>("claude");
+  const [selectedHarness, setHarness] = useState<HarnessId>("claude");
+  const offeredHarnesses = useMemo(
+    () => HARNESSES.filter((value) => !enabledHarnesses || enabledHarnesses.includes(value)),
+    [enabledHarnesses]
+  );
+  // A choice the deployment turned off falls back to the first agent still on.
+  const harness: HarnessId | undefined = offeredHarnesses.includes(selectedHarness)
+    ? selectedHarness
+    : offeredHarnesses[0];
   const [model, setModel] = useState<string | null>(null);
   const [backend, setBackend] = useSandboxBackendChoice();
   const macOffline = useMacOnline(api) === false;
@@ -78,6 +88,9 @@ export default function NewSessionScreen() {
         const available = repoList.repos.filter((item) => !item.archived);
         setRepos(available);
         setModels(preferences.enabledModels);
+        if ("enabledHarnesses" in preferences && Array.isArray(preferences.enabledHarnesses)) {
+          setEnabledHarnesses(preferences.enabledHarnesses);
+        }
         const remembered = available.find((item) => item.fullName === lastRepo);
         // A choice made while this loaded wins over the remembered one.
         if (remembered) setRepo((current) => current ?? remembered);
@@ -90,12 +103,12 @@ export default function NewSessionScreen() {
   }, [api]);
 
   const harnessModels = useMemo(
-    () => models.filter((id) => harnessRuns(harness, id)),
+    () => (harness ? models.filter((id) => harnessRuns(harness, id)) : []),
     [models, harness]
   );
 
   useEffect(() => {
-    if (model && !harnessRuns(harness, model)) setModel(null);
+    if (model && harness && !harnessRuns(harness, model)) setModel(null);
   }, [harness, model]);
 
   const visibleRepos = useMemo(() => {
@@ -112,10 +125,10 @@ export default function NewSessionScreen() {
     setRepoQuery("");
   };
 
-  const ready = Boolean(repo && prompt.trim() && !waitingForMac);
+  const ready = Boolean(repo && prompt.trim() && !waitingForMac && harness);
 
   const create = async () => {
-    if (!repo || !prompt.trim() || waitingForMac) return;
+    if (!repo || !prompt.trim() || waitingForMac || !harness) return;
     setCreating(true);
     setError(null);
     try {
@@ -264,11 +277,17 @@ export default function NewSessionScreen() {
         ) : null}
 
         <FieldLabel>Agent</FieldLabel>
-        <Segmented<HarnessId>
-          value={harness}
-          onChange={setHarness}
-          options={HARNESSES.map((value) => ({ value, label: HARNESS_LABELS[value] }))}
-        />
+        {harness ? (
+          <Segmented<HarnessId>
+            value={harness}
+            onChange={setHarness}
+            options={offeredHarnesses.map((value) => ({ value, label: HARNESS_LABELS[value] }))}
+          />
+        ) : (
+          <Text style={styles.hint}>
+            No agent available here is turned on. Turn one on in Settings › Models on the web.
+          </Text>
+        )}
 
         <FieldLabel>Model</FieldLabel>
         <ChipRow style={styles.chipRow}>

@@ -2,7 +2,11 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_HARNESS, getHarnessReasoningConfig } from "@open-inspect/shared/harnesses";
+import {
+  DEFAULT_HARNESS,
+  getHarnessReasoningConfig,
+  selectableHarnesses,
+} from "@open-inspect/shared/harnesses";
 import { DEFAULT_MODEL, TEST_MODELS, type ModelCategory } from "@open-inspect/shared/models";
 import type {
   ModelProviderAccount,
@@ -442,5 +446,54 @@ describe("useLaunchPreferences", () => {
     expect(storage.getItem(EFFORT_KEY)).toBe("high");
     act(() => result.current.handleHarnessChange("opencode"));
     expect(result.current.selectedModel).toBe(DEFAULT_MODEL);
+  });
+
+  describe("disabled harnesses", () => {
+    it("falls back from a stored harness the deployment turned off to the first allowed one", () => {
+      const storage = memoryStorage({ [HARNESS_KEY]: "opencode" });
+      vi.spyOn(window, "localStorage", "get").mockReturnValue(storage);
+      const { result } = renderHook(() =>
+        useLaunchPreferences({
+          ...input,
+          availableHarnesses: selectableHarnesses(["claude", "codex"], undefined),
+        })
+      );
+      expect(result.current.harness).toBe("claude");
+      // The stored choice is kept, so turning the agent back on restores it.
+      expect(storage.getItem(HARNESS_KEY)).toBe("opencode");
+    });
+
+    it("falls back from the default harness when it has no credential or is disabled", () => {
+      const { result } = renderHook(() =>
+        useLaunchPreferences({
+          ...input,
+          availableHarnesses: selectableHarnesses(["opencode", "codex"], ["claude", "codex"]),
+        })
+      );
+      expect(result.current.harness).toBe("codex");
+      expect(result.current.ready).toBe(true);
+    });
+
+    it("is not ready when no enabled harness has a credential", () => {
+      const { result } = renderHook(() =>
+        useLaunchPreferences({
+          ...input,
+          availableHarnesses: selectableHarnesses(["opencode"], ["claude"]),
+        })
+      );
+      expect(result.current.noHarnessAvailable).toBe(true);
+      expect(result.current.ready).toBe(false);
+    });
+
+    it("is not ready while model preferences (and so the enabled harnesses) load", () => {
+      const { result } = renderHook(() =>
+        useLaunchPreferences({
+          ...input,
+          models: { ...input.models, loading: true },
+          availableHarnesses: selectableHarnesses(undefined, undefined),
+        })
+      );
+      expect(result.current.ready).toBe(false);
+    });
   });
 });

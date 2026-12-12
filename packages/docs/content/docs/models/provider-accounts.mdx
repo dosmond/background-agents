@@ -4,7 +4,7 @@ description: Connect model providers by API key or subscription under Settings â
 audience: admin
 owner: security
 status: published
-lastReviewed: "2026-12-05"
+lastReviewed: "2026-12-11"
 relatedCode:
   - packages/shared/src/types/provider-accounts.ts
   - packages/shared/src/model-providers.ts
@@ -49,6 +49,10 @@ Open Settings â€º Model Providers and choose **Add API key** on the provider's c
 3. Save. The key is named **API key**, then **API key 2**, and so on; use the pencil icon next to the name to rename it.
 
 Secrets are never shown again after saving; each key row shows its name and a fingerprint (the last four characters, or a short prefix). Per key, **Edit** changes non-secret fields without re-entering the secret (leave the secret blank to keep it; enter a new one to replace it), **Verify** checks the stored key, and **Remove** deletes it.
+
+### Anthropic keys only for session titles
+
+An Anthropic API key can be switched to **Use only for session titles** on its row. Session titles are then generated with it, but no agent can use it: OpenCode does not count Anthropic as connected through it, it is not offered as a session's key, and it is never injected into a sandbox. Slack and Linear classification does not use it either. Use this when you run Claude Agent on a Claude subscription and want a key just for titles. The provider's default connection cannot be restricted; make another connection the default first.
 
 ### Provider API keys are global
 

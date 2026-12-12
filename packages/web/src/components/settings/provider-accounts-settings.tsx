@@ -8,6 +8,7 @@ import {
   formatSecretFingerprint,
   getModelProvider,
   isProviderConnected,
+  supportsTitlesOnlyApiKey,
   type ModelProviderApiKeyStatus,
   type ModelProviderConnectionStatus,
   type ModelProviderId,
@@ -33,6 +34,7 @@ import {
 import {
   removeProviderApiKey,
   renameProviderApiKey,
+  setProviderApiKeyTitlesOnly,
   useModelProviders,
   verifyProviderApiKey,
 } from "@/hooks/use-model-providers";
@@ -57,6 +59,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorBanner } from "@/components/ui/error-banner";
+import { Switch } from "@/components/ui/switch";
 import { KeyIcon, MoreIcon, PencilIcon, PlusIcon } from "@/components/ui/icons";
 import { SubscriptionProviderIcon } from "@/components/subscription-provider-icon";
 import {
@@ -710,9 +713,14 @@ export function ProviderAccountsSettings() {
                     Default
                   </span>
                 )}
-                {showDefaultKeyMarker && (
+                {showDefaultKeyMarker && !key.titlesOnly && (
                   <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                     Default {credential}
+                  </span>
+                )}
+                {key.titlesOnly && (
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                    Titles only
                   </span>
                 )}
                 {apiKeyConsoleUrl(definition, key.fields) && (
@@ -721,11 +729,37 @@ export function ProviderAccountsSettings() {
                   </ExternalLink>
                 )}
               </div>
+              {supportsTitlesOnlyApiKey(status.id) && (
+                <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                  <Switch
+                    id={`api-key-titles-only-${key.id}`}
+                    checked={key.titlesOnly === true}
+                    // The default connection must stay usable by agents; make another one the
+                    // default first.
+                    disabled={!canManage || saving || (isDefault && !key.titlesOnly)}
+                    aria-label={`Use ${label} only for session titles`}
+                    onCheckedChange={(checked) =>
+                      void run(
+                        () => setProviderApiKeyTitlesOnly(status.id, key.id, checked),
+                        checked
+                          ? `${Credential} now used only for session titles`
+                          : `${Credential} available to agents`
+                      )
+                    }
+                  />
+                  <label htmlFor={`api-key-titles-only-${key.id}`}>
+                    Use only for session titles
+                    {isDefault && !key.titlesOnly
+                      ? " (make another connection the default first)"
+                      : ""}
+                  </label>
+                </div>
+              )}
             </div>
           </div>
           {canManage && (
             <div className="flex items-center gap-1.5">
-              {!isDefault && (
+              {!isDefault && !key.titlesOnly && (
                 <Button
                   size="xs"
                   variant="subtle"
@@ -738,7 +772,7 @@ export function ProviderAccountsSettings() {
                   Make default
                 </Button>
               )}
-              {!key.isDefault && !defaultIsKey && (
+              {!key.isDefault && !defaultIsKey && !key.titlesOnly && (
                 <Button
                   size="xs"
                   variant="subtle"

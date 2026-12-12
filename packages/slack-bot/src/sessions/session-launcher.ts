@@ -314,7 +314,8 @@ export async function startSessionAndSendPrompt(
       message = `This channel's team does not have access to repository ${escapeMrkdwnText(failure.repository)}.`;
     } else if (
       (failure?.code === "provider_not_connected" ||
-        failure?.code === "provider_selection_unavailable") &&
+        failure?.code === "provider_selection_unavailable" ||
+        failure?.code === "harness_disabled") &&
       failure.message
     ) {
       // The control plane names the provider or connection and where to fix it.

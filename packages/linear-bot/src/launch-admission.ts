@@ -144,7 +144,8 @@ export function describeSessionCreateFailure(
   if (
     refusal.success &&
     (refusal.data.code === "provider_not_connected" ||
-      refusal.data.code === "provider_selection_unavailable") &&
+      refusal.data.code === "provider_selection_unavailable" ||
+      refusal.data.code === "harness_disabled") &&
     refusal.data.error
   ) {
     // The control plane names the provider or connection and where to fix it.

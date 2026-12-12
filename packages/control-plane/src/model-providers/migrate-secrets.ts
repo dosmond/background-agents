@@ -316,10 +316,12 @@ export async function migrateProviderSecrets(
     (c) => !loaded.undecryptableEnvVars.has(c.key.toUpperCase())
   );
 
-  const configured = new Set(await listConfiguredApiKeyProviders(db));
+  // Any stored key counts, titles-only included: the migration never adds a second key.
+  const anyKey = { includeTitlesOnly: true };
+  const configured = new Set(await listConfiguredApiKeyProviders(db, anyKey));
   const stored = new Map<ModelProviderId, Record<string, ApiKeyFieldValue>>();
   for (const provider of configured) {
-    const read = await readProviderApiKey(db, env, provider);
+    const read = await readProviderApiKey(db, env, provider, undefined, anyKey);
     if (read) stored.set(provider, read.fields);
   }
 
@@ -353,7 +355,7 @@ export async function migrateProviderSecrets(
       if (!created) {
         // A key saved after the snapshot won. Only originals that duplicate it may be deleted.
         skipped.push({ provider: migration.provider, reason: "already_configured" });
-        const winner = await readProviderApiKey(db, env, migration.provider);
+        const winner = await readProviderApiKey(db, env, migration.provider, undefined, anyKey);
         const target = providerTargets().find((t) => t.provider === migration.provider);
         if (winner && target) {
           plan.resolved.set(migration.provider, storedValuesByEnvVar(target, winner.fields));

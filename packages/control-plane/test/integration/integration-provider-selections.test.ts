@@ -4,6 +4,7 @@ import { TEST_MODELS } from "@open-inspect/shared/models";
 import { ModelProviderAccountStore } from "../../src/db/model-provider-accounts";
 import { ProviderDefaultStore } from "../../src/db/provider-account-defaults";
 import { SessionIndexStore } from "../../src/db/session-index";
+import { createProviderApiKey } from "../../src/db/provider-api-keys";
 import { cleanD1Tables } from "./cleanup";
 import { connectProviderApiKey } from "./connected-providers";
 import { enrollSlackActor, serviceFetch, withClassificationModel } from "./helpers";
@@ -166,5 +167,53 @@ describe("provider connection enforcement and integration provider selections", 
       providerSelections: { anthropic: { mode: "provider_account", accountId: "6".repeat(32) } },
     });
     expect(unknown.status).toBe(400);
+  });
+
+  it("refuses a session on an agent the deployment turned off, without switching agents", async () => {
+    const off = await serviceFetch(`${BASE}/model-preferences`, {
+      method: "PATCH",
+      body: JSON.stringify({ harnessChanges: [{ harness: "opencode", enabled: false }] }),
+    });
+    expect(off.status).toBe(200);
+
+    // The integration default (OpenCode, by omission) is refused with a clear code.
+    const refused = await createSlackSession({ model: TEST_MODELS.default });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({
+      error: expect.stringContaining("OpenCode agent is turned off"),
+      code: "harness_disabled",
+    });
+    expect(
+      (await createSlackSession({ harness: "claude", model: TEST_MODELS.default })).status
+    ).toBe(201);
+  });
+
+  it("refuses OpenCode on Anthropic when the only API key is restricted to titles", async () => {
+    await new ModelProviderAccountStore(env.DB).create({
+      id: SUBSCRIPTION_ID,
+      provider: "anthropic",
+      displayName: "Claude",
+      now: 10,
+    });
+    await new ProviderDefaultStore(env.DB).set("anthropic", SUBSCRIPTION_ID, null);
+    const keyId = await createProviderApiKey(
+      env.DB,
+      env,
+      "anthropic",
+      { ANTHROPIC_API_KEY: "sk-ant-titles-only-key" },
+      { userId: null }
+    );
+    const restricted = await serviceFetch(`${BASE}/model-providers/anthropic/api-keys/${keyId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ titlesOnly: true }),
+    });
+    expect(restricted.status).toBe(200);
+
+    const opencode = await createSlackSession({ model: "anthropic/claude-sonnet-5-5" });
+    expect(opencode.status).toBe(400);
+    expect(await opencode.json()).toMatchObject({ code: "provider_not_connected" });
+    expect(
+      (await createSlackSession({ harness: "claude", model: "anthropic/claude-sonnet-5-5" })).status
+    ).toBe(201);
   });
 });

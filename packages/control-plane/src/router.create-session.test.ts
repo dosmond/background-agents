@@ -1,4 +1,5 @@
 import { TEST_MODELS } from "@open-inspect/shared/models";
+import { HARNESS_IDS } from "@open-inspect/shared/harnesses";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateEncryptionKey } from "./auth/crypto";
 import { ModelPreferencesStore } from "./db/model-preferences";
@@ -259,9 +260,11 @@ describe("Codex public session creation", () => {
   }
 
   it.each(SANDBOX_PROVIDER_NAMES)("admits Codex on the %s sandbox provider", async (provider) => {
-    vi.spyOn(ModelPreferencesStore.prototype, "getEnabledModels").mockResolvedValue([
-      TEST_MODELS.codex,
-    ]);
+    vi.spyOn(ModelPreferencesStore.prototype, "getSnapshot").mockResolvedValue({
+      enabledModels: [TEST_MODELS.codex],
+      enabledHarnesses: [...HARNESS_IDS],
+      revision: 1,
+    });
     const create = vi.fn().mockResolvedValue(undefined);
     vi.mocked(SessionIndexStore).mockImplementation(function () {
       return { create } as never;
