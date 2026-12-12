@@ -1,6 +1,6 @@
 /**
  * A small Markdown reader for agent replies: enough to render what agents actually write
- * (paragraphs, headings, lists, fenced code, quotes, inline code, bold, italics and links)
+ * (paragraphs, headings, lists, tables, fenced code, quotes, inline code, bold, italics and links)
  * without a dependency. Anything it does not recognise stays as plain text, so nothing is lost.
  */
 
@@ -17,7 +17,16 @@ export type Block =
   | { kind: "list"; ordered: boolean; start: number; items: Inline[][] }
   | { kind: "code"; language: string | null; text: string }
   | { kind: "quote"; inlines: Inline[] }
+  | {
+      kind: "table";
+      align: TableAlign[];
+      header: Inline[][];
+      /** Every row has exactly one cell per header column. */
+      rows: Inline[][][];
+    }
   | { kind: "rule" };
+
+export type TableAlign = "left" | "center" | "right";
 
 const FENCE = /^\s*(```|~~~)\s*([\w+-]*)\s*$/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -25,6 +34,52 @@ const BULLET = /^\s*[-*+]\s+(.*)$/;
 const ORDERED = /^\s*(\d{1,9})[.)]\s+(.*)$/;
 const QUOTE = /^\s*>\s?(.*)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+const TABLE_DELIMITER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** The cells of one table row: split on pipes that are not escaped, without the outer pipes. */
+function splitTableRow(line: string): string[] {
+  const text = line.trim().replace(/^\|/, "");
+  const cells: string[] = [];
+  let cell = "";
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (char === "\\" && text[index + 1] === "|") {
+      cell += "|";
+      index++;
+    } else if (char === "|") {
+      cells.push(cell.trim());
+      cell = "";
+    } else {
+      cell += char;
+    }
+  }
+  cells.push(cell.trim());
+  // A closing pipe leaves an empty cell after it; an escaped one does not.
+  if (/(^|[^\\])\|$/.test(text)) cells.pop();
+  return cells;
+}
+
+function tableAlignment(cell: string): TableAlign {
+  const left = cell.startsWith(":");
+  const right = cell.endsWith(":");
+  return left && right ? "center" : right ? "right" : "left";
+}
+
+/** Whether `header` and the line after it open a table: a delimiter row with as many columns. */
+function startsTable(header: string, delimiter: string | undefined): boolean {
+  if (delimiter === undefined || !header.includes("|") || !delimiter.includes("|")) return false;
+  if (!TABLE_DELIMITER.test(delimiter)) return false;
+  return splitTableRow(header).length === splitTableRow(delimiter).length;
+}
+
+/** The text of inline content with the formatting taken off, for measuring and labels. */
+export function inlineText(inlines: readonly Inline[]): string {
+  return inlines
+    .map((inline) =>
+      inline.kind === "text" || inline.kind === "code" ? inline.text : inlineText(inline.children)
+    )
+    .join("");
+}
 
 /** Split text into blocks. */
 export function parseMarkdown(source: string): Block[] {
@@ -57,6 +112,22 @@ export function parseMarkdown(source: string): Block[] {
 
     if (!line.trim()) {
       flushParagraph();
+      continue;
+    }
+
+    if (startsTable(line, lines[index + 1])) {
+      flushParagraph();
+      const align = splitTableRow(lines[index + 1]).map(tableAlignment);
+      const header = splitTableRow(line).map((cell) => parseInline(cell));
+      const rows: Inline[][][] = [];
+      index += 2;
+      while (index < lines.length && lines[index].trim() && lines[index].includes("|")) {
+        const cells = splitTableRow(lines[index]);
+        rows.push(align.map((_, column) => parseInline(cells[column] ?? "")));
+        index++;
+      }
+      index--;
+      blocks.push({ kind: "table", align, header, rows });
       continue;
     }
 
