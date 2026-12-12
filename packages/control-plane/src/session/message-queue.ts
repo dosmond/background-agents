@@ -202,7 +202,9 @@ export class SessionMessageQueue {
     private readonly getSandboxPromptBlockReason: () => string | null,
     private readonly prepareManagedMcp?: (messageId: string) => Promise<ManagedMcpExecution | null>,
     /** Records warnings the sandbox cannot give itself, once the prompt is running. */
-    private readonly reportManagedMcpWarnings?: (messageId: string) => void
+    private readonly reportManagedMcpWarnings?: (messageId: string) => void,
+    /** Starts a background title for an untitled session from its first admitted prompt. */
+    private readonly offerFirstPromptTitle?: (promptContent: string) => void
   ) {}
 
   async enqueueAutofix(
@@ -1136,9 +1138,11 @@ export class SessionMessageQueue {
       this.log,
       getValidHarnessOrDefault(this.repository.getSession()?.harness)
     );
+    let isFirstMessage = false;
     try {
       // A failed insert rejects the prompt, so it must not keep the identity either.
       this.repository.transaction(() => {
+        isFirstMessage = this.messageRepository.getMessageCount() === 0;
         const participant = this.storeAdmittedIdentity(data);
         this.messageRepository.createMessageWithAttachments(
           {
@@ -1173,6 +1177,9 @@ export class SessionMessageQueue {
       }
       throw error;
     }
+
+    // Name the session from the prompt as soon as it is sent, not when its first turn ends.
+    if (isFirstMessage) this.offerFirstPromptTitle?.(data.content);
 
     await this.sessionStatus.transition("active");
     this.broadcastPromptQueue();

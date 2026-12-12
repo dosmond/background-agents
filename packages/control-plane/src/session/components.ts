@@ -668,7 +668,8 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
           scope: "mcp",
           messageId,
         });
-    }
+    },
+    (promptContent) => autoTitleService.offerFirstPromptTitle(promptContent)
   );
 
   // Tier 7 — services over the queue and lifecycle.
