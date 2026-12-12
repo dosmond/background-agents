@@ -249,6 +249,15 @@ export function ClaudeUsageIndicator({ side = "right" }: { side?: "right" | "top
             <>
               <UsageRow label="Session (5 hours)" window={fiveHour} now={now} showWeekday={false} />
               <UsageRow label="Weekly" window={sevenDay} now={now} showWeekday />
+              {usage.modelWeekly?.map((window) => (
+                <UsageRow
+                  key={window.model}
+                  label={`Weekly · ${window.model}`}
+                  window={window}
+                  now={now}
+                  showWeekday
+                />
+              ))}
             </>
           )}
           {notice && <p className="text-[11px] text-muted-foreground">{notice}</p>}

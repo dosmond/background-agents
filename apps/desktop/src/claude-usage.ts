@@ -28,6 +28,11 @@ export interface UsageWindow {
   resetsAt: number | null;
 }
 
+/** A weekly window counting only one model's use. */
+export interface ModelUsageWindow extends UsageWindow {
+  model: string;
+}
+
 /** The same shape the control plane's usage route returns, so the web app shows either. */
 export type ClaudeUsageResult =
   | {
@@ -35,6 +40,7 @@ export type ClaudeUsageResult =
       provider: "anthropic";
       fiveHour: UsageWindow | null;
       sevenDay: UsageWindow | null;
+      modelWeekly: ModelUsageWindow[];
       source: "usage_api";
       fetchedAt: number;
     }
@@ -70,27 +76,53 @@ export function parseClaudeCodeCredentials(
   return { accessToken };
 }
 
+function toWindow(percentValue: unknown, resetsAt: unknown): UsageWindow | null {
+  if (typeof percentValue !== "number" || !Number.isFinite(percentValue)) return null;
+  const resetMs = typeof resetsAt === "string" ? Date.parse(resetsAt) : NaN;
+  return {
+    percent: Math.min(100, Math.max(0, percentValue)),
+    resetsAt: Number.isFinite(resetMs) && resetMs >= 0 ? resetMs : null,
+  };
+}
+
 function parseWindow(value: unknown): UsageWindow | null {
   if (!value || typeof value !== "object") return null;
   const { utilization, resets_at: resetsAt } = value as {
     utilization?: unknown;
     resets_at?: unknown;
   };
-  if (typeof utilization !== "number" || !Number.isFinite(utilization)) return null;
-  const resetMs = typeof resetsAt === "string" ? Date.parse(resetsAt) : NaN;
-  return {
-    percent: Math.min(100, Math.max(0, utilization)),
-    resetsAt: Number.isFinite(resetMs) && resetMs >= 0 ? resetMs : null,
-  };
+  return toWindow(utilization, resetsAt);
 }
 
-/** `five_hour` and `seven_day` from the usage response; null when the body isn't an object. */
-export function parseUsageBody(
-  body: unknown
-): { fiveHour: UsageWindow | null; sevenDay: UsageWindow | null } | null {
+/** Model-scoped weekly limits from `limits` (kind `weekly_scoped`), such as Fable's. */
+function parseModelWeekly(limits: unknown): ModelUsageWindow[] {
+  if (!Array.isArray(limits)) return [];
+  const windows: ModelUsageWindow[] = [];
+  for (const entry of limits) {
+    if (!entry || typeof entry !== "object") continue;
+    const { kind, percent, resets_at: resetsAt, scope } = entry as Record<string, unknown>;
+    if (kind !== "weekly_scoped") continue;
+    const model = (scope as { model?: { display_name?: unknown } } | null)?.model?.display_name;
+    if (typeof model !== "string" || model.length === 0 || model.length > 100) continue;
+    const window = toWindow(percent, resetsAt);
+    if (window) windows.push({ model, ...window });
+  }
+  return windows.slice(0, 20);
+}
+
+/** The windows from the usage response; null when the body isn't an object. */
+export function parseUsageBody(body: unknown): {
+  fiveHour: UsageWindow | null;
+  sevenDay: UsageWindow | null;
+  modelWeekly: ModelUsageWindow[];
+} | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-  const { five_hour: fiveHour, seven_day: sevenDay } = body as Record<string, unknown>;
-  return { fiveHour: parseWindow(fiveHour), sevenDay: parseWindow(sevenDay) };
+  const { five_hour: fiveHour, seven_day: sevenDay, limits } = body as Record<string, unknown>;
+  return {
+    fiveHour: parseWindow(fiveHour),
+    sevenDay: parseWindow(sevenDay),
+    modelWeekly: parseModelWeekly(limits),
+  };
 }
 
 function readKeychain(): Promise<string | undefined> {
