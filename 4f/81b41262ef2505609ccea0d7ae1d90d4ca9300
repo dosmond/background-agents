@@ -1,0 +1,27 @@
+apps/desktop/src/claude-usage.test.ts
+  s_3e245be56df099::t_2f77e13568e30e 19-28,50,52,55
+apps/desktop/src/claude-usage.ts
+  s_3e245be56df099::t_2f77e13568e30e 31-35,43,79-87,94-110,113-118,120-125
+packages/web/src/components/usage-rings.tsx
+  s_3e245be56df099::t_2f77e13568e30e 252-260
+packages/shared/src/types/provider-usage.ts
+  s_3e245be56df099::t_2f77e13568e30e 23-29,61-62
+packages/web/src/components/usage-rings.test.tsx
+  s_3e245be56df099::t_9a0e6d9a99f845 130-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4f81b41262ef2505609ccea0d7ae1d90d4ca9300",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
