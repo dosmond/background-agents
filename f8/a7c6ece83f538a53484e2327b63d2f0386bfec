@@ -1,0 +1,30 @@
+packages/sandbox-runtime/tests/test_tools.py
+  s_e4d5f89ffa49bf::t_4c392d818b453d 16,18-19,543,546-570,608,629,873-876
+  s_e4d5f89ffa49bf::t_f1afbc13eddfcd 4,10,15,25,529-542,544-545,571-607,609-628,630-782,784-849,851-852,854-872,877-934,951-952,954,1019-1023,1048-1050
+  s_e4d5f89ffa49bf::t_d49b4c139a8e90 783,850,853
+packages/sandbox-runtime/src/sandbox_runtime/harness/tools.py
+  s_e4d5f89ffa49bf::t_4c392d818b453d 55-63,293-295,298-306,1089-1092
+  s_e4d5f89ffa49bf::t_e5712436fad568 348-350,1617,1621
+  s_e4d5f89ffa49bf::t_d4bdc7b7d8bdff 370
+  s_e4d5f89ffa49bf::t_2fdbd1e7708bef 1014-1064,1066-1088,1093-1154
+  s_e4d5f89ffa49bf::t_72958f3ec303fc 1065
+  s_e4d5f89ffa49bf::t_1f00462664d054 275-292,296-297,307-347,351-369,371-445
+  s_e4d5f89ffa49bf::t_986c055d1b14e4 1595-1616,1618-1620,1622-1698
+  s_e4d5f89ffa49bf::t_30e80ca28f452b 4-5,28,64,1155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f8a7c6ece83f538a53484e2327b63d2f0386bfec",
+  "prompts": {},
+  "sessions": {
+    "s_e4d5f89ffa49bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6962dc0d-5e29-4038-ad5c-58637a435e65",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}
