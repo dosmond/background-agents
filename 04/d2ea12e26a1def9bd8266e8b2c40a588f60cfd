@@ -1,0 +1,23 @@
+packages/shared/src/types/provider-usage.ts
+  s_3e245be56df099::t_b761ba4e3e1b92 1-55
+packages/shared/src/types/provider-usage.test.ts
+  s_3e245be56df099::t_fc859b320bacbb 1-46
+packages/shared/package.json
+  s_3e245be56df099::t_f362621865258c 181-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "04d2ea12e26a1def9bd8266e8b2c40a588f60cfd",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

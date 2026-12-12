@@ -1,0 +1,37 @@
+packages/web/src/app/native-auth/cli/callback/route.ts
+  s_3e245be56df099::t_408d4491524947 1-21
+packages/web/src/lib/native-auth.ts
+  s_3e245be56df099::t_408d4491524947 26-34,114,129,136-152
+  s_3e245be56df099::t_cdb9ca6ce7484d 153
+apps/desktop/src/cli/login.ts
+  s_3e245be56df099::t_5be3a3375e9be0 8,13,24-25,159-168,177,197-253
+  s_3e245be56df099::t_5af350417cfc7a 254
+packages/web/src/lib/native-auth.test.ts
+  s_3e245be56df099::t_408d4491524947 7,34-37,53-67
+  s_3e245be56df099::t_0e33db71afaba2 68-69
+apps/desktop/src/cli/remote-login.test.ts
+  s_3e245be56df099::t_c09cf91bff431f 1-94
+apps/desktop/src/cli/main.ts
+  s_3e245be56df099::t_5be3a3375e9be0 16,21,40-41,167-168,206-212,218-224
+apps/desktop/src/cli/config.ts
+  s_3e245be56df099::t_5be3a3375e9be0 49-50,52,56-63
+  s_3e245be56df099::t_3a5d69f8a3832f 64
+apps/desktop/README.md
+  s_3e245be56df099::t_c7f7f879b3553c 66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e38256720a51ab7cc1641c59f0775d66a3245ac6",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

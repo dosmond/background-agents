@@ -1,0 +1,32 @@
+packages/control-plane/src/sandbox/lifecycle/manager.ts
+  s_3e245be56df099::t_ccc63f258aadc6 841-844
+apps/desktop/src/local-host.test.ts
+  s_3e245be56df099::t_317a4f24fb8b89 153
+  s_3e245be56df099::t_90f0106fa47a2f 49,74,149-152,154-160
+  s_3e245be56df099::t_5ee3e75f86c1ea 161-162
+apps/desktop/src/local-host.ts
+  s_3e245be56df099::t_90f0106fa47a2f 64-65,241,243-245
+apps/desktop/src/local-runtime.test.ts
+  s_3e245be56df099::t_90f0106fa47a2f 8,12,108-122
+  s_3e245be56df099::t_8b820c95ad5862 123-125
+apps/desktop/src/local-runtime.ts
+  s_3e245be56df099::t_90f0106fa47a2f 275-286,296
+apps/desktop/README.md
+  s_3e245be56df099::t_433a19d2497bbc 46-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "13c1a668b0b605b43a6f5346011ddc7390db957d",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

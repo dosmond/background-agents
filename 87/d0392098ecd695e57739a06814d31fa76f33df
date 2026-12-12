@@ -1,0 +1,32 @@
+apps/desktop/src/claude-usage.test.ts
+  s_3e245be56df099::t_f8faa552291768 21-22,62
+  s_3e245be56df099::t_78bf561c2093fc 1-20,23-61,63-89
+apps/desktop/src/preload.ts
+  s_3e245be56df099::t_250cf50e149073 6-7,15
+apps/desktop/src/main.ts
+  s_3e245be56df099::t_250cf50e149073 18,398-411
+  s_3e245be56df099::t_6d305fe3238c2a 412
+packages/web/src/hooks/use-claude-usage.ts
+  s_3e245be56df099::t_c0ff7dd5a2dada 29-31
+  s_3e245be56df099::t_63baf9e6d5ed69 13-28,32-37,48-50,54-55,57-62
+apps/desktop/src/claude-usage.ts
+  s_3e245be56df099::t_9a2bb12cea9b3d 1-180
+packages/web/src/hooks/use-claude-usage.test.tsx
+  s_3e245be56df099::t_c0ff7dd5a2dada 1-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "87d0392098ecd695e57739a06814d31fa76f33df",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

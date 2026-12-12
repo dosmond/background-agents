@@ -1,0 +1,35 @@
+packages/docs/content/docs/reference/keyboard-shortcuts.mdx
+  s_3e245be56df099::t_f6390267640699 23,28
+packages/docs/content/docs/sessions/session-page.mdx
+  s_3e245be56df099::t_f6390267640699 73,127
+packages/preview/e2e/authenticated-preview.spec.ts
+  s_3e245be56df099::t_f6390267640699 22
+packages/docs/content/docs/getting-started/quickstart.mdx
+  s_3e245be56df099::t_f6390267640699 32,141
+packages/web/src/app/(app)/(sidebar)/page.test-fixture.tsx
+  s_3e245be56df099::t_bcdfd41ca1acce 239
+packages/web/src/components/settings/keyboard-shortcuts-settings.test.tsx
+  s_3e245be56df099::t_bcdfd41ca1acce 49-53,88,173
+packages/web/src/hooks/use-prompt-input.test.tsx
+  s_3e245be56df099::t_bcdfd41ca1acce 94,111,168,182,236,280,306,330
+packages/shared/src/types/keyboard-shortcuts.ts
+  s_3e245be56df099::t_7920c06a77bbcb 38
+packages/shared/src/types/keyboard-shortcuts.test.ts
+  s_3e245be56df099::t_bcdfd41ca1acce 75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "543b62b3f73097a268597b88f46bac55396236e2",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

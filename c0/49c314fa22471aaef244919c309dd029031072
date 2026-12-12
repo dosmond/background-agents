@@ -1,0 +1,19 @@
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_2acd85589473a1::t_8999f03565e701 70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c049c314fa22471aaef244919c309dd029031072",
+  "prompts": {},
+  "sessions": {
+    "s_2acd85589473a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5d3cde46-0b25-4628-a020-b0464e06bab1",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

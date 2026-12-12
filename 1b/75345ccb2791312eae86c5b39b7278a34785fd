@@ -1,0 +1,44 @@
+packages/docs/content/docs/integrations/github.mdx
+  s_3e245be56df099::t_3469471c9642cb 3,22,47,61,67,106-112,116,118,135,292-294
+  s_3e245be56df099::t_355bc57e249876 264-271
+packages/github-bot/README.md
+  s_3e245be56df099::t_355bc57e249876 214-216
+  s_3e245be56df099::t_276eed7793afa7 4,10-11,164,207-213,270,286-291
+  s_3e245be56df099::t_5cec961ba9a9ee 292
+packages/github-bot/src/session-startup.ts
+  s_3e245be56df099::t_920c9b8d0142f3 46-47,49-51,161-165,167-168,177-178,207-210,222,282,293,314,362,413
+packages/github-bot/src/payload-schemas.ts
+  s_3e245be56df099::t_920c9b8d0142f3 62
+packages/github-bot/test/handlers.test.ts
+  s_3e245be56df099::t_3b0cfd88f1e9d4 1767-1772
+  s_3e245be56df099::t_8fa12e7da3b672 1599-1765,1773,1778-1779
+  s_3e245be56df099::t_867bf76be57019 1766,1774-1777,1780-1781
+packages/github-bot/src/prompts.ts
+  s_3e245be56df099::t_c67127497c90e2 248-319
+packages/github-bot/src/handlers.ts
+  s_3e245be56df099::t_c31303afd3df87 9,90,204,206-207,229-253,257,304
+docs/integrations/GITHUB.md
+  s_3e245be56df099::t_355bc57e249876 500-501
+  s_3e245be56df099::t_4da9cc9e515f5c 240-250,255,456
+packages/docs/content/docs/sessions/troubleshooting.mdx
+  s_3e245be56df099::t_4da9cc9e515f5c 240,244
+packages/github-bot/test/prompts.test.ts
+  s_3e245be56df099::t_b42c2c2aea62cf 7-11
+  s_3e245be56df099::t_809d2eb0ac1064 394-467
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1b75345ccb2791312eae86c5b39b7278a34785fd",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

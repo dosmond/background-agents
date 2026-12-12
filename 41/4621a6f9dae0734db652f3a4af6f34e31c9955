@@ -1,0 +1,22 @@
+.github/workflows/deploy-web.yml
+  s_3e245be56df099::t_01276d9f0cfa01 51-55,60,62-64
+  s_3e245be56df099::t_93175b91161a17 16-19,28
+FORK.md
+  s_3e245be56df099::t_29438201e087c1 25-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "414621a6f9dae0734db652f3a4af6f34e31c9955",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
