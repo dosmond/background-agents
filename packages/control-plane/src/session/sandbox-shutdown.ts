@@ -398,7 +398,12 @@ export class SandboxShutdownCoordinator {
     // under the circuit breaker. Unknown shutdown state never does.
     const row = this.deps.sandbox.getSandbox();
     if (!state.runtimeReady && row && isDeadSandboxStatus(row.status)) return "spawn_required";
-    if (state.drainAtMs !== null && this.now() >= state.drainAtMs) {
+    // A provider that cannot save (a session on its owner's computer) has no
+    // drain to wait for, and its stopped runtime simply starts again: holding
+    // here would wait on a save that never comes and strand queued prompts.
+    if (!this.providerCanCapture()) {
+      if (row && isDeadSandboxStatus(row.status)) return "spawn_required";
+    } else if (state.drainAtMs !== null && this.now() >= state.drainAtMs) {
       this.deps.background.submit(() => this.requestShutdown("sandbox_lifetime_expiring"), {
         name: "sandbox.preserve",
       });
