@@ -61,9 +61,8 @@ export async function GET() {
       excludeSupersededBuilds(parsedStatus.data.images),
       getPublicSandboxProvider()
     );
-    const admission = parsedEnabled.data.admission;
 
-    return NextResponse.json({ units, enabledRepos, images, ...(admission ? { admission } : {}) });
+    return NextResponse.json({ units, enabledRepos, images });
   } catch (error) {
     console.error("Failed to fetch image builds:", error);
     return NextResponse.json({ error: "Failed to fetch image builds" }, { status: 500 });

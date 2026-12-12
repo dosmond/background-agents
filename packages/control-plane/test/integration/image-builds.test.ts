@@ -409,9 +409,6 @@ describe("Image builds", () => {
             repositoriesFingerprint: await computeRepositoriesFingerprint(repositories),
           },
         ],
-        // The settings surfaces read this to stop offering builds a paused
-        // deployment would refuse.
-        admission: { open: true },
       });
     });
 
@@ -814,8 +811,7 @@ describe("Image builds", () => {
       });
 
       // Callbacks authenticate against the row's own recorded provider, so a
-      // build accepted before a provider switch — or while its provider's
-      // admission is closed — can still report and finalize.
+      // build accepted before a provider switch can still report and finalize.
       expect(accepted.status).toBe(202);
       const row = await getRow("cb-vm");
       expect(row?.provider).toBe("modal-vm");

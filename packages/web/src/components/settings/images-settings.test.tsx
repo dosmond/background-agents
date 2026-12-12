@@ -122,30 +122,13 @@ describe("ImagesSettings", () => {
     expect(screen.getByText("clone exploded")).toBeInTheDocument();
   });
 
-  it("says prebuilds are paused and offers no rebuild while admission is closed", () => {
-    renderWithFeed({
-      units: [{ scopeKind: "repo", scopeId: "acme/web", repositoriesFingerprint: "fp" }],
-      enabledRepos: [{ repoOwner: "acme", repoName: "web" }],
-      images: [],
-      admission: { open: false, reason: "provider_unsupported" },
-    });
-
-    expect(screen.getByText(/Prebuilds are paused/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Rebuild image" })).toBeDisabled();
-    // The toggle records intent an operator can set before admission opens.
-    expect(
-      screen.getByRole("switch", { name: "Toggle pre-built images for acme/web" })
-    ).toBeEnabled();
-  });
-
-  it("offers rebuilds when the control plane reports no admission state at all", () => {
+  it("offers rebuilds for enabled repositories", () => {
     renderWithFeed({
       units: [{ scopeKind: "repo", scopeId: "acme/web", repositoriesFingerprint: "fp" }],
       enabledRepos: [{ repoOwner: "acme", repoName: "web" }],
       images: [],
     });
 
-    expect(screen.queryByText(/Prebuilds are paused/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Rebuild image" })).toBeEnabled();
   });
 

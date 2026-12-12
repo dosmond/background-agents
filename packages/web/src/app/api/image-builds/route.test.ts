@@ -151,25 +151,6 @@ describe("GET /api/image-builds feed", () => {
     });
   });
 
-  it("serves the deployment's admission state alongside the toggles", async () => {
-    vi.mocked(controlPlaneUserFetch).mockImplementation(async (path: string) => {
-      if (path === "/image-builds/enabled") {
-        return Response.json({
-          units: [],
-          admission: { open: false, reason: "provider_unsupported" },
-        });
-      }
-      if (path === "/image-builds/enabled-repos") return Response.json({ repos: [] });
-      return Response.json({ images: [] });
-    });
-
-    const response = await getFeed();
-
-    await expect(response.json()).resolves.toMatchObject({
-      admission: { open: false, reason: "provider_unsupported" },
-    });
-  });
-
   it("drops rows another provider built", async () => {
     const otherProviderRow = {
       id: "build-old",

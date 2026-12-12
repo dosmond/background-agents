@@ -10,12 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { RefreshIcon } from "@/components/ui/icons";
-import {
-  DEFAULT_IMAGE_BUILD_ADMISSION_OPEN,
-  IMAGE_BUILDS_KEY,
-  formatReadyDetails,
-  parsePrimaryBuildSha,
-} from "@/lib/image-builds";
+import { IMAGE_BUILDS_KEY, formatReadyDetails, parsePrimaryBuildSha } from "@/lib/image-builds";
 import { useImageBuilds } from "@/hooks/use-image-builds";
 import { formatSessionRepositoriesLabel } from "@/lib/repo-label";
 import { useEnvironments, ENVIRONMENTS_KEY } from "@/hooks/use-environments";
@@ -70,7 +65,6 @@ export function EnvironmentsSettings({
         environment.prebuildEnabled && environmentAccess(environment, grants).canViewImage
     )
   );
-  const admissionOpen = imageBuildsFeed?.admission?.open ?? DEFAULT_IMAGE_BUILD_ADMISSION_OPEN;
   const [view, setView] = useState<View>({ mode: "list" });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -269,13 +263,6 @@ export function EnvironmentsSettings({
           prebuilt images.
         </p>
 
-        {!admissionOpen && (
-          <p className="text-sm text-muted-foreground mb-4" role="status">
-            Prebuilds are paused for this deployment. Existing images keep working; new builds start
-            once an operator enables them.
-          </p>
-        )}
-
         {error && <ErrorBanner className="mb-4">{error}</ErrorBanner>}
         {listError ? (
           <ErrorBanner className="mb-4" role="alert">
@@ -353,9 +340,7 @@ export function EnvironmentsSettings({
                             variant="ghost"
                             size="icon"
                             onClick={() => handleRebuild(environment)}
-                            disabled={
-                              !environment.prebuildEnabled || !admissionOpen || isTriggering
-                            }
+                            disabled={!environment.prebuildEnabled || isTriggering}
                             title="Rebuild image"
                           >
                             <RefreshIcon

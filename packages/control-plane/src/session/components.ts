@@ -40,7 +40,7 @@ import { createSandboxProviderFromEnv } from "../sandbox/provider-factory";
 import { providerResumesAfterStop, type SandboxProvider } from "../sandbox/provider";
 import { resolveExecutionBudgetMs } from "../sandbox/execution-budget";
 import { createImageBuildLookup } from "../image-builds/lookup";
-import { resolveImageBuildAdmission } from "../image-builds/provider-policy";
+import { resolveImageBuildProvider } from "../image-builds/provider-policy";
 import { createLogger, parseLogLevel } from "../logger";
 import type { Logger } from "../logger";
 // The composition root binds lifecycle ports to their implementation.
@@ -1328,15 +1328,11 @@ function createLifecycleManager(deps: LifecycleManagerDeps): SandboxLifecycleMan
     resumeQueuedWork: deps.resumeQueuedWork,
   };
 
-  // The image lookup exists only for providers that support prebuilt images,
-  // and only while the deployment admits their selection: closing admission
-  // is how a rollback stops handing sessions a prebuilt image, without
-  // touching any scope's own toggle.
-  const imageBuildAdmission = resolveImageBuildAdmission(env);
-  const imageBuildLookup: ImageBuildLookup | undefined =
-    imageBuildAdmission.admitted && imageBuildAdmission.provider
-      ? createImageBuildLookup(db, imageBuildAdmission.provider, getSessionId)
-      : undefined;
+  // The image lookup exists only for providers that support prebuilt images.
+  const imageBuildProvider = resolveImageBuildProvider(env.SANDBOX_PROVIDER);
+  const imageBuildLookup: ImageBuildLookup | undefined = imageBuildProvider
+    ? createImageBuildLookup(db, imageBuildProvider, getSessionId)
+    : undefined;
 
   return new SandboxLifecycleManager(
     provider,
