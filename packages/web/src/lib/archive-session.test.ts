@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { archiveSession, strandedChildrenConfirmation } from "./archive-session";
+import { archiveSession, strandedChildrenConfirmation, unarchiveSession } from "./archive-session";
 
 const toast = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
@@ -80,5 +80,25 @@ describe("strandedChildrenConfirmation", () => {
     expect(message).toContain("• Task 4");
     expect(message).not.toContain("Task 5");
     expect(message).toContain("• and 2 more");
+  });
+});
+
+describe("unarchiveSession", () => {
+  it("restores the session", async () => {
+    const fetch = stubFetch(Response.json({ status: "active" }));
+
+    await expect(unarchiveSession("session-1")).resolves.toBe(true);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(String((fetch.mock.calls[0] as unknown as [string])[0])).toContain(
+      "/api/sessions/session-1/unarchive"
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("reports a refusal", async () => {
+    stubFetch(Response.json({ error: "Session is not archived" }, { status: 409 }));
+
+    await expect(unarchiveSession("session-1")).resolves.toBe(false);
+    expect(toast.error).toHaveBeenCalledOnce();
   });
 });
