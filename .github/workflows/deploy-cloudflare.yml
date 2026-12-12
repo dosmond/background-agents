@@ -24,9 +24,6 @@ jobs:
     name: Gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # A push is classified with the deployment's own SANDBOX_PROVIDER, which may
-    # be set only on the Environment. Other triggers read no Environment values.
-    environment: ${{ github.event_name == 'push' && inputs.environment || '' }}
     permissions:
       contents: read
       actions: read
@@ -44,7 +41,7 @@ jobs:
       #   apply that ran and succeeded counts: a run that skipped its apply
       #   (nothing to provision, or no secrets) deployed on its own push, and
       #   pull-request plans are ignored.
-      # - push: deploy now, unless Terraform will apply for this provider and a
+      # - push: deploy now, unless Terraform will apply and a
       #   Terraform run for this commit exists, whose completion deploys it once
       #   the apply is done. If that run never appears (GitHub's path filter
       #   evaluates at most 300 changed files, and a forced push has no usable
@@ -61,7 +58,6 @@ jobs:
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           BASE_SHA: ${{ github.event.before }}
-          SANDBOX_PROVIDER: ${{ vars.SANDBOX_PROVIDER || secrets.SANDBOX_PROVIDER }}
         run: |
           set -euo pipefail
           deploy=false
@@ -79,7 +75,7 @@ jobs:
               fi
               ;;
             push)
-              terraform="$(node scripts/cloudflare-deploy/changes.mjs --base "$BASE_SHA" --head "$GITHUB_SHA" --sandbox-provider "$SANDBOX_PROVIDER" | sed -n 's/^terraform=//p')"
+              terraform="$(node scripts/cloudflare-deploy/changes.mjs --base "$BASE_SHA" --head "$GITHUB_SHA" | sed -n 's/^terraform=//p')"
               if [ "$terraform" != "true" ]; then
                 deploy=true
               else
@@ -140,11 +136,6 @@ jobs:
       - name: Install dependencies
         if: steps.check.outputs.has-secrets == 'true'
         run: npm ci
-
-      # Boat base pruning runs through uv after the control plane deploys.
-      - name: Setup uv
-        if: steps.check.outputs.has-secrets == 'true'
-        uses: astral-sh/setup-uv@v7.6.0
 
       - name: Deploy Workers
         if: steps.check.outputs.has-secrets == 'true'
@@ -208,32 +199,6 @@ jobs:
           MODAL_ENVIRONMENT: ${{ vars.MODAL_ENVIRONMENT || secrets.MODAL_ENVIRONMENT }}
           MODAL_ENVIRONMENT_WEB_SUFFIX: ${{ vars.MODAL_ENVIRONMENT_WEB_SUFFIX || secrets.MODAL_ENVIRONMENT_WEB_SUFFIX }}
           MODAL_API_SECRET: ${{ secrets.MODAL_API_SECRET }}
-          DAYTONA_API_URL: ${{ vars.DAYTONA_API_URL || secrets.DAYTONA_API_URL }}
-          DAYTONA_API_KEY: ${{ secrets.DAYTONA_API_KEY }}
-          DAYTONA_BASE_SNAPSHOT: ${{ vars.DAYTONA_BASE_SNAPSHOT || secrets.DAYTONA_BASE_SNAPSHOT }}
-          DAYTONA_BASE_SNAPSHOT_MEMORY_GIB: ${{ vars.DAYTONA_BASE_SNAPSHOT_MEMORY_GIB }}
-          DAYTONA_TARGET: ${{ vars.DAYTONA_TARGET || secrets.DAYTONA_TARGET }}
-          DAYTONA_TOOLBOX_API_URL: ${{ vars.DAYTONA_TOOLBOX_API_URL || secrets.DAYTONA_TOOLBOX_API_URL }}
-          DAYTONA_PREBUILDS_ENABLED: ${{ vars.DAYTONA_PREBUILDS_ENABLED || secrets.DAYTONA_PREBUILDS_ENABLED }}
-          VERCEL_SANDBOX_TOKEN: ${{ secrets.VERCEL_SANDBOX_TOKEN }}
-          VERCEL_SANDBOX_PROJECT_ID: ${{ vars.VERCEL_SANDBOX_PROJECT_ID || secrets.VERCEL_SANDBOX_PROJECT_ID }}
-          VERCEL_SANDBOX_TEAM_ID: ${{ vars.VERCEL_SANDBOX_TEAM_ID || secrets.VERCEL_SANDBOX_TEAM_ID }}
-          VERCEL_SANDBOX_API_BASE_URL: ${{ vars.VERCEL_SANDBOX_API_BASE_URL || secrets.VERCEL_SANDBOX_API_BASE_URL }}
-          VERCEL_BASE_SNAPSHOT_ID: ${{ vars.VERCEL_BASE_SNAPSHOT_ID || secrets.VERCEL_BASE_SNAPSHOT_ID }}
-          VERCEL_SANDBOX_RUNTIME: ${{ vars.VERCEL_SANDBOX_RUNTIME || secrets.VERCEL_SANDBOX_RUNTIME }}
-          VERCEL_SNAPSHOT_EXPIRATION_MS: ${{ vars.VERCEL_SNAPSHOT_EXPIRATION_MS || secrets.VERCEL_SNAPSHOT_EXPIRATION_MS }}
-          E2B_API_KEY: ${{ secrets.E2B_API_KEY }}
-          E2B_API_URL: ${{ vars.E2B_API_URL || secrets.E2B_API_URL }}
-          E2B_TEMPLATE_ID: ${{ vars.E2B_TEMPLATE_ID || secrets.E2B_TEMPLATE_ID }}
-          E2B_SANDBOX_TIMEOUT_SECONDS: ${{ vars.E2B_SANDBOX_TIMEOUT_SECONDS || secrets.E2B_SANDBOX_TIMEOUT_SECONDS }}
-          E2B_AUTO_PAUSE: ${{ vars.E2B_AUTO_PAUSE || secrets.E2B_AUTO_PAUSE }}
-          E2B_TEMPLATE_CPU: ${{ vars.E2B_TEMPLATE_CPU || secrets.E2B_TEMPLATE_CPU }}
-          E2B_TEMPLATE_MEMORY_MB: ${{ vars.E2B_TEMPLATE_MEMORY_MB || secrets.E2B_TEMPLATE_MEMORY_MB }}
-          BOAT_API_KEY: ${{ secrets.BOAT_API_KEY }}
-          BOAT_API_URL: ${{ vars.BOAT_API_URL || secrets.BOAT_API_URL }}
-          BOAT_BASE_SNAPSHOT: ${{ vars.BOAT_BASE_SNAPSHOT || secrets.BOAT_BASE_SNAPSHOT }}
-          BOAT_ORG: ${{ vars.BOAT_ORG || secrets.BOAT_ORG }}
-          BOAT_SANDBOX_TYPE: ${{ vars.BOAT_SANDBOX_TYPE || secrets.BOAT_SANDBOX_TYPE }}
           SESSION_DO_LOCATION_HINT: ${{ vars.SESSION_DO_LOCATION_HINT }}
           SANDBOX_INACTIVITY_TIMEOUT_MS: ${{ vars.SANDBOX_INACTIVITY_TIMEOUT_MS || secrets.SANDBOX_INACTIVITY_TIMEOUT_MS }}
           SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS: ${{ vars.SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS || secrets.SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS }}

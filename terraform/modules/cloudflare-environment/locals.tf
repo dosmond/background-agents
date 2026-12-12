@@ -1,10 +1,5 @@
 locals {
-  name_suffix         = var.deployment_name
-  use_modal_backend   = contains(["modal", "modal-vm"], var.sandbox_provider)
-  use_daytona_backend = var.sandbox_provider == "daytona"
-  use_vercel_backend  = var.sandbox_provider == "vercel"
-  use_e2b_backend     = var.sandbox_provider == "e2b"
-  use_boat_backend    = var.sandbox_provider == "boat"
+  name_suffix = var.deployment_name
 
   # Worker names and URLs. scripts/cloudflare-deploy/config.mjs derives the
   # same names from DEPLOYMENT_NAME; keep the two in step.

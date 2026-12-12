@@ -44,8 +44,8 @@ variable "modal_token_id" {
   default     = ""
 
   validation {
-    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || length(var.modal_token_id) > 0
-    error_message = "modal_token_id must be set when sandbox_provider is 'modal' or 'modal-vm'."
+    condition     = length(var.modal_token_id) > 0
+    error_message = "modal_token_id must be set."
   }
 }
 
@@ -56,8 +56,8 @@ variable "modal_token_secret" {
   default     = ""
 
   validation {
-    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || length(var.modal_token_secret) > 0
-    error_message = "modal_token_secret must be set when sandbox_provider is 'modal' or 'modal-vm'."
+    condition     = length(var.modal_token_secret) > 0
+    error_message = "modal_token_secret must be set."
   }
 }
 
@@ -67,8 +67,8 @@ variable "modal_workspace" {
   default     = ""
 
   validation {
-    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || length(var.modal_workspace) > 0
-    error_message = "modal_workspace must be set when sandbox_provider is 'modal' or 'modal-vm'."
+    condition     = length(var.modal_workspace) > 0
+    error_message = "modal_workspace must be set."
   }
 }
 
@@ -78,8 +78,8 @@ variable "modal_environment" {
   default     = "main"
 
   validation {
-    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || (length(trimspace(var.modal_environment)) > 0 && can(regex("^[^:/\\\\]+$", var.modal_environment)))
-    error_message = "modal_environment must be set and must not contain colons, slashes, or backslashes when sandbox_provider is 'modal' or 'modal-vm'."
+    condition     = (length(trimspace(var.modal_environment)) > 0 && can(regex("^[^:/\\\\]+$", var.modal_environment)))
+    error_message = "modal_environment must be set and must not contain colons, slashes, or backslashes."
   }
 }
 
@@ -89,8 +89,8 @@ variable "modal_environment_web_suffix" {
   default     = ""
 
   validation {
-    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || can(regex("^$|^[a-z0-9-]+$", var.modal_environment_web_suffix))
-    error_message = "modal_environment_web_suffix must be empty or contain only lowercase letters, digits, and dashes when sandbox_provider is 'modal' or 'modal-vm'."
+    condition     = can(regex("^$|^[a-z0-9-]+$", var.modal_environment_web_suffix))
+    error_message = "modal_environment_web_suffix must be empty or contain only lowercase letters, digits, and dashes."
   }
 }
 
@@ -146,203 +146,9 @@ variable "modal_api_secret" {
   default     = ""
 
   validation {
-    condition     = !contains(["modal", "modal-vm"], var.sandbox_provider) || length(var.modal_api_secret) > 0
-    error_message = "modal_api_secret must be set when sandbox_provider is 'modal' or 'modal-vm'."
+    condition     = length(var.modal_api_secret) > 0
+    error_message = "modal_api_secret must be set."
   }
-}
-
-variable "daytona_api_url" {
-  description = "Base URL for the Daytona REST API (e.g. https://app.daytona.io/api)"
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.sandbox_provider != "daytona" || length(var.daytona_api_url) > 0
-    error_message = "daytona_api_url must be set when sandbox_provider = 'daytona'."
-  }
-
-  # Daytona credentials outlive the backend that used them: the control plane
-  # keeps reclaiming sandboxes and snapshots after a provider switch, and it
-  # refuses to build a Daytona client unless both the URL and the key are set.
-  validation {
-    condition     = trimspace(var.daytona_api_key) == "" || length(trimspace(var.daytona_api_url)) > 0
-    error_message = "daytona_api_url must be set whenever daytona_api_key is set, so the control plane can still reclaim existing Daytona sandboxes after switching sandbox_provider."
-  }
-}
-
-variable "daytona_api_key" {
-  description = "API key for Daytona REST API (Bearer auth)"
-  type        = string
-  sensitive   = true
-  default     = ""
-
-  validation {
-    condition     = var.sandbox_provider != "daytona" || length(var.daytona_api_key) > 0
-    error_message = "daytona_api_key must be set when sandbox_provider = 'daytona'."
-  }
-}
-
-variable "daytona_base_snapshot" {
-  description = "Name prefix for the Terraform-managed Daytona base snapshot"
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.sandbox_provider != "daytona" || length(var.daytona_base_snapshot) > 0
-    error_message = "daytona_base_snapshot must be set when sandbox_provider = 'daytona'."
-  }
-}
-
-variable "daytona_base_snapshot_memory_gib" {
-  description = "Memory in GiB reserved by sandboxes created from the Daytona base snapshot"
-  type        = number
-  default     = 2
-
-  validation {
-    condition     = var.daytona_base_snapshot_memory_gib >= 1 && var.daytona_base_snapshot_memory_gib == floor(var.daytona_base_snapshot_memory_gib)
-    error_message = "daytona_base_snapshot_memory_gib must be a positive integer."
-  }
-}
-
-variable "daytona_target" {
-  description = "Optional Daytona target name"
-  type        = string
-  default     = ""
-}
-
-variable "vercel_sandbox_token" {
-  description = "Vercel API token for the Vercel Sandbox API"
-  type        = string
-  sensitive   = true
-  default     = ""
-
-  validation {
-    condition     = var.sandbox_provider != "vercel" || length(var.vercel_sandbox_token) > 0
-    error_message = "vercel_sandbox_token must be set when sandbox_provider = 'vercel'."
-  }
-}
-
-variable "vercel_sandbox_project_id" {
-  description = "Vercel project ID used to scope Sandbox API calls"
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.sandbox_provider != "vercel" || length(var.vercel_sandbox_project_id) > 0
-    error_message = "vercel_sandbox_project_id must be set when sandbox_provider = 'vercel'."
-  }
-}
-
-variable "vercel_sandbox_team_id" {
-  description = "Optional Vercel team ID used to scope Sandbox API calls"
-  type        = string
-  default     = ""
-}
-
-variable "vercel_sandbox_api_base_url" {
-  description = "Optional Vercel Sandbox API base URL override"
-  type        = string
-  default     = ""
-}
-
-variable "vercel_base_snapshot_id" {
-  description = "Optional manual Vercel Sandbox snapshot ID containing the Open-Inspect base runtime. When set, Terraform skips managed Vercel base snapshot builds."
-  type        = string
-  default     = ""
-}
-
-variable "vercel_sandbox_runtime" {
-  description = "Vercel Sandbox runtime identifier"
-  type        = string
-  default     = "node24"
-}
-
-# -----------------------------------------------------------------------------
-# E2B (only required when sandbox_provider = "e2b")
-# -----------------------------------------------------------------------------
-
-variable "e2b_api_key" {
-  description = "E2B REST API key — runtime (control-plane → E2B API + code-server HMAC)"
-  type        = string
-  sensitive   = true
-  default     = ""
-
-  validation {
-    condition     = var.sandbox_provider != "e2b" || length(var.e2b_api_key) > 0
-    error_message = "e2b_api_key must be set when sandbox_provider = 'e2b'."
-  }
-}
-
-variable "e2b_api_url" {
-  description = "E2B REST API base URL"
-  type        = string
-  default     = "https://api.e2b.app"
-}
-
-variable "e2b_template_id" {
-  description = "E2B template name built by the e2b-infra module and used for fresh sandboxes"
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.sandbox_provider != "e2b" || length(var.e2b_template_id) > 0
-    error_message = "e2b_template_id must be set when sandbox_provider = 'e2b'."
-  }
-}
-
-variable "e2b_template_cpu" {
-  description = "vCPU count for the E2B sandbox template (and every sandbox created from it)."
-  type        = number
-  default     = 2
-}
-
-variable "e2b_template_memory_mb" {
-  description = "Memory (MB, even number) for the E2B sandbox template. Default sized for the agent toolchain (OpenCode + code-server + builds); lower it on plans that cap sandbox memory. The full invariant (positive, even, integral) is validated at the e2b-infra module boundary."
-  type        = number
-  default     = 4096
-}
-
-# -----------------------------------------------------------------------------
-# Boat (only required when sandbox_provider = "boat")
-# -----------------------------------------------------------------------------
-
-variable "boat_api_key" {
-  description = "Boat REST API key — runtime (control-plane → Boat API + sandbox access password HMAC) and snapshot build"
-  type        = string
-  sensitive   = true
-  default     = ""
-
-  validation {
-    condition     = var.sandbox_provider != "boat" || length(var.boat_api_key) > 0
-    error_message = "boat_api_key must be set when sandbox_provider = 'boat'."
-  }
-}
-
-variable "boat_api_url" {
-  description = "Boat REST API base URL"
-  type        = string
-  default     = "https://boat.dev/api/v1"
-}
-
-variable "boat_base_snapshot" {
-  description = "Prefix of the Boat base snapshots built by Terraform. Older bases under this prefix are pruned by the Cloudflare deploy after it deploys the control plane (BOAT_BASE_SNAPSHOT must match), keeping the deployed base and the actually replaced base confirmed by Cloudflare deployment history. Use a unique prefix per deployment sharing a Boat account or organization wallet."
-  type        = string
-  default     = ""
-
-  validation {
-    condition = var.sandbox_provider != "boat" || (
-      can(regex("^[a-z0-9][a-z0-9-]{0,45}$", var.boat_base_snapshot)) &&
-      var.boat_base_snapshot != "oi-img" &&
-      !startswith(var.boat_base_snapshot, "oi-img-")
-    )
-    error_message = "boat_base_snapshot must be 1-46 lowercase letters, digits or dashes, starting with a letter or digit, when sandbox_provider = 'boat'. It must not be 'oi-img' or start with 'oi-img-', which is reserved for control-plane prebuilt snapshots."
-  }
-}
-
-variable "boat_org" {
-  description = "Optional Boat organization sandboxes and the saved snapshot are billed to; empty uses the account's active wallet"
-  type        = string
-  default     = ""
 }
 
 # =============================================================================
@@ -350,13 +156,13 @@ variable "boat_org" {
 # =============================================================================
 
 variable "sandbox_provider" {
-  description = "Sandbox backend for session execution: 'modal', 'modal-vm', 'daytona', 'vercel', 'e2b', or 'boat'"
+  description = "Sandbox backend for session execution: 'modal' or 'modal-vm'"
   type        = string
   default     = "modal"
 
   validation {
-    condition     = contains(["modal", "modal-vm", "daytona", "vercel", "e2b", "boat"], var.sandbox_provider)
-    error_message = "sandbox_provider must be 'modal', 'modal-vm', 'daytona', 'vercel', 'e2b', or 'boat'."
+    condition     = contains(["modal", "modal-vm"], var.sandbox_provider)
+    error_message = "sandbox_provider must be 'modal' or 'modal-vm'."
   }
 }
 

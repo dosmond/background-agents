@@ -6,21 +6,19 @@ configuration are deployed by [`scripts/cloudflare-deploy`](../scripts/cloudflar
 with Wrangler, as Cloudflare
 [recommends for Workers with Durable Objects](https://developers.cloudflare.com/workers/platform/infrastructure-as-code/#considerations-with-durable-objects).
 
-| Terraform (provisioning)                                                                                                                                                     | Cloudflare deploy (code)                                                                                                                                                                  |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1 database, KV namespaces, R2 bucket, Queues, Worker scripts (no code), Vercel projects, sandbox artifacts (Modal, Daytona, E2B, Boat, Vercel snapshots), generated secrets | Worker versions and deployments, bindings, vars and secrets, crons, queue consumers, Durable Object and D1 migrations, the Cloudflare web Worker and its custom domain, Boat base pruning |
+| Terraform (provisioning)                                                                                                                     | Cloudflare deploy (code)                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1 database, KV namespaces, R2 bucket, Queues, Worker scripts (no code), Vercel projects, the Modal app and sandbox image, generated secrets | Worker versions and deployments, bindings, vars and secrets, crons, queue consumers, Durable Object and D1 migrations, the Cloudflare web Worker and its custom domain |
 
 ## Architecture Overview
 
 The infrastructure spans multiple cloud providers:
 
-| Provider       | Resources                                            | Terraform Support                   |
-| -------------- | ---------------------------------------------------- | ----------------------------------- |
-| **Cloudflare** | Workers, KV Namespaces, Durable Objects, D1 Database | Native provider                     |
-| **Vercel**     | Next.js Web App, optional sandbox sessions           | Native provider + Sandbox API calls |
-| **Modal**      | Optional sandbox infrastructure                      | CLI wrapper (no provider exists)    |
-| **Daytona**    | Optional sandbox snapshots                           | REST API wrapper                    |
-| **Boat**       | Optional sandbox snapshots                           | REST API wrapper                    |
+| Provider       | Resources                                            | Terraform Support                |
+| -------------- | ---------------------------------------------------- | -------------------------------- |
+| **Cloudflare** | Workers, KV Namespaces, Durable Objects, D1 Database | Native provider                  |
+| **Vercel**     | Next.js Web App                                      | Native provider                  |
+| **Modal**      | Sandbox infrastructure                               | CLI wrapper (no provider exists) |
 
 ## Directory Structure
 
@@ -90,11 +88,6 @@ node --version  # must print v24 or newer
 
 1. **Create API Token** at [Vercel Account Settings](https://vercel.com/account/tokens)
 2. **Note your Team ID** (found in team settings URL)
-3. If using `sandbox_provider = "vercel"`, also note the Project ID for the Vercel project that will
-   own sandbox sessions.
-4. Terraform builds an immutable Vercel base-runtime snapshot from the local checkout and passes a
-   deterministic snapshot name into the control-plane Worker. `VERCEL_BASE_SNAPSHOT_ID` is only
-   needed as a manual override.
 
 ### 4. Modal Setup
 
@@ -224,34 +217,27 @@ Production uses two workflows and staging one:
 | `deploy-production.yml`    | Push to `main` touching the Worker, web or shared packages, D1 migrations or the deploy script; and after every completed Terraform run on `main`                   | `scripts/cloudflare-deploy/deploy.mjs`                        |
 | `deploy-staging.yml`       | A pull request to `main` touching the same paths, or a manual run from `main`, once a reviewer approves the `staging` Environment (opt-in; see [Staging](#staging)) | staging `terraform apply`, then the same deploy               |
 
-A push that Terraform will apply for is deployed after the apply finishes, so a new queue, KV
-namespace or sandbox snapshot exists before the code that uses it: the deploy gate waits for the
-Terraform run for that commit, and the deploy then runs when that run's apply succeeds. A Vercel
-sandbox snapshot also hashes the control-plane and shared sources and `package-lock.json`, so those
-trigger the Terraform workflow too, but they count as provisioning only when `SANDBOX_PROVIDER` is
-`vercel` (read from the `production` GitHub Environment on pushes). For any other provider a
-code-only push deploys immediately. If the Terraform run never starts (GitHub evaluates `paths`
-filters for at most 300 changed files, and a forced push has no usable base), the gate deploys after
-a short wait instead of leaving the commit undeployed. The path lists live in
+A push that Terraform will apply for is deployed after the apply finishes, so a new queue or KV
+namespace exists before the code that uses it: the deploy gate waits for the Terraform run for that
+commit, and the deploy then runs when that run's apply succeeds. A code-only push deploys
+immediately. If the Terraform run never starts (GitHub evaluates `paths` filters for at most 300
+changed files, and a forced push has no usable base), the gate deploys after a short wait instead of
+leaving the commit undeployed. The path lists live in
 [`scripts/cloudflare-deploy/changes.mjs`](../scripts/cloudflare-deploy/changes.mjs).
 
-Before binding the control plane to a sandbox artifact (Daytona, E2B, Boat or a managed Vercel
-snapshot), the deploy checks with the provider that the artifact Terraform builds for this commit
-exists and is ready, and stops with "run Terraform first" otherwise.
-
 Known limits: workflows are serialized per environment but not ordered. If a push that needs
-provisioning is still applying when a later push merges, the later deploy may bind artifacts that
-earlier apply has not finished (the artifact check stops it), and a Terraform completion for an
-older commit can redeploy that commit over a newer one until the next push. A pending Terraform run
-replaced by a newer one compares only against its own base commit. Run `workflow_dispatch` on
-`terraform-<environment>` and then `deploy-<environment>` to reconcile.
+provisioning is still applying when a later push merges, the later deploy may bind resources that
+earlier apply has not finished, and a Terraform completion for an older commit can redeploy that
+commit over a newer one until the next push. A pending Terraform run replaced by a newer one
+compares only against its own base commit. Run `workflow_dispatch` on `terraform-<environment>` and
+then `deploy-<environment>` to reconcile.
 
 Production applies and deploys in the `production` GitHub Environment, and PR plans use
 repository-level settings, as before. Do not add required reviewers to `production`: Terraform and
 the deploy are meant to run on merge, merging is the approval, and reviewers would hold every
-production job (the change check, apply, deploy gate and deploy) for manual approval. Staging is not
-deployed from pushes to `main`: a pull request deploys to it, after approval, so a change can be
-tried there first (see [Staging](#staging)).
+production job (apply, deploy gate and deploy) for manual approval. Staging is not deployed from
+pushes to `main`: a pull request deploys to it, after approval, so a change can be tried there first
+(see [Staging](#staging)).
 
 ### One-time setup
 
@@ -344,33 +330,10 @@ MODAL_ENVIRONMENT_WEB_SUFFIX # Optional; lowercase letters, digits, dashes; empt
 MODAL_API_SECRET
 
 # Sandbox provider
-SANDBOX_PROVIDER
+SANDBOX_PROVIDER # Optional; modal (default) or modal-vm
 SANDBOX_INACTIVITY_TIMEOUT_MS # Optional; defaults to 600000
 SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS # Optional; defaults to 120000, minimum 60000
 SANDBOX_BOOT_TIMEOUT_MS       # Optional; defaults to 1800000, must exceed 240000
-
-# Daytona (only if SANDBOX_PROVIDER=daytona)
-DAYTONA_API_URL
-DAYTONA_API_KEY
-DAYTONA_BASE_SNAPSHOT            # Prefix for the Terraform-managed base snapshot
-DAYTONA_BASE_SNAPSHOT_MEMORY_GIB # Optional; defaults to 2
-DAYTONA_TARGET # Optional
-
-# Vercel Sandboxes (only if SANDBOX_PROVIDER=vercel)
-VERCEL_SANDBOX_TOKEN
-VERCEL_SANDBOX_PROJECT_ID
-VERCEL_SANDBOX_TEAM_ID # Optional
-VERCEL_BASE_SNAPSHOT_ID # Optional manual fallback; skips Terraform-managed snapshot builds
-VERCEL_SANDBOX_RUNTIME # Optional; defaults to node24
-VERCEL_SNAPSHOT_EXPIRATION_MS # Optional; defaults to 0
-
-# Boat (only if SANDBOX_PROVIDER=boat)
-BOAT_API_KEY
-BOAT_BASE_SNAPSHOT # Prefix for the Terraform-managed saved snapshot
-BOAT_API_URL       # Optional; defaults to https://boat.dev/api/v1
-BOAT_ORG           # Optional organization wallet
-BOAT_SANDBOX_TYPE  # Optional; defaults to default
-VERCEL_SANDBOX_API_BASE_URL # Optional advanced Vercel Sandbox API base URL override
 
 # Optional GitHub sign-in pair (set both or neither)
 GH_OAUTH_CLIENT_ID
@@ -585,7 +548,6 @@ curl https://open-inspect-control-plane-prod.<subdomain>.workers.dev/health
 # Manual form: https://<workspace>[-<modal_environment_web_suffix>]--open-inspect-api-health.modal.run
 MODAL_WORKSPACE_SLUG="<workspace>" # or "<workspace>-<modal_environment_web_suffix>"
 curl https://${MODAL_WORKSPACE_SLUG}--open-inspect-api-health.modal.run
-# Daytona, Vercel, E2B and Boat use their provider APIs directly, so there is no Open-Inspect shim health URL.
 
 # 3. Verify the web deployment
 curl -I "$(terraform -chdir=terraform/environments/production output -raw web_app_url)"
@@ -711,9 +673,6 @@ bot tokens, allowlists):
   deploy the same `open-inspect` app and `internal-api` secret into a Modal environment, so sharing
   one makes staging's apply replace the secret's `ALLOWED_CONTROL_PLANE_HOSTS` with only staging's
   control-plane host, and production's apply does not restore it.
-- With Daytona, E2B or Boat: a unique `DAYTONA_BASE_SNAPSHOT`, `E2B_TEMPLATE_ID` or
-  `BOAT_BASE_SNAPSHOT` prefix per deployment (Boat pruning deletes other bases under a shared
-  prefix).
 
 ## Upgrading from a single Terraform apply
 

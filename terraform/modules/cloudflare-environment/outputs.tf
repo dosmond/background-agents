@@ -100,21 +100,6 @@ output "sandbox_provider" {
   value       = var.sandbox_provider
 }
 
-output "vercel_base_snapshot_id" {
-  description = "Vercel base runtime snapshot ID configured for sandbox creation"
-  value       = local.use_vercel_backend && var.vercel_base_snapshot_id != "" ? var.vercel_base_snapshot_id : null
-}
-
-output "vercel_base_snapshot_name" {
-  description = "Managed Vercel base runtime snapshot sandbox name"
-  value       = local.use_vercel_backend && var.vercel_base_snapshot_id == "" ? module.vercel_sandbox_infra[0].snapshot_name : null
-}
-
-output "boat_base_snapshot" {
-  description = "Managed Boat saved snapshot fresh sandboxes deploy from"
-  value       = local.use_boat_backend ? module.boat_infra[0].snapshot_name : null
-}
-
 output "web_app_project_id" {
   description = "Vercel project ID (null when using Cloudflare)"
   value       = var.web_platform == "vercel" ? module.web_app[0].project_id : null
@@ -123,12 +108,12 @@ output "web_app_project_id" {
 # Modal
 output "modal_app_name" {
   description = "Modal app name"
-  value       = local.use_modal_backend ? module.modal_app[0].app_name : null
+  value       = module.modal_app.app_name
 }
 
 output "modal_health_url" {
   description = "Modal health check endpoint"
-  value       = local.use_modal_backend ? module.modal_app[0].api_health_url : null
+  value       = module.modal_app.api_health_url
 }
 
 # =============================================================================
@@ -142,8 +127,8 @@ output "verification_commands" {
     # 1. Health check control plane
     curl ${module.control_plane_worker.worker_url}/health
 
-    # 2. Health check sandbox backend
-    ${local.use_modal_backend ? "curl ${module.modal_app[0].api_health_url}" : local.use_vercel_backend ? "# Vercel sandboxes use the Vercel Sandbox API directly. Base snapshot: ${var.vercel_base_snapshot_id != "" ? var.vercel_base_snapshot_id : module.vercel_sandbox_infra[0].snapshot_name}" : local.use_boat_backend ? "# Boat sandboxes use the REST API directly. Saved snapshot: ${module.boat_infra[0].snapshot_name}" : "# Daytona and E2B sandboxes use their REST APIs directly — no health endpoint to check"}
+    # 2. Health check Modal
+    curl ${module.modal_app.api_health_url}
 
     # 3. Verify web app deployment (with a Cloudflare custom domain, curl that hostname instead)
     curl ${local.effective_web_app_url}

@@ -7,8 +7,6 @@
 // and secret set per Worker. It is pure: Cloudflare lookups happen in
 // cloudflare-api.mjs and the side effects in deploy.mjs.
 
-import { createHash } from "node:crypto";
-
 export class ConfigError extends Error {
   constructor(messages) {
     super(
@@ -38,22 +36,9 @@ export const DEFAULTS = Object.freeze({
   SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS: "120000",
   SANDBOX_BOOT_TIMEOUT_MS: "1800000",
   TEAMS_ENFORCEMENT: "shadow",
-  DAYTONA_BASE_SNAPSHOT_MEMORY_GIB: "2",
-  DAYTONA_PREBUILDS_ENABLED: "false",
-  VERCEL_SANDBOX_RUNTIME: "node24",
-  VERCEL_SNAPSHOT_EXPIRATION_MS: "0",
-  // Must match the e2b_* defaults in terraform/modules/cloudflare-environment,
-  // which name the template Terraform builds.
-  E2B_API_URL: "https://api.e2b.app",
-  E2B_SANDBOX_TIMEOUT_SECONDS: "7200",
-  E2B_AUTO_PAUSE: "true",
-  E2B_TEMPLATE_CPU: "2",
-  E2B_TEMPLATE_MEMORY_MB: "4096",
-  BOAT_API_URL: "https://boat.dev/api/v1",
-  BOAT_SANDBOX_TYPE: "default",
 });
 
-const SANDBOX_PROVIDERS = ["modal", "modal-vm", "daytona", "vercel", "e2b", "boat"];
+const SANDBOX_PROVIDERS = ["modal", "modal-vm"];
 const LOCATION_HINTS = [
   "wnam",
   "enam",
@@ -68,7 +53,6 @@ const LOCATION_HINTS = [
   "me",
 ];
 const TEAMS_ENFORCEMENT_MODES = ["off", "shadow", "on"];
-const BOAT_SANDBOX_TYPES = ["small", "default", "large", "xlarge"];
 const HOSTNAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
 const BOT_MODEL = /^(?:[^/\s]+\/[^/\s]+|(?:claude-|gpt-)[^/\s]+)$/;
 const CONNECT_WATCHDOG_MS = 240000;
@@ -221,36 +205,6 @@ export function readSettings(env) {
     modalEnvironmentWebSuffix: str("MODAL_ENVIRONMENT_WEB_SUFFIX"),
     modalApiSecret: str("MODAL_API_SECRET"),
 
-    daytonaApiUrl: str("DAYTONA_API_URL"),
-    daytonaApiKey: str("DAYTONA_API_KEY"),
-    daytonaBaseSnapshot: str("DAYTONA_BASE_SNAPSHOT"),
-    daytonaBaseSnapshotMemoryGib: int("DAYTONA_BASE_SNAPSHOT_MEMORY_GIB"),
-    daytonaTarget: str("DAYTONA_TARGET"),
-    daytonaToolboxApiUrl: str("DAYTONA_TOOLBOX_API_URL"),
-    daytonaPrebuildsEnabled: bool("DAYTONA_PREBUILDS_ENABLED"),
-
-    vercelSandboxToken: str("VERCEL_SANDBOX_TOKEN"),
-    vercelSandboxProjectId: str("VERCEL_SANDBOX_PROJECT_ID"),
-    vercelSandboxTeamId: str("VERCEL_SANDBOX_TEAM_ID"),
-    vercelSandboxApiBaseUrl: str("VERCEL_SANDBOX_API_BASE_URL"),
-    vercelBaseSnapshotId: str("VERCEL_BASE_SNAPSHOT_ID"),
-    vercelSandboxRuntime: str("VERCEL_SANDBOX_RUNTIME"),
-    vercelSnapshotExpirationMs: int("VERCEL_SNAPSHOT_EXPIRATION_MS"),
-
-    e2bApiKey: str("E2B_API_KEY"),
-    e2bApiUrl: str("E2B_API_URL"),
-    e2bTemplateId: str("E2B_TEMPLATE_ID"),
-    e2bSandboxTimeoutSeconds: int("E2B_SANDBOX_TIMEOUT_SECONDS"),
-    e2bAutoPause: bool("E2B_AUTO_PAUSE"),
-    e2bTemplateCpu: int("E2B_TEMPLATE_CPU"),
-    e2bTemplateMemoryMb: int("E2B_TEMPLATE_MEMORY_MB"),
-
-    boatApiKey: str("BOAT_API_KEY"),
-    boatApiUrl: str("BOAT_API_URL"),
-    boatBaseSnapshot: str("BOAT_BASE_SNAPSHOT"),
-    boatOrg: str("BOAT_ORG"),
-    boatSandboxType: str("BOAT_SANDBOX_TYPE"),
-
     sessionDoLocationHint: trimmed("SESSION_DO_LOCATION_HINT"),
     sandboxInactivityTimeoutMs: int("SANDBOX_INACTIVITY_TIMEOUT_MS"),
     sandboxUnattendedInactivityTimeoutMs: int("SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS"),
@@ -287,7 +241,6 @@ function validate(s, errors) {
     if (!condition) errors.push(message);
   };
   const d = derived(s);
-  const isModal = s.sandboxProvider === "modal" || s.sandboxProvider === "modal-vm";
 
   fail(
     ["vercel", "cloudflare"].includes(s.webPlatform),
@@ -409,70 +362,15 @@ function validate(s, errors) {
   );
 
   // Sandbox providers
+  fail(s.modalWorkspace !== "", "MODAL_WORKSPACE must be set.");
+  fail(s.modalApiSecret !== "", "MODAL_API_SECRET must be set.");
   fail(
-    !isModal || s.modalWorkspace !== "",
-    "MODAL_WORKSPACE must be set when SANDBOX_PROVIDER is 'modal' or 'modal-vm'."
+    s.modalEnvironment.trim() !== "" && /^[^:/\\]+$/.test(s.modalEnvironment),
+    "MODAL_ENVIRONMENT must be set and must not contain colons, slashes, or backslashes."
   );
   fail(
-    !isModal || s.modalApiSecret !== "",
-    "MODAL_API_SECRET must be set when SANDBOX_PROVIDER is 'modal' or 'modal-vm'."
-  );
-  fail(
-    !isModal || (s.modalEnvironment.trim() !== "" && /^[^:/\\]+$/.test(s.modalEnvironment)),
-    "MODAL_ENVIRONMENT must be set and must not contain colons, slashes, or backslashes when SANDBOX_PROVIDER is 'modal' or 'modal-vm'."
-  );
-  fail(
-    !isModal || /^$|^[a-z0-9-]+$/.test(s.modalEnvironmentWebSuffix),
-    "MODAL_ENVIRONMENT_WEB_SUFFIX must be empty or contain only lowercase letters, digits, and dashes when SANDBOX_PROVIDER is 'modal' or 'modal-vm'."
-  );
-  const daytona = s.sandboxProvider === "daytona";
-  fail(
-    !daytona || s.daytonaApiUrl !== "",
-    "DAYTONA_API_URL must be set when SANDBOX_PROVIDER = 'daytona'."
-  );
-  fail(
-    !daytona || s.daytonaApiKey !== "",
-    "DAYTONA_API_KEY must be set when SANDBOX_PROVIDER = 'daytona'."
-  );
-  fail(
-    !daytona || s.daytonaBaseSnapshot !== "",
-    "DAYTONA_BASE_SNAPSHOT must be set when SANDBOX_PROVIDER = 'daytona'."
-  );
-  fail(
-    blank(s.daytonaApiKey) || !blank(s.daytonaApiUrl),
-    "DAYTONA_API_URL must be set whenever DAYTONA_API_KEY is set, so the control plane can still reclaim existing Daytona sandboxes after switching SANDBOX_PROVIDER."
-  );
-  fail(
-    Number.isNaN(s.daytonaBaseSnapshotMemoryGib) || s.daytonaBaseSnapshotMemoryGib >= 1,
-    "DAYTONA_BASE_SNAPSHOT_MEMORY_GIB must be a positive integer."
-  );
-  const vercel = s.sandboxProvider === "vercel";
-  fail(
-    !vercel || s.vercelSandboxToken !== "",
-    "VERCEL_SANDBOX_TOKEN must be set when SANDBOX_PROVIDER = 'vercel'."
-  );
-  fail(
-    !vercel || s.vercelSandboxProjectId !== "",
-    "VERCEL_SANDBOX_PROJECT_ID must be set when SANDBOX_PROVIDER = 'vercel'."
-  );
-  const e2b = s.sandboxProvider === "e2b";
-  fail(!e2b || s.e2bApiKey !== "", "E2B_API_KEY must be set when SANDBOX_PROVIDER = 'e2b'.");
-  fail(
-    !e2b || s.e2bTemplateId !== "",
-    "E2B_TEMPLATE_ID must be set when SANDBOX_PROVIDER = 'e2b'."
-  );
-  const boat = s.sandboxProvider === "boat";
-  fail(!boat || s.boatApiKey !== "", "BOAT_API_KEY must be set when SANDBOX_PROVIDER = 'boat'.");
-  fail(
-    !boat ||
-      (/^[a-z0-9][a-z0-9-]{0,45}$/.test(s.boatBaseSnapshot) &&
-        s.boatBaseSnapshot !== "oi-img" &&
-        !s.boatBaseSnapshot.startsWith("oi-img-")),
-    "BOAT_BASE_SNAPSHOT must be 1-46 lowercase letters, digits or dashes, starting with a letter or digit, when SANDBOX_PROVIDER = 'boat'. It must not be 'oi-img' or start with 'oi-img-', which is reserved for control-plane prebuilt snapshots."
-  );
-  fail(
-    !boat || BOAT_SANDBOX_TYPES.includes(s.boatSandboxType),
-    "BOAT_SANDBOX_TYPE must be 'small', 'default', 'large', or 'xlarge' when SANDBOX_PROVIDER = 'boat'."
+    /^$|^[a-z0-9-]+$/.test(s.modalEnvironmentWebSuffix),
+    "MODAL_ENVIRONMENT_WEB_SUFFIX must be empty or contain only lowercase letters, digits, and dashes."
   );
 
   // Control-plane runtime settings
@@ -538,43 +436,6 @@ export function requiredKvTitles(s) {
   ];
 }
 
-/** Sandbox providers whose Terraform-built artifact name the deploy derives from a source hash. */
-export function sandboxHashProvider(s) {
-  if (
-    s.sandboxProvider === "daytona" ||
-    s.sandboxProvider === "e2b" ||
-    s.sandboxProvider === "boat"
-  ) {
-    return s.sandboxProvider;
-  }
-  if (s.sandboxProvider === "vercel" && s.vercelBaseSnapshotId === "") return "vercel";
-  return null;
-}
-
-/**
- * The artifact the control plane boots fresh sandboxes from, named exactly as
- * the Terraform module that built it names it.
- */
-export function sandboxArtifactName(s, hash) {
-  const short = hash.slice(0, 16);
-  switch (sandboxHashProvider(s)) {
-    case "daytona":
-      return `${s.daytonaBaseSnapshot}-m${s.daytonaBaseSnapshotMemoryGib}-${short}`;
-    case "vercel":
-      return `openinspect-base-${short}`;
-    case "boat":
-      return `${s.boatBaseSnapshot}-${short}`;
-    case "e2b": {
-      const digest = createHash("sha256")
-        .update(`${hash}:${s.e2bTemplateCpu}:${s.e2bTemplateMemoryMb}`)
-        .digest("hex");
-      return `${s.e2bTemplateId}-${digest.slice(0, 16)}`;
-    }
-    default:
-      return null;
-  }
-}
-
 /** Durable Object migrations for a control plane currently at `currentTag`. */
 export function controlPlaneMigrations(currentTag) {
   if (currentTag === "v2" || currentTag === "v3") return MIGRATIONS_WITH_SCHEDULER_RETIREMENT;
@@ -623,12 +484,8 @@ function secret(value, kind = "config") {
   return { value: blank(value) ? "" : String(value), kind };
 }
 
-function controlPlaneVars(s, artifact) {
+function controlPlaneVars(s) {
   const u = urls(s);
-  const hasDaytonaKey = !blank(s.daytonaApiKey);
-  const hasVercelProject = !blank(s.vercelSandboxProjectId);
-  const hasBoatKey = !blank(s.boatApiKey);
-  const provider = s.sandboxProvider;
   return {
     WEB_APP_URL: u.webAppUrl,
     ALLOWED_USERS: s.allowedUsers,
@@ -640,7 +497,7 @@ function controlPlaneVars(s, artifact) {
     DEPLOYMENT_NAME: s.deploymentName,
     APP_NAME: s.appName,
     GITHUB_BOT_USERNAME: s.githubBotUsername,
-    SANDBOX_PROVIDER: provider,
+    SANDBOX_PROVIDER: s.sandboxProvider,
     SANDBOX_INACTIVITY_TIMEOUT_MS: String(s.sandboxInactivityTimeoutMs),
     SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS: String(s.sandboxUnattendedInactivityTimeoutMs),
     SANDBOX_BOOT_TIMEOUT_MS: String(s.sandboxBootTimeoutMs),
@@ -650,60 +507,9 @@ function controlPlaneVars(s, artifact) {
       : {}),
     ...(s.githubOAuthEnabled ? { GITHUB_CLIENT_ID: s.githubClientId } : {}),
     ...(s.googleEnabled ? { GOOGLE_CLIENT_ID: s.googleClientId } : {}),
-    ...(!blank(s.modalWorkspace)
-      ? {
-          MODAL_WORKSPACE: s.modalWorkspace,
-          MODAL_ENVIRONMENT: s.modalEnvironment,
-          MODAL_ENVIRONMENT_WEB_SUFFIX: s.modalEnvironmentWebSuffix,
-        }
-      : {}),
-    // Bound whenever Daytona credentials exist, not only while it is the
-    // active backend: a deployment that has switched providers still has
-    // Daytona sources and snapshots to finalize and reclaim.
-    ...(hasDaytonaKey ? { DAYTONA_API_URL: s.daytonaApiUrl } : {}),
-    ...(hasDaytonaKey && s.daytonaTarget !== "" ? { DAYTONA_TARGET: s.daytonaTarget } : {}),
-    ...(hasDaytonaKey && s.daytonaToolboxApiUrl !== ""
-      ? { DAYTONA_TOOLBOX_API_URL: s.daytonaToolboxApiUrl }
-      : {}),
-    ...(provider === "daytona"
-      ? {
-          DAYTONA_BASE_SNAPSHOT: artifact,
-          DAYTONA_PREBUILDS_ENABLED: String(s.daytonaPrebuildsEnabled),
-        }
-      : {}),
-    ...(hasVercelProject
-      ? {
-          VERCEL_PROJECT_ID: s.vercelSandboxProjectId,
-          VERCEL_RUNTIME: s.vercelSandboxRuntime,
-          VERCEL_SNAPSHOT_EXPIRATION_MS: String(s.vercelSnapshotExpirationMs),
-        }
-      : {}),
-    ...(s.vercelSandboxTeamId !== "" ? { VERCEL_TEAM_ID: s.vercelSandboxTeamId } : {}),
-    ...(s.vercelSandboxApiBaseUrl !== ""
-      ? { VERCEL_SANDBOX_API_BASE_URL: s.vercelSandboxApiBaseUrl }
-      : {}),
-    ...(provider === "vercel" && s.vercelBaseSnapshotId !== ""
-      ? { VERCEL_BASE_SNAPSHOT_ID: s.vercelBaseSnapshotId }
-      : {}),
-    ...(provider === "vercel" && s.vercelBaseSnapshotId === ""
-      ? { VERCEL_BASE_SNAPSHOT_NAME: artifact }
-      : {}),
-    ...(provider === "e2b"
-      ? {
-          E2B_API_URL: s.e2bApiUrl,
-          E2B_TEMPLATE_ID: artifact,
-          E2B_SANDBOX_TIMEOUT_SECONDS: String(s.e2bSandboxTimeoutSeconds),
-          E2B_AUTO_PAUSE: String(s.e2bAutoPause),
-        }
-      : {}),
-    // Boat credentials stay bound while the key is configured, as Daytona's
-    // do, so image builds recorded against Boat can finalize or be reclaimed
-    // after a provider switch; only creating sandboxes needs the base snapshot.
-    ...(hasBoatKey ? { BOAT_API_URL: s.boatApiUrl } : {}),
-    ...(hasBoatKey && !blank(s.boatOrg) ? { BOAT_ORG: s.boatOrg } : {}),
-    ...(provider === "boat"
-      ? { BOAT_BASE_SNAPSHOT: artifact, BOAT_SANDBOX_TYPE: s.boatSandboxType }
-      : {}),
+    MODAL_WORKSPACE: s.modalWorkspace,
+    MODAL_ENVIRONMENT: s.modalEnvironment,
+    MODAL_ENVIRONMENT_WEB_SUFFIX: s.modalEnvironmentWebSuffix,
   };
 }
 
@@ -730,11 +536,7 @@ function controlPlaneSecrets(s) {
     GITHUB_REVIEWER_APP_INSTALLATION_ID: secret(s.githubReviewerAppInstallationId),
     GITHUB_CLIENT_SECRET: secret(s.githubOAuthEnabled ? s.githubClientSecret : ""),
     GOOGLE_CLIENT_SECRET: secret(s.googleEnabled ? s.googleClientSecret : ""),
-    MODAL_API_SECRET: secret(!blank(s.modalWorkspace) ? s.modalApiSecret : ""),
-    DAYTONA_API_KEY: secret(s.daytonaApiKey),
-    VERCEL_TOKEN: secret(!blank(s.vercelSandboxProjectId) ? s.vercelSandboxToken : ""),
-    E2B_API_KEY: secret(s.sandboxProvider === "e2b" ? s.e2bApiKey : ""),
-    BOAT_API_KEY: secret(s.boatApiKey),
+    MODAL_API_SECRET: secret(s.modalApiSecret),
     // Authorizes the agent-initiated `slack-notify` endpoint.
     SLACK_BOT_TOKEN: secret(s.slackBotToken),
     // Authenticates push notifications to the mobile app through Expo.
@@ -761,17 +563,12 @@ function serviceBinding(s, binding, service) {
  *
  * @param s settings from readSettings()
  * @param resources {{ kvIds: Record<string,string>, d1DatabaseId: string,
- *   controlPlaneMigrationTag: string|null, sandboxHash: string|null }}
+ *   controlPlaneMigrationTag: string|null }}
  */
 export function planWorkers(s, resources) {
   const n = resourceNames(s);
   const u = urls(s);
   const { kvIds } = resources;
-  const hashProvider = sandboxHashProvider(s);
-  if (hashProvider !== null && !resources.sandboxHash) {
-    throw new Error(`A ${hashProvider} source hash is required to name the sandbox artifact.`);
-  }
-  const artifact = hashProvider === null ? null : sandboxArtifactName(s, resources.sandboxHash);
   const workers = [];
 
   workers.push({
@@ -836,7 +633,7 @@ export function planWorkers(s, resources) {
       durable_objects: { bindings: [{ name: "SESSION", class_name: "SessionDO" }] },
       migrations: controlPlaneMigrations(resources.controlPlaneMigrationTag),
       triggers: { crons: [...CONTROL_PLANE_CRONS] },
-      vars: controlPlaneVars(s, artifact),
+      vars: controlPlaneVars(s),
     },
     secrets: controlPlaneSecrets(s),
   });
@@ -939,7 +736,7 @@ export function planWorkers(s, resources) {
     });
   }
 
-  return { workers, sandboxArtifact: artifact };
+  return { workers };
 }
 
 /** Build-time environment for the OpenNext web build (NEXT_PUBLIC_* is inlined). */

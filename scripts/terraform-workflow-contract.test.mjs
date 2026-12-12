@@ -28,13 +28,6 @@ function assertInPlanAndApply(assignment, label) {
   }
 }
 
-test("Daytona base snapshot memory reaches Terraform plan and apply", () => {
-  assertInPlanAndApply(
-    "TF_VAR_daytona_base_snapshot_memory_gib: \"${{ vars.DAYTONA_BASE_SNAPSHOT_MEMORY_GIB || '2' }}\"",
-    "Daytona memory"
-  );
-});
-
 test("web function region reaches Terraform plan and apply with the default", () => {
   assertInPlanAndApply(
     "TF_VAR_web_serverless_region: \"${{ vars.WEB_SERVERLESS_REGION || 'iad1' }}\"",
@@ -159,13 +152,11 @@ test("every deploy setting reaches the deploy step", async () => {
   );
 });
 
-// A setting both workflows read must resolve to the same value in each. The
-// Terraform workflow builds sandbox artifacts from some of them and the deploy
-// binds the control plane to artifact names derived from the same inputs, so a
+// A setting both workflows read must resolve to the same value in each: a
 // setting read from different sources (`vars` only vs `vars || secrets`) or with
-// a different fallback names an artifact that was never built. The deploy
-// workflow carries no fallbacks: config.mjs DEFAULTS apply, so each Terraform
-// fallback is held equal to the matching default instead.
+// a different fallback provisions one thing and deploys against another. The
+// deploy workflow carries no fallbacks: config.mjs DEFAULTS apply, so each
+// Terraform fallback is held equal to the matching default instead.
 function expressions(text, pattern) {
   const found = new Map();
   for (const match of text.matchAll(pattern)) {
@@ -208,7 +199,6 @@ test("settings shared by the Terraform and deploy workflows resolve identically"
 });
 
 test("the deploy gate waits only for an applying Terraform run, and deploys anyway if none starts", () => {
-  assert.match(deployWorkflow, /--sandbox-provider "\$SANDBOX_PROVIDER"/);
   assert.match(deployWorkflow, /sed -n 's\/\^terraform=\/\/p'/);
   assert.match(
     deployWorkflow,
@@ -220,17 +210,6 @@ test("the deploy gate waits only for an applying Terraform run, and deploys anyw
   );
   assert.match(deployWorkflow, /endswith\("Apply"\)/);
   assert.match(deployWorkflow, /\[ "\$apply" = "success" \]/);
-});
-
-test("pushes classify with the apply Environment, pull requests with the plan Environment", () => {
-  assert.match(
-    terraformWorkflow,
-    /environment: \$\{\{ github\.event_name == 'pull_request' && inputs\.plan-environment \|\| \(github\.event_name != 'pull_request' && inputs\.environment\) \|\| '' \}\}/
-  );
-  assert.match(
-    deployWorkflow,
-    /environment: \$\{\{ github\.event_name == 'push' && inputs\.environment \|\| '' \}\}/
-  );
 });
 
 // ---------------------------------------------------------------------------

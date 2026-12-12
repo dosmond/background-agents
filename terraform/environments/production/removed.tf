@@ -118,15 +118,6 @@ removed {
   }
 }
 
-# Boat base pruning, which must follow the control-plane deploy
-removed {
-  from = null_resource.boat_base_snapshot_prune
-
-  lifecycle {
-    destroy = false
-  }
-}
-
 # Worker configuration gates, now validated by scripts/cloudflare-deploy/config.mjs
 removed {
   from = terraform_data.cloudflare_custom_domain_gate
