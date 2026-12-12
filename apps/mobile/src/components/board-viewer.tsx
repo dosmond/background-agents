@@ -246,6 +246,9 @@ export function BoardViewer({
     ),
   }));
   const [sideways, setSideways] = useState(false);
+  // The pager reports the end of every scroll, including the ones started here (opening on a
+  // board, an arrow), and on opening it reports one before it has moved. Only a drag turns the page.
+  const dragged = useRef(false);
 
   // The board being viewed keeps its place if boards are added around it; if it was removed, the
   // one that took its place is shown.
@@ -311,9 +314,14 @@ export function BoardViewer({
         offset: frame.width * page,
         index: page,
       })}
-      onMomentumScrollEnd={({ nativeEvent }) =>
-        show(Math.round(nativeEvent.contentOffset.x / frame.width))
-      }
+      onScrollBeginDrag={() => {
+        dragged.current = true;
+      }}
+      onMomentumScrollEnd={({ nativeEvent }) => {
+        if (!dragged.current) return;
+        dragged.current = false;
+        show(Math.round(nativeEvent.contentOffset.x / frame.width));
+      }}
     />
   ) : null;
 

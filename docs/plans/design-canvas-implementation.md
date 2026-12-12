@@ -7,8 +7,11 @@ request of seven commits. Each stage ends with the checks that must pass before 
 
 Implemented, stages 1 to 7. Each stage's automated checks passed, and the web stages were checked by
 hand in the authenticated preview, with boards seeded through the canvas routes by the `populated`
-scenario. Not yet done: an end-to-end run with a real agent and sandbox (the preview's sandbox
-stand-in runs no tools), and the mobile viewer on a simulator or device.
+scenario. The mobile viewer was checked in an iOS simulator against the same preview: the Canvas
+action, the board list, and the viewer opening on each board and stepping between them. Not yet
+done: an end-to-end run with a real agent and sandbox (the preview's sandbox stand-in runs no
+tools); in the mobile viewer, anything that needs a touch (swiping between boards, pinching, tapping
+inside a board), the canvas card in the conversation, and Android.
 
 Where the build departs from this plan:
 
