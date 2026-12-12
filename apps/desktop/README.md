@@ -141,6 +141,7 @@ signed in to a local preview.
 
 ```bash
 npm run package:mac     # dmg and zip in release/
+npm run install:mac     # build, quit the running app, install to /Applications, reopen
 npm run package:win
 npm run package:linux
 ```
