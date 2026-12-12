@@ -158,6 +158,10 @@
       "import": "./dist/pull-request-tool.js",
       "types": "./dist/pull-request-tool.d.ts"
     },
+    "./ask-user-tool": {
+      "import": "./dist/ask-user-tool.js",
+      "types": "./dist/ask-user-tool.d.ts"
+    },
     "./completion/extractor": {
       "import": "./dist/completion/extractor.js",
       "types": "./dist/completion/extractor.d.ts"

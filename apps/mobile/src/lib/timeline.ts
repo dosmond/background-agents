@@ -4,6 +4,7 @@ import type {
   SessionMessageOrigin,
   TimelineEnvelope,
 } from "./api-types";
+import { ASK_USER_TOOL_NAME, parseAskUserQuestions, type AskUserQuestion } from "./ask-user";
 import { formatDuration, toolLabel } from "./tool-labels";
 
 /** One entry of a session's folded event timeline. Built from the raw events. */
@@ -33,6 +34,17 @@ export type TimelineItem =
       label: string;
       status: "running" | "done" | "error";
       output?: string;
+      timestamp: number;
+    }
+  /**
+   * The agent's `ask-user` questions, answered from a card. It stays in the thread rather than
+   * folding into the turn's work row: the agent ended the turn to wait on it.
+   */
+  | {
+      kind: "question";
+      key: string;
+      messageId: string;
+      questions: AskUserQuestion[];
       timestamp: number;
     }
   /** The end of the agent's work on one prompt. Not rendered; it bounds a turn. */
@@ -154,6 +166,16 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
         if (e.isSubtask) break;
         const key = `tool:${String(e.callId)}`;
         const previous = indexByKey.has(key) ? items[indexByKey.get(key)!] : undefined;
+        // Same key as the tool row, so a call that later fails turns back into one in place.
+        const questions =
+          String(e.tool ?? "").toLowerCase() === ASK_USER_TOOL_NAME &&
+          toolStatus(e.status as string | undefined) !== "error"
+            ? parseAskUserQuestions(e.args)
+            : null;
+        if (questions) {
+          upsert({ kind: "question", key, messageId: String(e.messageId), questions, timestamp });
+          break;
+        }
         upsert(toolItem(e, previous?.kind === "tool" ? previous : undefined));
         break;
       }
@@ -273,6 +295,15 @@ export interface WorkRow {
   /** From the prompt to the end of the turn, once both are known. */
   durationMs?: number;
   timestamp: number;
+}
+
+/** The turn of the newest message sent to the session; a question asked before it is answered. */
+export function latestUserMessageId(items: readonly TimelineItem[]): string | null {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    if (item.kind === "user") return item.messageId;
+  }
+  return null;
 }
 
 /** One row of the chat thread. */

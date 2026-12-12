@@ -343,6 +343,27 @@ export function formatToolCall(event: ToolCallEvent): FormattedToolCall {
       };
     }
 
+    case "ask-user": {
+      const questions = getArrayArg(args, "questions");
+      const first: unknown = questions?.[0];
+      const firstQuestion =
+        first &&
+        typeof first === "object" &&
+        "question" in first &&
+        typeof first.question === "string"
+          ? first.question
+          : undefined;
+      return {
+        toolName: "Question",
+        summary:
+          questions && questions.length > 1
+            ? `${questions.length} questions`
+            : (firstQuestion ?? "question"),
+        icon: null,
+        getDetails: () => ({ args, output }),
+      };
+    }
+
     case "askuserquestion": {
       const questions = getArrayArg(args, "questions");
       return {

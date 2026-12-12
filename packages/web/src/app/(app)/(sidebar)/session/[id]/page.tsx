@@ -39,6 +39,7 @@ import { useEnabledModels } from "@/hooks/use-enabled-models";
 import { useSessionDiffs } from "@/hooks/use-session-diffs";
 import { resolveDiffSelection } from "@/lib/session-diffs";
 import { SessionFileLinksProvider } from "@/lib/session-file-links";
+import { SessionQuestionsProvider, findLatestUserMessageId } from "@/lib/session-questions";
 import type {
   SessionDiffFile,
   SessionDiffRepository,
@@ -189,6 +190,31 @@ function SessionContent({
       !sandboxBlockReason &&
       modelAvailability.status !== "unavailable",
     shortcuts["send-prompt"]
+  );
+  // The agent's question cards answer through the same queue as the composer, so they are
+  // blocked whenever it is.
+  const latestUserMessageId = useMemo(() => findLatestUserMessageId(events), [events]);
+  const canAnswerQuestions =
+    ready &&
+    capabilities.collaborate &&
+    !sessionState?.budgetExhausted &&
+    !sandboxBlockReason &&
+    modelAvailability.status !== "unavailable";
+  const sendQuestionAnswer = useCallback(
+    async (text: string): Promise<string | null> => {
+      const result = await sendPrompt(text, selectedModel, reasoningEffort);
+      if (result.ok) {
+        mutate(isUnarchivedSessionListKey);
+        return null;
+      }
+      return (
+        result.message ??
+        (result.reason === "disconnected"
+          ? "Disconnected before the answer was sent. Try again after reconnecting."
+          : "The answer could not be sent.")
+      );
+    },
+    [reasoningEffort, selectedModel, sendPrompt]
   );
   const [cancellingPromptIds, setCancellingPromptIds] = useState<ReadonlySet<string>>(new Set());
   const cancellingPromptIdsRef = useRef(new Set<string>());
@@ -355,18 +381,23 @@ function SessionContent({
               manifest={diffState?.current ?? null}
               onOpen={openDiffSelection}
             >
-              <SessionTimeline
-                events={events}
-                sessionId={sessionId}
-                currentParticipantId={currentParticipantId}
-                participantProfiles={profiles}
-                isProcessing={isProcessing}
-                promptQueue={promptQueue}
-                showSkeleton={false}
-                onLoadOlder={loadOlderEvents}
-                onOpenMedia={setSelectedMediaArtifactId}
-                revealTask={taskReveal}
-              />
+              <SessionQuestionsProvider
+                latestMessageId={latestUserMessageId}
+                answer={canAnswerQuestions ? sendQuestionAnswer : null}
+              >
+                <SessionTimeline
+                  events={events}
+                  sessionId={sessionId}
+                  currentParticipantId={currentParticipantId}
+                  participantProfiles={profiles}
+                  isProcessing={isProcessing}
+                  promptQueue={promptQueue}
+                  showSkeleton={false}
+                  onLoadOlder={loadOlderEvents}
+                  onOpenMedia={setSelectedMediaArtifactId}
+                  revealTask={taskReveal}
+                />
+              </SessionQuestionsProvider>
             </SessionFileLinksProvider>
           </Panel>
           {showTerminal && (

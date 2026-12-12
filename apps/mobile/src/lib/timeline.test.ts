@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import type { TimelineEnvelope } from "./api-types";
-import { buildThread, buildTimeline, workSummary, type ThreadRow, type WorkRow } from "./timeline";
+import {
+  buildThread,
+  buildTimeline,
+  latestUserMessageId,
+  workSummary,
+  type ThreadRow,
+  type WorkRow,
+} from "./timeline";
 
 let sequence = 0;
 function envelope(event: Record<string, unknown>): TimelineEnvelope {
@@ -348,5 +355,67 @@ describe("buildThread", () => {
       { working: false }
     );
     expect(shape(rows)).toEqual(["user:Hi", "text:Hello!", "error"]);
+  });
+});
+
+describe("ask-user questions", () => {
+  const questions = [
+    {
+      question: "Which database should the cache use?",
+      options: [{ label: "Postgres" }, { label: "Redis" }],
+    },
+  ];
+  const askedTurn = [
+    at(100, { type: "user_message", messageId: "m1", content: "Add a cache" }),
+    tool(101, "m1", "c1", {
+      tool: "Read",
+      args: { file_path: "src/cache.ts" },
+      status: "completed",
+    }),
+    tool(102, "m1", "ask", { tool: "ask-user", args: { questions }, status: "completed" }),
+    at(103, { type: "token", messageId: "m1", partId: "p1", content: "One decision first." }),
+    at(104, { type: "execution_complete", messageId: "m1", success: true }),
+  ];
+
+  it("shows the questions as their own row instead of folding them into the work", () => {
+    const rows = buildThread(buildTimeline(askedTurn), { working: false });
+    expect(rows.map((row) => row.kind)).toEqual(["user", "work", "question", "assistant"]);
+    expect(work(rows).tools).toHaveLength(1);
+    expect(rows[2]).toMatchObject({ kind: "question", messageId: "m1", questions });
+  });
+
+  it("keeps a call that failed or can't be shown as an ordinary tool", () => {
+    const rows = buildThread(
+      buildTimeline([
+        at(100, { type: "user_message", messageId: "m1", content: "Add a cache" }),
+        tool(101, "m1", "a1", { tool: "ask-user", args: { questions }, status: "error" }),
+        tool(102, "m1", "a2", { tool: "ask-user", args: { questions: [] }, status: "completed" }),
+      ]),
+      { working: false }
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["user", "work"]);
+    expect(work(rows).tools).toHaveLength(2);
+  });
+
+  it("turns a question whose call later fails back into a tool row, in place", () => {
+    const items = buildTimeline([
+      at(100, { type: "user_message", messageId: "m1", content: "Add a cache" }),
+      tool(101, "m1", "ask", { tool: "ask-user", args: { questions }, status: "running" }),
+      tool(102, "m1", "ask", { tool: "ask-user", args: { questions }, status: "error" }),
+    ]);
+    expect(items.map((item) => item.kind)).toEqual(["user", "tool"]);
+  });
+
+  it("knows the turn of the newest message, which answers earlier questions", () => {
+    expect(latestUserMessageId(buildTimeline(askedTurn))).toBe("m1");
+    expect(
+      latestUserMessageId(
+        buildTimeline([
+          ...askedTurn,
+          at(200, { type: "user_message", messageId: "m2", content: "Redis" }),
+        ])
+      )
+    ).toBe("m2");
+    expect(latestUserMessageId([])).toBeNull();
   });
 });

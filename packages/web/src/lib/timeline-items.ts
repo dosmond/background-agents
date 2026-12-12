@@ -1,6 +1,7 @@
 import type { SandboxEvent } from "@/types/session";
 import { toolCallIdentityKey } from "@open-inspect/shared/types/sandbox-events";
 import { isSubtaskRootTool } from "@/lib/tool-formatters";
+import { ASK_USER_TOOL_NAME, parseAskUserQuestions } from "@open-inspect/shared/ask-user-tool";
 
 export type ToolCallEvent = Extract<SandboxEvent, { type: "tool_call" }>;
 
@@ -60,6 +61,20 @@ export function isRenderableTimelineEvent(
   return eligibility?.(event) ?? false;
 }
 
+/** Whether a call shows as a question card rather than an ordinary tool row. */
+export function isAskUserCard(event: ToolCallEvent): boolean {
+  return (
+    event.tool?.toLowerCase() === ASK_USER_TOOL_NAME &&
+    event.status !== "error" &&
+    !event.isSubtask &&
+    parseAskUserQuestions(event.args) !== null
+  );
+}
+
+function isQuestionItem(item: TimelineItem): boolean {
+  return item.type === "tool_group" && item.events.every(isAskUserCard);
+}
+
 export function toolCallKey(event: ToolCallEvent): string {
   return toolCallIdentityKey(event);
 }
@@ -96,7 +111,12 @@ function groupFlatEvents(events: SandboxEvent[]): FlatTimelineItem[] {
 
   for (const event of events) {
     if (event.type === "tool_call") {
-      if (tools.length === 0 || tools[0].tool.toLowerCase() === event.tool.toLowerCase()) {
+      // Each question is its own card, never folded into a run of calls.
+      const joinsRun =
+        tools.length > 0 &&
+        tools[0].tool.toLowerCase() === event.tool.toLowerCase() &&
+        !isAskUserCard(event);
+      if (tools.length === 0 || joinsRun) {
         tools.push(event);
       } else {
         flushTools();
@@ -255,23 +275,26 @@ export function buildSessionTimelineItems(
     }
 
     const activityEndIndex = finalOutputIndex >= 0 ? finalOutputIndex : completionIndex;
-    const activity = items.slice(index + 1, activityEndIndex);
+    const turnActivity = items.slice(index + 1, activityEndIndex);
+    // The agent ended the turn to wait on its questions, so they stay in view below its reply.
+    const questions = turnActivity.filter(isQuestionItem);
     result.push(item);
     result.push({
       type: "work_group",
       messageId: userMessage.messageId,
       durationMs: Math.max(0, completion.event.timestamp - userMessage.timestamp) * 1000,
-      activity,
+      activity: turnActivity.filter((activity) => !isQuestionItem(activity)),
       id: `work:${userMessage.messageId}`,
     });
 
     for (
       let candidateIndex = activityEndIndex;
-      candidateIndex <= completionIndex;
+      candidateIndex < completionIndex;
       candidateIndex += 1
     ) {
       result.push(items[candidateIndex]);
     }
+    result.push(...questions, completion);
     index = completionIndex;
   }
 
