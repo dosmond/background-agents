@@ -8,7 +8,6 @@ import {
   imageBuildsStatusResponseSchema,
 } from "@/lib/image-builds";
 import { getPublicSandboxProvider } from "@/lib/sandbox-provider";
-import { rejectUnsupportedRepoImages } from "@/lib/repo-images-unsupported";
 
 /**
  * Unified image-build feed: every prebuild-enabled scope plus the cross-scope
@@ -17,9 +16,6 @@ import { rejectUnsupportedRepoImages } from "@/lib/repo-images-unsupported";
  */
 export async function GET() {
   try {
-    const rejection = await rejectUnsupportedRepoImages();
-    if (rejection) return rejection;
-
     const results = await Promise.allSettled([
       controlPlaneUserFetch("/image-builds/enabled"),
       controlPlaneUserFetch("/image-builds/enabled-repos"),

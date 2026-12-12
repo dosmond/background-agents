@@ -37,10 +37,6 @@ vi.mock("@/hooks/use-repos", () => ({
   }),
 }));
 
-vi.mock("@/lib/sandbox-provider", () => ({
-  supportsRepoImages: () => true,
-}));
-
 function renderWithFeed(feed: ImageBuildsFeed) {
   return render(
     <SWRConfig

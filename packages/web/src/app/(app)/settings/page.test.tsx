@@ -14,7 +14,6 @@ expect.extend(matchers);
 
 const mocks = vi.hoisted(() => ({
   tab: null as string | null,
-  repoImagesEnabled: true,
   allowedPermissions: new Set<string>(),
   authorization: { permissions: [] as string[] },
   hasPermission: (permission: string) => mocks.allowedPermissions.has(permission),
@@ -27,10 +26,6 @@ vi.mock("next/navigation", async () => {
       useState(() => new URLSearchParams(mocks.tab ? `tab=${mocks.tab}` : ""))[0],
   };
 });
-
-vi.mock("@/lib/sandbox-provider", () => ({
-  supportsRepoImages: () => mocks.repoImagesEnabled,
-}));
 
 vi.mock("@/hooks/use-current-user-authorization", () => ({
   useCurrentUserAuthorization: () => ({
@@ -120,7 +115,6 @@ vi.mock("@/components/settings/workspace-settings", async () => {
 
 beforeEach(() => {
   mocks.tab = null;
-  mocks.repoImagesEnabled = true;
   mocks.allowedPermissions = new Set(PERMISSION_IDS);
   mocks.authorization.permissions = [...PERMISSION_IDS];
   window.history.replaceState(null, "", "/settings");
@@ -429,22 +423,15 @@ describe("SettingsPage mobile navigation", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /Appearance/ })).toHaveFocus());
   });
 
-  it.each([
-    { description: "invalid", tab: "bogus", repoImagesEnabled: true },
-    { description: "unavailable", tab: "images", repoImagesEnabled: false },
-  ])(
-    "returns focus to the list for an $description history tab",
-    async ({ tab, repoImagesEnabled }) => {
-      mocks.repoImagesEnabled = repoImagesEnabled;
-      renderSettingsPage();
+  it("returns focus to the list for an invalid history tab", async () => {
+    renderSettingsPage();
 
-      act(() => {
-        window.history.replaceState(null, "", `/settings?tab=${tab}`);
-        window.dispatchEvent(new PopStateEvent("popstate"));
-      });
+    act(() => {
+      window.history.replaceState(null, "", "/settings?tab=bogus");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
 
-      await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toHaveFocus());
-      expect(screen.getByRole("searchbox", { name: "Search settings" })).toBeInTheDocument();
-    }
-  );
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Settings" })).toHaveFocus());
+    expect(screen.getByRole("searchbox", { name: "Search settings" })).toBeInTheDocument();
+  });
 });

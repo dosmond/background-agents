@@ -16,7 +16,6 @@ import {
   formatReadyDetails,
   parsePrimaryBuildSha,
 } from "@/lib/image-builds";
-import { REPO_IMAGES_UNSUPPORTED_MESSAGE, supportsRepoImages } from "@/lib/sandbox-provider";
 import { ImageBuildStatus } from "./image-build-status";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
@@ -27,21 +26,11 @@ import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorizat
 export function ImagesSettings() {
   const { hasPermission } = useCurrentUserAuthorization();
   const canManage = hasPermission("repositories.images.manage");
-  const repoImagesSupported = supportsRepoImages();
   const { repos, loading: reposLoading } = useRepos();
   const { data, error: feedError, isLoading: imagesLoading } = useImageBuilds();
   const [togglingRepos, setTogglingRepos] = useState<Set<string>>(new Set());
   const [triggeringRepos, setTriggeringRepos] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
-
-  if (!repoImagesSupported) {
-    return (
-      <div>
-        <h2 className="text-xl font-semibold text-foreground mb-1">Pre-Built Images</h2>
-        <p className="text-sm text-muted-foreground">{REPO_IMAGES_UNSUPPORTED_MESSAGE}.</p>
-      </div>
-    );
-  }
 
   const loading = reposLoading || imagesLoading;
   const admissionOpen = data?.admission?.open ?? DEFAULT_IMAGE_BUILD_ADMISSION_OPEN;

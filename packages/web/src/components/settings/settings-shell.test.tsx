@@ -38,7 +38,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(`tab=${mocks.tab}`),
 }));
 
-vi.mock("@/lib/sandbox-provider", () => ({ supportsRepoImages: () => true }));
 vi.mock("@/components/app-shell", () => ({
   AppFrame: ({ panel, children }: { panel?: React.ReactNode; children: React.ReactNode }) => (
     <div>

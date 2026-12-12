@@ -15,7 +15,6 @@ const mocks = vi.hoisted(() => ({
   useEnvironments: vi.fn(),
   fetch: vi.fn(),
   mutate: vi.fn(),
-  imagesSupported: false,
   canManageEnvironments: false,
   canManageBindings: false,
 }));
@@ -30,7 +29,6 @@ vi.mock("@/hooks/use-environments", () => ({
   },
 }));
 vi.mock("@/hooks/use-image-builds", () => ({ useImageBuilds: () => ({}) }));
-vi.mock("@/lib/sandbox-provider", () => ({ supportsRepoImages: () => mocks.imagesSupported }));
 vi.mock("@/hooks/use-teams", () => ({ useTeam: () => ({ team: undefined }) }));
 vi.mock("@/hooks/use-team-capabilities", () => ({ useTeamCapabilities: () => mocks }));
 vi.mock("@/hooks/use-current-user-authorization", () => ({
@@ -93,7 +91,6 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.permissions = [];
-  mocks.imagesSupported = false;
   mocks.canManageEnvironments = false;
   mocks.canManageBindings = false;
   mocks.environments = [
@@ -153,7 +150,6 @@ it("allows row management without global manage and submits only configuration",
 });
 
 it("requires row canManage and image management permission to rebuild", async () => {
-  mocks.imagesSupported = true;
   mocks.permissions = ["environments.images.manage"];
   mocks.environments[0].prebuildEnabled = true;
   mocks.environments[0].capabilities = {

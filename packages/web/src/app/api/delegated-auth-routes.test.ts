@@ -8,7 +8,6 @@ vi.mock("@/lib/server-auth-session", () => ({ getServerAuthSession: vi.fn() }));
 vi.mock("@/lib/control-plane", () => ({ controlPlaneUserFetch: vi.fn() }));
 vi.mock("@/lib/sandbox-provider", async (importOriginal) => ({
   ...(await importOriginal<typeof SandboxProviderModule>()),
-  supportsRepoImages: () => true,
   getPublicSandboxProvider: () => "modal",
 }));
 
