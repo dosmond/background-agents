@@ -19,7 +19,7 @@ test("member creates, streams and reloads a persisted conversation", async ({ pa
   await expect(page.getByRole("button", { name: /Agent, model and effort/ })).toBeEnabled();
   await preview.modal.hold();
   await page.getByRole("textbox", { name: "What do you want to build?" }).fill(PROMPT);
-  await page.getByRole("button", { name: "Send (Cmd/Ctrl+Enter)", exact: true }).click();
+  await page.getByRole("button", { name: "Send (Enter)", exact: true }).click();
   await expect(page).toHaveURL(/\/session\/[a-f0-9]{32}$/);
   await expect(page.getByRole("status", { name: "Connection status: Connected" })).toBeVisible();
   await expect(

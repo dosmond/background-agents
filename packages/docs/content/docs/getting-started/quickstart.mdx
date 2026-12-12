@@ -29,7 +29,7 @@ relatedCode:
 
 This page takes you from signing in to reading the agent's first result in one session.
 
-![The new-session composer with repository and branch pickers above the prompt box](/images/getting-started/home-composer.webp "The composer. Pick a repository and branch, write the prompt, and send with the button or Cmd/Ctrl+Enter by default.")
+![The new-session composer with repository and branch pickers above the prompt box](/images/getting-started/home-composer.webp "The composer. Pick a repository and branch, write the prompt, and send with the button or Enter by default.")
 
 ## Prerequisites
 
@@ -138,7 +138,7 @@ In packages/web, the "Copy link" button on the session header does not show any 
 
 Unsent prompt text is saved separately from team/audience preferences, in this tab's `sessionStorage` for your account. It returns after a reload or navigation back in the same tab. A successful send clears the submitted draft; a failed send keeps it. Emptying the prompt or successfully signing out clears it, and storage ends with the tab. Attachments are not part of this text draft. If browser storage is unavailable, the text stays only in memory.
 
-Send with the send button or Cmd/Ctrl+Enter (the default keyboard shortcut; it can be customized). Typing in the composer already starts warming a sandbox ("Warming sandbox..." appears beside the send button), so the session is often ready by the time you send. Restoring a saved draft alone does not start warming; the next input change can, or sending creates the session directly. You are taken to the session page at `/session/<id>`.
+Send with the send button or Enter (the default keyboard shortcut; Shift+Enter adds a new line, and it can be customized). Typing in the composer already starts warming a sandbox ("Warming sandbox..." appears beside the send button), so the session is often ready by the time you send. Restoring a saved draft alone does not start warming; the next input change can, or sending creates the session directly. You are taken to the session page at `/session/<id>`.
 
 </Step>
 

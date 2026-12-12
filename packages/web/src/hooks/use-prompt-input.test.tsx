@@ -91,7 +91,7 @@ describe("usePromptInput", () => {
     fireEvent.change(input, { target: { value: "Draft while connecting" } });
     expect(input).toHaveValue("Draft while connecting");
 
-    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
 
     expect(mocks.sendPrompt).not.toHaveBeenCalled();
     expect(input).toHaveValue("Draft while connecting");
@@ -108,7 +108,7 @@ describe("usePromptInput", () => {
     const input = screen.getByRole("textbox", { name: "Prompt" });
     fireEvent.change(input, { target: { value: "Ship it" } });
 
-    fireEvent.keyDown(input, { key: "Enter", code: "Enter", ctrlKey: true });
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
     expect(mocks.sendPrompt).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "j", code: "KeyJ", altKey: true });
     expect(mocks.sendPrompt).toHaveBeenCalledOnce();
@@ -165,7 +165,7 @@ describe("usePromptInput", () => {
     const input = screen.getByRole("textbox", { name: "Prompt" });
     fireEvent.change(input, { target: { value: "Ship it" } });
 
-    fireEvent.keyDown(input, { key: "Enter", code: "Enter", ctrlKey: true });
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
     await waitFor(() => expect(input).toHaveValue(""));
     unmount();
 
@@ -179,7 +179,7 @@ describe("usePromptInput", () => {
     const input = screen.getByRole("textbox", { name: "Prompt" });
     fireEvent.change(input, { target: { value: "Ship it" } });
 
-    fireEvent.keyDown(input, { key: "Enter", code: "Enter", ctrlKey: true });
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
     await waitFor(() => expect(mocks.sendPrompt).toHaveBeenCalledOnce());
     unmount();
 
@@ -233,7 +233,7 @@ describe("usePromptInput", () => {
     const { unmount } = render(<PromptHarness canSubmit />);
     const firstInput = screen.getByRole("textbox", { name: "Prompt" });
     fireEvent.change(firstInput, { target: { value: "First prompt" } });
-    fireEvent.keyDown(firstInput, { key: "Enter", code: "Enter", ctrlKey: true });
+    fireEvent.keyDown(firstInput, { key: "Enter", code: "Enter" });
     await waitFor(() => expect(mocks.sendPrompt).toHaveBeenCalledOnce());
     unmount();
 
@@ -277,7 +277,7 @@ describe("usePromptInput", () => {
       throw new DOMException("Quota exceeded", "QuotaExceededError");
     });
 
-    fireEvent.keyDown(input, { key: "Enter", code: "Enter", ctrlKey: true });
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
     await waitFor(() => expect(mocks.sendPrompt).toHaveBeenCalledOnce());
     vi.restoreAllMocks();
     unmount();
@@ -295,7 +295,6 @@ describe("usePromptInput", () => {
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Prompt" }), {
       key: "Enter",
       code: "Enter",
-      ctrlKey: true,
     });
     await waitFor(() => expect(mocks.sendPrompt).toHaveBeenCalledOnce());
     const firstRequestId = mocks.sendPrompt.mock.calls[0][4];
@@ -304,7 +303,7 @@ describe("usePromptInput", () => {
     render(<PromptHarness canSubmit />);
     const input = screen.getByRole("textbox", { name: "Prompt" });
     await waitFor(() => expect(input).toHaveValue("Ship it"));
-    fireEvent.keyDown(input, { key: "Enter", code: "Enter", ctrlKey: true });
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
 
     await waitFor(() => expect(mocks.sendPrompt).toHaveBeenCalledTimes(2));
     expect(mocks.sendPrompt.mock.calls[1][4]).toBe(firstRequestId);
@@ -319,7 +318,6 @@ describe("usePromptInput", () => {
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Prompt" }), {
       key: "Enter",
       code: "Enter",
-      ctrlKey: true,
     });
     await waitFor(() => expect(mocks.sendPrompt).toHaveBeenCalledOnce());
     const firstRequestId = mocks.sendPrompt.mock.calls[0][4];
@@ -329,7 +327,7 @@ describe("usePromptInput", () => {
     const input = screen.getByRole("textbox", { name: "Prompt" });
     await waitFor(() => expect(input).toHaveValue("Ship it"));
     fireEvent.change(input, { target: { value: "Ship it now" } });
-    fireEvent.keyDown(input, { key: "Enter", code: "Enter", ctrlKey: true });
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
 
     await waitFor(() => expect(mocks.sendPrompt).toHaveBeenCalledTimes(2));
     expect(mocks.sendPrompt.mock.calls[1][4]).not.toBe(firstRequestId);
