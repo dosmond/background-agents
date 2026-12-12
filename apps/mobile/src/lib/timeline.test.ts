@@ -42,6 +42,30 @@ describe("buildTimeline", () => {
     expect(prompt).not.toHaveProperty("childResult");
   });
 
+  it("carries the images a prompt attached, skipping entries without an id", () => {
+    const [withImages, plain] = buildTimeline([
+      envelope({
+        type: "user_message",
+        messageId: "m1",
+        content: "Look at this",
+        attachments: [
+          { attachmentId: "att-1", name: "shot.png", mimeType: "image/png" },
+          { attachmentId: "att-2" },
+          { name: "no-id.png" },
+          null,
+        ],
+      }),
+      envelope({ type: "user_message", messageId: "m2", content: "Thanks" }),
+    ]);
+    expect(withImages).toMatchObject({
+      attachments: [
+        { attachmentId: "att-1", name: "shot.png" },
+        { attachmentId: "att-2", name: "Image" },
+      ],
+    });
+    expect(plain).not.toHaveProperty("attachments");
+  });
+
   it("marks a message from another session, or from a person, apart from a prompt", () => {
     const fromSession = {
       kind: "session_message",

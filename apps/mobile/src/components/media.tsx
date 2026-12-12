@@ -1,4 +1,4 @@
-import { Image } from "expo-image";
+import { Image, type ImageSource } from "expo-image";
 import { useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -71,8 +71,27 @@ export function MediaViewer({
   item: MediaItem;
   onClose(): void;
 }) {
-  const styles = useStyles();
   const { api } = useApi();
+  return (
+    <ImageViewer
+      source={api.mediaSource(sessionId, item.artifactId)}
+      caption={item.caption}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Any image full screen, to pinch, drag, or double-tap into. */
+export function ImageViewer({
+  source,
+  caption,
+  onClose,
+}: {
+  source: ImageSource;
+  caption: string;
+  onClose(): void;
+}) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
 
   return (
@@ -83,13 +102,13 @@ export function MediaViewer({
       >
         <View style={styles.viewerHeader}>
           <Text style={styles.viewerCaption} numberOfLines={2}>
-            {item.caption}
+            {caption}
           </Text>
           <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close">
             <Text style={styles.close}>✕</Text>
           </Pressable>
         </View>
-        <ZoomableImage source={api.mediaSource(sessionId, item.artifactId)} />
+        <ZoomableImage source={source} />
       </GestureHandlerRootView>
     </Modal>
   );

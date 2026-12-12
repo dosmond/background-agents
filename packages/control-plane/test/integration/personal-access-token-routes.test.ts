@@ -544,6 +544,22 @@ describe("prompting a session with a token", () => {
     ]);
   });
 
+  it("reads an uploaded image back with sessions.read, as the mobile app does", async () => {
+    const { sessionName } = await initSession({ userId: OWNER });
+    const writer = await issueToken(OWNER, ["sessions.read", "sessions.collaborate"]);
+    const reader = await issueToken(OWNER, ["sessions.read"]);
+    const uploaded = await uploadWithToken(writer, sessionName);
+    const { attachmentId } = await uploaded.json<{ attachmentId: string }>();
+
+    const response = await withToken(
+      reader,
+      `/sessions/${sessionName}/attachments/${attachmentId}`
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("image/png");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG_SIGNATURE);
+  });
+
   it("needs sessions.collaborate to upload an image", async () => {
     const { sessionName } = await initSession({ userId: OWNER });
     const reader = await issueToken(OWNER, ["sessions.read"]);

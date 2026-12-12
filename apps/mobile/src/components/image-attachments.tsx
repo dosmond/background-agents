@@ -14,6 +14,7 @@ import {
 
 import { Icon } from "@/components/icons";
 import { addPickedAssets, MAX_ATTACHMENTS_PER_MESSAGE, type PendingImage } from "@/lib/attachments";
+import { useApi } from "@/lib/auth";
 import { haptics } from "@/lib/haptics";
 import { radius, spacing, type } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-context";
@@ -118,7 +119,48 @@ export function AttachmentStrip({
   );
 }
 
+/** An image sent with a prompt, as a small preview; `onPress` opens it full screen. */
+export function SentImage({
+  sessionId,
+  attachment,
+  onPress,
+}: {
+  sessionId: string;
+  attachment: { attachmentId: string; name: string };
+  onPress(): void;
+}) {
+  const colors = useColors();
+  const styles = useStyles();
+  const { api } = useApi();
+  const [failed, setFailed] = useState(false);
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.sent, pressed && { opacity: 0.8 }]}
+      accessibilityRole="imagebutton"
+      accessibilityLabel={attachment.name}
+    >
+      {failed ? (
+        <View style={styles.sentFailed}>
+          <Icon name="image" size={22} color={colors.textFaint} />
+        </View>
+      ) : (
+        <Image
+          source={api.attachmentSource(sessionId, attachment.attachmentId)}
+          // Attachments can show private code, so they are not written to disk.
+          cachePolicy="memory"
+          contentFit="cover"
+          transition={150}
+          style={StyleSheet.absoluteFill}
+          onError={() => setFailed(true)}
+        />
+      )}
+    </Pressable>
+  );
+}
+
 const THUMB_SIZE = 56;
+const SENT_SIZE = 120;
 
 const useStyles = makeStyles((colors) =>
   StyleSheet.create({
@@ -143,6 +185,16 @@ const useStyles = makeStyles((colors) =>
       justifyContent: "center",
       backgroundColor: colors.text,
     },
+    sent: {
+      width: SENT_SIZE,
+      height: SENT_SIZE,
+      borderRadius: radius.md,
+      overflow: "hidden",
+      backgroundColor: colors.surfacePressed,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+    },
+    sentFailed: { flex: 1, alignItems: "center", justifyContent: "center" },
     error: { ...type.caption, color: colors.diffRemoveText, marginTop: spacing.xs },
   })
 );

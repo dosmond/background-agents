@@ -1087,6 +1087,7 @@ describe("personal access token reach", () => {
         "GET /sessions/:id/diff",
         "GET /sessions/:id/diff/:revisionId/files/:fileId",
         "GET /sessions/:id/events",
+        "GET /sessions/:id/attachments/:attachmentId",
         "GET /sessions/:id/media/:artifactId",
         "GET /sessions/:id/messages",
         "GET /skills",
