@@ -9,7 +9,7 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { LocalSandboxHostStore } from "../sandbox/local/host-store";
+import { LocalSandboxHostStore, type LocalSandboxCommand } from "../sandbox/local/host-store";
 import { admit, dispatch } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import type { Env } from "../types";
@@ -36,7 +36,23 @@ async function handleCheckIn(
   const parsed = await parseBody(request, checkInSchema);
   if (parsed instanceof Response) return parsed;
   const commands = await new LocalSandboxHostStore(ctx.db).checkIn(ctx.principal.userId, parsed);
-  return json({ commands });
+  const origin = new URL(request.url).origin;
+  return json({ commands: commands.map((command) => onCallerOrigin(command, origin)) });
+}
+
+/**
+ * Point a launch's bootstrap URL at the address the computer reached us on. The control plane
+ * answers on more than one (workers.dev and a custom domain), and the computer only redeems a
+ * bootstrap token at the control plane it talks to, so a URL built on the other one is refused.
+ */
+export function onCallerOrigin(command: LocalSandboxCommand, origin: string): LocalSandboxCommand {
+  if (command.kind !== "launch") return command;
+  try {
+    const url = new URL(command.bootstrapUrl);
+    return { ...command, bootstrapUrl: `${origin}${url.pathname}` };
+  } catch {
+    return command;
+  }
 }
 
 /** Whether the caller's computer is ready to run a session, for offering that choice. */
