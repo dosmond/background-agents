@@ -81,6 +81,35 @@ const SESSION_COST_DAILY_TABLE_SQL = `CREATE TABLE IF NOT EXISTS session_cost_da
   cost_usd REAL NOT NULL
 )`;
 
+// A session's design canvas: boards the agent drew, each one self-contained HTML, with the
+// page it last replaced kept for undo.
+const CANVAS_BOARDS_TABLE_SQL = `CREATE TABLE IF NOT EXISTS canvas_boards (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  x INTEGER NOT NULL,
+  y INTEGER NOT NULL,
+  width INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  html TEXT NOT NULL,
+  previous_html TEXT,
+  version INTEGER NOT NULL,
+  starts TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)`;
+
+// Comments people left on a board, each sent to the agent as the session message it names.
+const CANVAS_COMMENTS_TABLE_SQL = `CREATE TABLE IF NOT EXISTS canvas_comments (
+  id TEXT PRIMARY KEY,
+  board_id TEXT NOT NULL,
+  board_version INTEGER NOT NULL,
+  anchor TEXT NOT NULL,
+  body TEXT NOT NULL,
+  author_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+)`;
+
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS sandbox_preservation (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -264,6 +293,11 @@ ${SESSION_ALARM_STATE_TABLE_SQL}
 -- is kept: the projection is monotonic, so an older one would be a no-op.
 ${TERMINAL_MESSAGE_PROJECTION_TABLE_SQL}
 
+-- Design canvas boards (starts is a JSON array of { name, hash? }) and the comments on them
+-- (anchor is JSON: { area?: { x, y, w, h }, selector? }; author_id is a participant id).
+${CANVAS_BOARDS_TABLE_SQL};
+${CANVAS_COMMENTS_TABLE_SQL};
+
 -- WebSocket client mapping for hibernation recovery
 CREATE TABLE IF NOT EXISTS ws_client_mapping (
   ws_id TEXT PRIMARY KEY,
@@ -297,6 +331,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_events_timeline_sequence ON events(timelin
 CREATE INDEX IF NOT EXISTS idx_step_usage_message ON step_usage(message_id);
 CREATE INDEX IF NOT EXISTS idx_step_usage_created ON step_usage(created_at, id);
 CREATE INDEX IF NOT EXISTS idx_participants_user ON participants(user_id);
+CREATE INDEX IF NOT EXISTS idx_canvas_comments_board ON canvas_comments(board_id);
 `;
 
 import { createLogger } from "../logger";
@@ -849,6 +884,14 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
     id: 62,
     description: "Record where the session's sandbox runs: cloud or the owner's computer",
     run: `ALTER TABLE session ADD COLUMN sandbox_backend TEXT NOT NULL DEFAULT 'cloud'`,
+  },
+  {
+    id: 63,
+    description: "Hold the session's design canvas: boards and the comments on them",
+    run: (sql) => {
+      sql.exec(CANVAS_BOARDS_TABLE_SQL);
+      sql.exec(CANVAS_COMMENTS_TABLE_SQL);
+    },
   },
 ];
 

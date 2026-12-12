@@ -180,6 +180,45 @@ separate accounts remain possible and require an administrator to merge them.
 | `/sessions/:id/unarchive`       | POST      | Unarchive session                    |
 | `/sessions/batch-archive`       | POST      | Archive explicitly selected sessions |
 
+### Design Canvas
+
+A session's design canvas holds **boards**: self-contained HTML pages the agent drew, which people
+review beside the conversation. All routes are under `/sessions/:id/canvas`.
+
+| Endpoint                       | Method | Who                                     | Description                                      |
+| ------------------------------ | ------ | --------------------------------------- | ------------------------------------------------ |
+| `/canvas`                      | GET    | user or service, `read`                 | Boards without HTML, comments on current version |
+| `/canvas/boards`               | POST   | sandbox, user or service, `collaborate` | Create a board at version 1                      |
+| `/canvas/boards/:boardId`      | GET    | user or service, `read`                 | One board with its HTML                          |
+| `/canvas/boards/:boardId`      | PUT    | sandbox, user or service, `collaborate` | Change a board                                   |
+| `/canvas/boards/:boardId`      | DELETE | sandbox, user or service, `collaborate` | Remove a board and its comments                  |
+| `/canvas/boards/:boardId/undo` | POST   | user, `collaborate`                     | Swap a board's HTML with the HTML it replaced    |
+| `/canvas/comments`             | POST   | user, `collaborate`                     | Comment on a board, sent to the agent            |
+
+- **Boards.** `POST` takes `name` and `html`, and optional `width`, `height`, `x`, `y` and `starts`
+  (named start points, each `{ name, hash? }`); the server generates the id and places a board saved
+  without a position. `PUT` takes any of the same fields and answers `404` for a board that is not
+  on the canvas; it never creates one. A board's `version` counts up only when its HTML changes, and
+  the HTML it replaced is kept for one undo. Both answer the board without its HTML. The limits
+  (`CANVAS_BOARD_HTML_MAX_BYTES`, `CANVAS_BOARDS_MAX_PER_SESSION` and the rest) are defined in
+  `@open-inspect/shared/canvas/schema`: an oversized body answers `413`, and a board past the
+  session's limit answers `409` with code `CANVAS_BOARD_LIMIT`.
+- **Undo** swaps the two pages as a new version, so a second undo brings the newer page back. It
+  answers `409` with code `CANVAS_NOTHING_TO_UNDO` for a board that was never changed.
+- **Comments.** `POST /canvas/comments` takes
+  `{ boardId, boardVersion, anchor, body, model?, reasoningEffort? }`, where `anchor` is
+  `{ area?: { x, y, w, h }, selector? }` and empty for the whole board. The session enqueues the
+  comment as its next message, from the caller, through the path a prompt takes, then stores the
+  comment with that message's id. A session that cannot take a message refuses with the status and
+  code `POST /sessions/:id/prompt` would answer, and stores nothing. The message holds the person's
+  words, the board's id and version, coordinates and the selector; board names and element text,
+  which the board's own page supplies, are left out.
+- **Board HTML is untrusted.** The control plane only stores it and serves it as JSON; clients
+  render it in a sandboxed frame with a restrictive content security policy
+  (`@open-inspect/shared/canvas/frame`).
+
+Every board or comment write broadcasts `canvas_changed` to the session's connected clients.
+
 ### Prompt Payload
 
 `POST /sessions/:id/prompt` takes `content` (which may be blank only when `attachments` are sent)
@@ -565,6 +604,7 @@ from an HTTP 2xx.
 | `artifact_created` | New artifact (PR, screenshot) |
 | `snapshot_saved`   | Filesystem snapshot saved     |
 | `session_status`   | Session status change         |
+| `canvas_changed`   | Design canvas changed; reload |
 | `error`            | Error occurred                |
 
 ## Development
@@ -613,6 +653,7 @@ Each session gets its own SQLite database with:
 - `events`: Agent events (tool calls, tokens)
 - `artifacts`: PRs, screenshots, previews
 - `sandbox`: selected backend sandbox state
+- `canvas_boards`, `canvas_comments`: the session's design canvas
 - `ws_client_mapping`: WebSocket ID to participant mapping (for hibernation recovery)
 
 See `src/session/schema.ts` for full schema.
@@ -900,6 +941,8 @@ Routes that accept tokens today are the ones the MCP server's tools and the nati
 - creating an automation (`POST /automations`) and triggering one (`POST /automations/:id/trigger`)
 - skill import and re-import, with their previews
 - reading one file of a session diff: `GET /sessions/:id/diff/:revisionId/files/:fileId`
+- reading a session's design canvas: `GET /sessions/:id/canvas` and
+  `/sessions/:id/canvas/boards/:boardId`
 - reading a session's screenshots and videos: `GET /sessions/:id/media/:artifactId`
 - a computer collecting the sessions it should run (`POST /local-host/check-in`, which needs
   `sessions.sandbox_access`), and asking whether it is online (`GET /local-host/status`)

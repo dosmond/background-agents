@@ -69,6 +69,13 @@ export interface SessionInternalRouteHandlers {
   diffFailure: SessionInternalRouteHandler;
   diffResolveFile: SessionInternalRouteHandler;
   diffRetry: SessionInternalRouteHandler;
+  canvasState: SessionInternalRouteHandler;
+  canvasBoard: SessionInternalRouteHandler;
+  canvasBoardCreate: SessionInternalRouteHandler;
+  canvasBoardUpdate: SessionInternalRouteHandler;
+  canvasBoardRemove: SessionInternalRouteHandler;
+  canvasBoardUndo: SessionInternalRouteHandler;
+  canvasComment: SessionInternalRouteHandler;
 }
 
 /**
@@ -187,5 +194,28 @@ export function createSessionInternalRoutes(
       handler: handlers.diffResolveFile,
     },
     { method: "POST", path: SessionInternalPaths.diffRetry, handler: handlers.diffRetry },
+    { method: "GET", path: SessionInternalPaths.canvasState, handler: handlers.canvasState },
+    { method: "GET", path: SessionInternalPaths.canvasBoard, handler: handlers.canvasBoard },
+    {
+      method: "POST",
+      path: SessionInternalPaths.canvasBoardCreate,
+      handler: handlers.canvasBoardCreate,
+    },
+    {
+      method: "POST",
+      path: SessionInternalPaths.canvasBoardUpdate,
+      handler: handlers.canvasBoardUpdate,
+    },
+    {
+      method: "POST",
+      path: SessionInternalPaths.canvasBoardRemove,
+      handler: handlers.canvasBoardRemove,
+    },
+    {
+      method: "POST",
+      path: SessionInternalPaths.canvasBoardUndo,
+      handler: handlers.canvasBoardUndo,
+    },
+    { method: "POST", path: SessionInternalPaths.canvasComment, handler: handlers.canvasComment },
   ];
 }

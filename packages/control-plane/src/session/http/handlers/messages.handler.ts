@@ -26,6 +26,52 @@ import {
 } from "../../message-queue";
 
 /**
+ * The response for a prompt the session refused, or null for any other error. Every route that
+ * sends a message to the agent answers a refusal with this, so they agree on status and code.
+ */
+export function promptErrorResponse(error: unknown): Response | null {
+  if (error instanceof SessionAttachmentError) {
+    return Response.json({ error: error.message }, { status: 400 });
+  }
+  if (error instanceof SessionNotPromptableError) {
+    return Response.json({ error: error.message, code: "SESSION_NOT_PROMPTABLE" }, { status: 409 });
+  }
+  if (error instanceof SandboxPromptBlockedError) {
+    return Response.json(
+      { error: error.message, code: "SANDBOX_RECOVERY_REQUIRED" },
+      { status: 409 }
+    );
+  }
+  if (error instanceof LocalSessionPromptRefusedError) {
+    return Response.json(
+      { error: error.message, code: "LOCAL_SESSION_OWNER_ONLY" },
+      { status: 403 }
+    );
+  }
+  if (error instanceof BudgetExhaustedError) {
+    return Response.json({ error: error.message, code: "BUDGET_EXHAUSTED" }, { status: 409 });
+  }
+  if (error instanceof PromptQueueFullError) {
+    return Response.json({ error: error.message, code: "PROMPT_QUEUE_FULL" }, { status: 429 });
+  }
+  if (error instanceof PromptModelRefusedError) {
+    // The same body as POST /sessions' `provider_not_connected` refusal.
+    const { code, message, provider } = error.refusal;
+    return Response.json(
+      { error: message, code, ...(provider ? { provider } : {}) },
+      { status: 400 }
+    );
+  }
+  if (error instanceof PromptRequestConflictError) {
+    return Response.json(
+      { error: error.message, code: "PROMPT_REQUEST_CONFLICT" },
+      { status: 409 }
+    );
+  }
+  return null;
+}
+
+/**
  * HTTP boundary for the prompt/event/artifact/message/trace endpoints: parses
  * requests, delegates to the message service, and maps thrown domain errors
  * to statuses.
@@ -44,47 +90,8 @@ export class MessagesHandler {
       const body: EnqueuePromptRequest = result.data;
       return Response.json(await this.messageService.enqueuePrompt(body));
     } catch (error) {
-      if (error instanceof SessionAttachmentError) {
-        return Response.json({ error: error.message }, { status: 400 });
-      }
-      if (error instanceof SessionNotPromptableError) {
-        return Response.json(
-          { error: error.message, code: "SESSION_NOT_PROMPTABLE" },
-          { status: 409 }
-        );
-      }
-      if (error instanceof SandboxPromptBlockedError) {
-        return Response.json(
-          { error: error.message, code: "SANDBOX_RECOVERY_REQUIRED" },
-          { status: 409 }
-        );
-      }
-      if (error instanceof LocalSessionPromptRefusedError) {
-        return Response.json(
-          { error: error.message, code: "LOCAL_SESSION_OWNER_ONLY" },
-          { status: 403 }
-        );
-      }
-      if (error instanceof BudgetExhaustedError) {
-        return Response.json({ error: error.message, code: "BUDGET_EXHAUSTED" }, { status: 409 });
-      }
-      if (error instanceof PromptQueueFullError) {
-        return Response.json({ error: error.message, code: "PROMPT_QUEUE_FULL" }, { status: 429 });
-      }
-      if (error instanceof PromptModelRefusedError) {
-        // The same body as POST /sessions' `provider_not_connected` refusal.
-        const { code, message, provider } = error.refusal;
-        return Response.json(
-          { error: message, code, ...(provider ? { provider } : {}) },
-          { status: 400 }
-        );
-      }
-      if (error instanceof PromptRequestConflictError) {
-        return Response.json(
-          { error: error.message, code: "PROMPT_REQUEST_CONFLICT" },
-          { status: 409 }
-        );
-      }
+      const refusal = promptErrorResponse(error);
+      if (refusal) return refusal;
       log.error("handleEnqueuePrompt error", {
         error: error instanceof Error ? error : String(error),
       });

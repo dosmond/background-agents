@@ -13,6 +13,7 @@ import { sessionBatchArchiveRoutes } from "./session-batch-archive";
 import { sessionAttachmentRoutes } from "./session-attachments";
 import { sessionWsTokenRoutes } from "./session-ws-token";
 import { sessionDiffRoutes } from "./session-diffs";
+import { sessionCanvasRoutes } from "./session-canvas";
 import { sessionSkillRoutes } from "./session-skills";
 import { sessionExportRoutes } from "./session-export";
 import { sessionScopeRoutes } from "./session-scope";
@@ -33,6 +34,7 @@ for (const module of [
   sessionMediaRoutes,
   sessionAttachmentRoutes,
   sessionDiffRoutes,
+  sessionCanvasRoutes,
   sessionSkillRoutes,
   sessionMemoryRoutes,
   sessionChildSpawnRoutes,
