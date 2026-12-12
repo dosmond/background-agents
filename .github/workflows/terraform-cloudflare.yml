@@ -225,10 +225,6 @@ jobs:
           TF_VAR_boat_api_url: "${{ vars.BOAT_API_URL || secrets.BOAT_API_URL || 'https://boat.dev/api/v1' }}"
           TF_VAR_boat_base_snapshot: ${{ vars.BOAT_BASE_SNAPSHOT || secrets.BOAT_BASE_SNAPSHOT }}
           TF_VAR_boat_org: ${{ vars.BOAT_ORG || secrets.BOAT_ORG }}
-          # Documentation site (packages/docs). Leaving DOCS_SITE_ENABLED unset
-          # after provisioning the site destroys its Vercel project on apply.
-          TF_VAR_docs_site_enabled: "${{ vars.DOCS_SITE_ENABLED || secrets.DOCS_SITE_ENABLED || 'false' }}"
-          TF_VAR_docs_custom_domain: ${{ vars.DOCS_CUSTOM_DOMAIN || secrets.DOCS_CUSTOM_DOMAIN }}
 
       - name: Prepare Plan Comment
         id: prepare_comment
@@ -445,10 +441,6 @@ jobs:
           TF_VAR_boat_api_url: "${{ vars.BOAT_API_URL || secrets.BOAT_API_URL || 'https://boat.dev/api/v1' }}"
           TF_VAR_boat_base_snapshot: ${{ vars.BOAT_BASE_SNAPSHOT || secrets.BOAT_BASE_SNAPSHOT }}
           TF_VAR_boat_org: ${{ vars.BOAT_ORG || secrets.BOAT_ORG }}
-          # Documentation site (packages/docs). Leaving DOCS_SITE_ENABLED unset
-          # after provisioning the site destroys its Vercel project on apply.
-          TF_VAR_docs_site_enabled: "${{ vars.DOCS_SITE_ENABLED || secrets.DOCS_SITE_ENABLED || 'false' }}"
-          TF_VAR_docs_custom_domain: ${{ vars.DOCS_CUSTOM_DOMAIN || secrets.DOCS_CUSTOM_DOMAIN }}
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
 

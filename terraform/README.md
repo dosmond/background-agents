@@ -36,12 +36,11 @@ terraform/
 └── README.md                    # This file
 ```
 
-The production root calls the
-[cloudflare-environment module](modules/cloudflare-environment/), which is split across `.tf` files
-loaded together. The root only fixes the state location, configures providers and passes its inputs
-through, so its `variables.tf` is identical to the module's (a contract test enforces this). See
-[variables.tf](environments/production/variables.tf) for inputs,
-[outputs.tf](environments/production/outputs.tf) for outputs,
+The production root calls the [cloudflare-environment module](modules/cloudflare-environment/),
+which is split across `.tf` files loaded together. The root only fixes the state location,
+configures providers and passes its inputs through, so its `variables.tf` is identical to the
+module's (a contract test enforces this). See [variables.tf](environments/production/variables.tf)
+for inputs, [outputs.tf](environments/production/outputs.tf) for outputs,
 [terraform.tfvars.example](environments/production/terraform.tfvars.example) for Terraform
 configuration, and [deploy.env.example](../scripts/cloudflare-deploy/deploy.env.example) for Worker
 configuration.
@@ -213,10 +212,10 @@ binding in one upload.
 
 Production uses two workflows:
 
-| Workflow                   | Trigger                                                                                                                                                             | Action                                                        |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `terraform-production.yml` | PR or push to `main` touching `terraform/**` (not D1 migrations) or the sandbox packages                                                                            | `terraform plan` with PR comment; `terraform apply` on `main` |
-| `deploy-production.yml`    | Push to `main` touching the Worker, web or shared packages, D1 migrations or the deploy script; and after every completed Terraform run on `main`                   | `scripts/cloudflare-deploy/deploy.mjs`                        |
+| Workflow                   | Trigger                                                                                                                                           | Action                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `terraform-production.yml` | PR or push to `main` touching `terraform/**` (not D1 migrations) or the sandbox packages                                                          | `terraform plan` with PR comment; `terraform apply` on `main` |
+| `deploy-production.yml`    | Push to `main` touching the Worker, web or shared packages, D1 migrations or the deploy script; and after every completed Terraform run on `main` | `scripts/cloudflare-deploy/deploy.mjs`                        |
 
 A push that Terraform will apply for is deployed after the apply finishes, so a new queue, KV
 namespace or sandbox snapshot exists before the code that uses it: the deploy gate waits for the
@@ -321,10 +320,6 @@ WEB_PLATFORM # Optional; defaults to vercel
 VERCEL_API_TOKEN
 VERCEL_TEAM_ID
 VERCEL_PROJECT_ID
-
-# Documentation site (packages/docs)
-DOCS_SITE_ENABLED # Optional; defaults to false, which destroys a provisioned docs project
-DOCS_CUSTOM_DOMAIN # Optional; empty serves the vercel.app URL only
 
 # Modal
 MODAL_TOKEN_ID

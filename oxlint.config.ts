@@ -452,7 +452,7 @@ export default defineConfig({
 
     // React-specific configuration for browser packages
     {
-      files: ["packages/{docs,web}/**/*.{ts,tsx}"],
+      files: ["packages/web/**/*.{ts,tsx}"],
       plugins: ["typescript", "react"],
       env: { browser: true },
       rules: {

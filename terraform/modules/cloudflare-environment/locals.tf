@@ -27,14 +27,4 @@ locals {
   effective_web_app_url = (
     var.web_platform == "vercel" ? module.web_app[0].production_url : local.web_app_url
   )
-
-  # Documentation site hostname, null when unset. The Terraform workflow passes
-  # an unset repository variable as "", which must not attach an empty domain.
-  docs_custom_domain = (
-    var.docs_custom_domain == null ? null :
-    trimspace(var.docs_custom_domain) == "" ? null : trimspace(var.docs_custom_domain)
-  )
-
-  # Documentation site URL, when it serves a hostname of its own
-  docs_custom_domain_url = local.docs_custom_domain != null ? "https://${local.docs_custom_domain}" : null
 }

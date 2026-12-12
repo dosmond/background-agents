@@ -72,11 +72,6 @@ moved {
 }
 
 moved {
-  from = module.docs_site
-  to   = module.environment.module.docs_site
-}
-
-moved {
   from = module.github_bot_worker
   to   = module.environment.module.github_bot_worker
 }

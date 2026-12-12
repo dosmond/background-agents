@@ -44,8 +44,6 @@ on:
       # Re-included after the exclusion above, which later patterns override: a
       # unit test holds this document's quick start to the required variables.
       - "docs/CONTROL_PLANE_CONTAINER.md"
-      # Re-include docs content and its package README after the Markdown exclusion.
-      - "packages/docs/**"
   workflow_dispatch:
 
 permissions:
@@ -151,7 +149,6 @@ jobs:
             has '^(packages/control-plane/|terraform/d1/migrations/)' && echo control_plane=true
             has '^packages/web/' && echo web=true
             has '^packages/(github|slack|linear)-bot/' && echo bots=true
-            has '^packages/docs/' && echo docs=true
             has '^apps/desktop/' && echo desktop=true
             has '^apps/mobile/' && echo mobile=true
             [ "$all" = true ] && echo shared=true
@@ -188,10 +185,6 @@ jobs:
           npm test -w @open-inspect/github-bot
           npm test -w @open-inspect/slack-bot
           npm test -w @open-inspect/linear-bot
-
-      - name: Test docs
-        if: steps.suites.outputs.docs == 'true'
-        run: npm test -w @open-inspect/docs
 
       - name: Test desktop app
         if: steps.suites.outputs.desktop == 'true'

@@ -132,15 +132,6 @@ output "verification_commands" {
   value       = module.environment.verification_commands
 }
 
-output "docs_site_project_id" {
-  description = "Vercel project ID for the documentation site (null when docs_site_enabled = false)"
-  value       = module.environment.docs_site_project_id
-}
-
-output "docs_site_url" {
-  description = "Documentation site URL (null when docs_site_enabled = false)"
-  value       = module.environment.docs_site_url
-}
 
 output "generated_worker_secrets" {
   description = "Terraform-generated Worker secrets keyed by the GitHub Environment secret name the Cloudflare deploy reads"

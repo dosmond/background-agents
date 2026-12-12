@@ -54,6 +54,4 @@ module "environment" {
   project_root                     = var.project_root
   r2_media_location                = var.r2_media_location
   r2_media_bucket_name             = var.r2_media_bucket_name
-  docs_site_enabled                = var.docs_site_enabled
-  docs_custom_domain               = var.docs_custom_domain
 }

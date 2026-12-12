@@ -36,7 +36,7 @@ describe("shared Select convention", () => {
   it("does not restrict native selects outside the web package", async () => {
     const result = await lintText(
       "export const Example = () => <select />;",
-      "packages/docs/src/example.tsx"
+      "packages/shared/src/example.tsx"
     );
     expect(result.errorCount).toBe(0);
   });

@@ -9,7 +9,6 @@ import {
   VALID_MODELS,
   applyModelPreferenceChanges,
   extractProviderAndModel,
-  getCodexReasoningConfig,
   getSubscriptionProviderForModel,
   getDefaultReasoningEffort,
   getReasoningConfig,
@@ -145,11 +144,8 @@ it("keeps the OpenCode gateway effort fixture aligned with the catalog", () => {
   expect(fixture).toEqual(expected);
 });
 
-it.each([
-  "../../../docs/AVAILABLE_MODELS.md",
-  "../../../packages/docs/content/docs/models/choosing-a-model.mdx",
-])("keeps the model inventory in %s aligned with the catalog", (file) => {
-  const rows = readFileSync(new URL(file, import.meta.url), "utf8")
+it("keeps the model inventory in docs/AVAILABLE_MODELS.md aligned with the catalog", () => {
+  const rows = readFileSync(new URL("../../../docs/AVAILABLE_MODELS.md", import.meta.url), "utf8")
     .split("\n")
     .filter((line) => /^\| `[^`]+`/.test(line))
     .map((line) =>
@@ -167,45 +163,13 @@ it.each([
   for (const model of models) {
     const row = rows.find(([id]) => id === `\`${model.id}\``);
     expect(row?.[1]).toBe(model.name);
-    if (file.endsWith("AVAILABLE_MODELS.md")) {
-      expect(row?.[2]).toBe(model.description);
-    }
+    expect(row?.[2]).toBe(model.description);
     if ("reasoning" in model) {
       expect(row?.at(-2)).toBe(model.reasoning.efforts.join(", "));
       expect(row?.at(-1)).toBe(model.reasoning.default ?? "Not set");
     } else {
       expect(row?.at(-1)).toBe("N/A");
     }
-  }
-});
-
-it("keeps the Codex effort table in choosing-a-model.mdx aligned with the catalog", () => {
-  const lines = readFileSync(
-    new URL("../../../packages/docs/content/docs/models/choosing-a-model.mdx", import.meta.url),
-    "utf8"
-  ).split("\n");
-  const header = lines.findIndex(
-    (line) => line.startsWith("| Display name") && line.includes("Codex efforts")
-  );
-  const body = lines.slice(header + 2);
-  const end = body.findIndex((line) => !line.startsWith("|"));
-  const rows = body.slice(0, end === -1 ? undefined : end).map((line) =>
-    line
-      .split("|")
-      .slice(1, -1)
-      .map((cell) => cell.trim())
-  );
-  const openAiModels = MODEL_CATALOG.flatMap((group) => group.models).filter(({ id }) =>
-    id.startsWith("openai/")
-  );
-
-  expect(header).toBeGreaterThan(-1);
-  expect(rows.map(([name]) => name)).toEqual(openAiModels.map(({ name }) => name));
-  for (const model of openAiModels) {
-    const row = rows.find(([name]) => name === model.name);
-    const codex = getCodexReasoningConfig(model.id);
-    expect(row?.[1]).toBe(codex ? codex.efforts.join(", ") : "Not on Codex");
-    expect(row?.[2]).toBe(codex ? (codex.default ?? "Not set") : "N/A");
   }
 });
 

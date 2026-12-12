@@ -83,8 +83,7 @@ jobs:
             packages/linear-bot \
             packages/slack-bot \
             scripts/check-coverage.test.mjs \
-            docs/AVAILABLE_MODELS.md \
-            packages/docs/content/docs/models/choosing-a-model.mdx
+            docs/AVAILABLE_MODELS.md
           detect python "${gate[@]}" \
             packages/modal-infra \
             packages/sandbox-runtime \
