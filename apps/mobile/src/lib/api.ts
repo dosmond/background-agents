@@ -14,6 +14,7 @@ import type {
   SessionStatus,
 } from "./api-types";
 import type { PendingImage } from "./attachments";
+import type { CanvasBoard, CanvasState } from "./canvas";
 import type { NotificationPreferences } from "./notifications";
 
 /** How long one control-plane request may take before the app reports it as failed. */
@@ -264,6 +265,20 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
         `/sessions/${id(sessionId)}/diff/${id(revisionId)}/files/${id(fileId)}`
       );
       return response.text();
+    },
+    /** The boards on a session's design canvas, without their HTML. */
+    getCanvas(sessionId: string) {
+      return json<CanvasState>(connection, "GET", `/sessions/${id(sessionId)}/canvas`);
+    },
+    /** One board with its HTML, which is untrusted: only `boardDocument` may render it. */
+    async getCanvasBoard(sessionId: string, boardId: string): Promise<CanvasBoard> {
+      const body = await json<CanvasBoard | { board: CanvasBoard }>(
+        connection,
+        "GET",
+        `/sessions/${id(sessionId)}/canvas/boards/${id(boardId)}`
+      );
+      // The board arrives bare; one wrapped as `{ board }` is read the same way.
+      return "board" in body ? body.board : body;
     },
     /** Create a session and send its first prompt, with any images uploaded to it first. */
     async createSession(

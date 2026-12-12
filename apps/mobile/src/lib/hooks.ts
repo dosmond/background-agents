@@ -13,6 +13,7 @@ import type {
   SessionStatus,
 } from "./api-types";
 import { useApi } from "./auth";
+import { readingOrder } from "./canvas";
 import { deriveSubagents, subagentFeed } from "./subagents";
 
 /** Poll interval while the agent is working, so streamed text feels live. */
@@ -26,6 +27,11 @@ export const IDLE_POLL_INTERVAL_MS = 15_000;
  * than the session itself: each poll is a Worker request, and the deployment runs on a request cap.
  */
 export const SUBAGENT_POLL_INTERVAL_MS = 5_000;
+/**
+ * How often a session's canvas refreshes while the agent works. The app has no socket to hear
+ * `canvas_changed` on, and each poll is a Worker request, so this is slower than the session.
+ */
+export const CANVAS_POLL_INTERVAL_MS = 5_000;
 
 interface PolledResource<T> {
   data: T | null;
@@ -245,6 +251,23 @@ export function useSubagents(sessionId: string, snapshot: SessionSnapshot | null
     [snapshot, reports, working]
   );
   return { subagents, children: resource.data?.children ?? [], refresh: resource.refresh };
+}
+
+/**
+ * The boards on a session's design canvas, in reading order. Polled while the session works, and
+ * once more when it stops, since only the agent draws. `refresh` reloads on demand, which picks up
+ * an undo made on the web while the session is idle.
+ */
+export function useCanvas(sessionId: string, working: boolean) {
+  const { api } = useApi();
+  const resource = usePolledResource(
+    () => api.getCanvas(sessionId),
+    () => (working ? CANVAS_POLL_INTERVAL_MS : null),
+    `canvas:${sessionId}`,
+    String(working)
+  );
+  const boards = useMemo(() => readingOrder(resource.data?.boards ?? []), [resource.data]);
+  return { ...resource, boards };
 }
 
 /**
