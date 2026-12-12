@@ -13,10 +13,20 @@ import type {
   SessionSnapshot,
   SessionStatus,
 } from "./api-types";
+import type { PendingImage } from "./attachments";
 import type { NotificationPreferences } from "./notifications";
 
 /** How long one control-plane request may take before the app reports it as failed. */
 export const API_REQUEST_TIMEOUT_MS = 20_000;
+
+/** How long one image upload may take; a phone on a slow network needs longer than a request. */
+export const ATTACHMENT_UPLOAD_TIMEOUT_MS = 60_000;
+
+/** An uploaded image, as a prompt refers to it. */
+export interface AttachmentReference {
+  attachmentId: string;
+  name: string;
+}
 
 /** The largest page `GET /sessions/:id/events` returns. */
 export const EVENTS_PAGE_LIMIT = 200;
@@ -129,6 +139,37 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
     );
   };
 
+  /** Upload images to a session, one at a time, for the prompt that will refer to them. */
+  const uploadAttachments = async (
+    sessionId: string,
+    images: readonly PendingImage[]
+  ): Promise<AttachmentReference[]> => {
+    if (!images.length) return [];
+    // Loaded here so the native module stays out of everything that only reads from the API.
+    const { File } = await import("expo-file-system");
+    const uploaded: AttachmentReference[] = [];
+    for (const image of images) {
+      const form = new FormData();
+      // The app's `fetch` (expo/fetch) takes a file part as an expo-file-system `File`, which
+      // carries the file's own name and type; it rejects React Native's `{ uri, name, type }` part.
+      form.append("file", new File(image.uri) as unknown as Blob);
+      const response = await fetch(
+        `${connection.controlPlaneUrl}/sessions/${id(sessionId)}/attachments`,
+        {
+          method: "POST",
+          // No Content-Type: fetch sets the multipart boundary itself.
+          headers: { Authorization: `Bearer ${connection.token}`, Accept: "application/json" },
+          body: form,
+          signal: AbortSignal.timeout(ATTACHMENT_UPLOAD_TIMEOUT_MS),
+        }
+      );
+      if (!response.ok) throw await errorFrom(response);
+      const { attachmentId } = (await response.json()) as { attachmentId: string };
+      uploaded.push({ attachmentId, name: image.name });
+    }
+    return uploaded;
+  };
+
   return {
     listSessions(options: { status?: SessionStatus; limit?: number; offset?: number } = {}) {
       const query = new URLSearchParams();
@@ -142,12 +183,18 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
     getSession(sessionId: string) {
       return json<SessionSnapshot>(connection, "GET", `/sessions/${id(sessionId)}`);
     },
-    sendPrompt(sessionId: string, content: string, options: { model?: string } = {}) {
+    sendPrompt(
+      sessionId: string,
+      content: string,
+      options: { model?: string; attachments?: AttachmentReference[] } = {}
+    ) {
       return json<unknown>(connection, "POST", `/sessions/${id(sessionId)}/prompt`, {
         content,
         model: options.model,
+        attachments: options.attachments?.length ? options.attachments : undefined,
       });
     },
+    uploadAttachments,
     stop(sessionId: string) {
       return json<unknown>(connection, "POST", `/sessions/${id(sessionId)}/stop`, {});
     },
@@ -218,10 +265,17 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
       );
       return response.text();
     },
-    async createSession(input: CreateSessionInput, prompt: string): Promise<{ sessionId: string }> {
+    /** Create a session and send its first prompt, with any images uploaded to it first. */
+    async createSession(
+      input: CreateSessionInput,
+      prompt: string,
+      images: readonly PendingImage[] = []
+    ): Promise<{ sessionId: string }> {
       const created = await json<{ sessionId: string }>(connection, "POST", "/sessions", input);
+      const attachments = await uploadAttachments(created.sessionId, images);
       await json<unknown>(connection, "POST", `/sessions/${id(created.sessionId)}/prompt`, {
         content: prompt,
+        attachments: attachments.length ? attachments : undefined,
       });
       return created;
     },

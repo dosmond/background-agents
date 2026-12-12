@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useActionSheet, type SheetAction } from "@/components/action-sheet";
 import { Icon } from "@/components/icons";
+import { AttachmentStrip, useImageAttachments } from "@/components/image-attachments";
 import { Markdown } from "@/components/markdown";
 import { MediaCard, MediaViewer, type MediaItem } from "@/components/media";
 import { SubagentStrip } from "@/components/subagents";
@@ -36,6 +37,7 @@ import {
 } from "@/components/ui";
 import type { SessionDiffFile, SessionSnapshot } from "@/lib/api-types";
 import { ApiError } from "@/lib/api";
+import { ATTACHMENT_ONLY_MESSAGE } from "@/lib/attachments";
 import { useApi } from "@/lib/auth";
 import { HARNESS_LABELS, modelDisplayName, sessionTitle, STATUS_LABELS } from "@/lib/format";
 import { haptics } from "@/lib/haptics";
@@ -442,6 +444,7 @@ export default function SessionScreen() {
   const { data, error, loading, refreshing, refresh } = useSessionSnapshot(id);
   const [tab, setTab] = useState<Tab>(initialTab === "changes" ? "changes" : "chat");
   const [draft, setDraft] = useState("");
+  const attachments = useImageAttachments();
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<MediaItem | null>(null);
@@ -581,13 +584,16 @@ export default function SessionScreen() {
   };
 
   const send = async () => {
-    const content = draft.trim();
-    if (!content || !session) return;
+    const text = draft.trim();
+    const images = attachments.images;
+    if ((!text && !images.length) || !session) return;
     setSending(true);
     setSendError(null);
     try {
-      await api.sendPrompt(session.id, content);
+      const uploaded = await api.uploadAttachments(session.id, images);
+      await api.sendPrompt(session.id, text || ATTACHMENT_ONLY_MESSAGE, { attachments: uploaded });
       setDraft("");
+      attachments.clear();
       haptics.success();
       atBottom.current = true;
       await refresh();
@@ -652,7 +658,8 @@ export default function SessionScreen() {
   const showComposer = !archived && canPrompt;
   const fileCount = diffTotals.rows.length;
   const hasQuickActions = tab === "chat" && (fileCount > 0 || pullRequestUrl !== null);
-  const canSend = draft.trim().length > 0 && !sending;
+  const hasDraft = draft.trim().length > 0 || attachments.images.length > 0;
+  const canSend = hasDraft && !sending;
 
   return (
     <View style={[styles.screen, { paddingBottom: keyboardHeight }]}>
@@ -799,7 +806,28 @@ export default function SessionScreen() {
               ) : null}
             </ChipRow>
           ) : null}
+          <AttachmentStrip
+            images={attachments.images}
+            error={attachments.error}
+            onRemove={attachments.remove}
+            disabled={sending}
+            style={styles.attachments}
+          />
           <View style={styles.composer}>
+            <Pressable
+              onPress={() => void attachments.pick()}
+              disabled={sending}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.attachButton,
+                pressed && { backgroundColor: colors.surfacePressed },
+                sending && { opacity: 0.4 },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Attach images"
+            >
+              <Icon name="image" size={20} color={colors.textMuted} />
+            </Pressable>
             <TextInput
               value={draft}
               onChangeText={setDraft}
@@ -809,7 +837,7 @@ export default function SessionScreen() {
               multiline
               accessibilityLabel="Message"
             />
-            {working && !draft.trim() ? (
+            {working && !hasDraft ? (
               <Pressable
                 onPress={stop}
                 style={({ pressed }) => [
@@ -953,13 +981,21 @@ const useStyles = makeStyles((colors) =>
       alignItems: "flex-end",
       gap: spacing.sm,
       marginHorizontal: spacing.md,
-      paddingLeft: spacing.lg,
+      paddingLeft: 6,
       paddingRight: 6,
       paddingVertical: 6,
       borderRadius: 24,
       backgroundColor: colors.surfaceRaised,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.borderStrong,
+    },
+    attachments: { marginHorizontal: spacing.lg },
+    attachButton: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
     },
     composerInput: {
       ...type.body,

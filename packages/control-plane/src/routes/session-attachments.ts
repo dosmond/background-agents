@@ -244,6 +244,8 @@ sessionAttachmentRoutes.post(
   admit({
     ...GITHUB_USER_OR_SERVICE_ROUTE,
     authorization: requireSession("collaborate"),
+    // The mobile app signs in with a token and attaches images the same way the web app does.
+    personalAccessTokens: "accept",
   }),
   (c) => dispatchSession(c, handleAttachmentPost)
 );

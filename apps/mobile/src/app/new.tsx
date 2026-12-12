@@ -13,8 +13,10 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon } from "@/components/icons";
+import { AttachmentStrip, useImageAttachments } from "@/components/image-attachments";
 import { Button, Chip, ChipRow, ErrorBanner, Mono, Segmented } from "@/components/ui";
 import type { HarnessId, InstallationRepository } from "@/lib/api-types";
+import { ATTACHMENT_ONLY_MESSAGE } from "@/lib/attachments";
 import { useApi } from "@/lib/auth";
 import { HARNESS_LABELS, modelDisplayName } from "@/lib/format";
 import { haptics } from "@/lib/haptics";
@@ -75,6 +77,7 @@ export default function NewSessionScreen() {
   const macOffline = useMacOnline(api) === false;
   const waitingForMac = backend === "local" && macOffline;
   const [prompt, setPrompt] = useState("");
+  const attachments = useImageAttachments();
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -125,10 +128,11 @@ export default function NewSessionScreen() {
     setRepoQuery("");
   };
 
-  const ready = Boolean(repo && prompt.trim() && !waitingForMac && harness);
+  const hasTask = prompt.trim().length > 0 || attachments.images.length > 0;
+  const ready = Boolean(repo && hasTask && !waitingForMac && harness);
 
   const create = async () => {
-    if (!repo || !prompt.trim() || waitingForMac || !harness) return;
+    if (!repo || !hasTask || waitingForMac || !harness) return;
     setCreating(true);
     setError(null);
     try {
@@ -140,7 +144,8 @@ export default function NewSessionScreen() {
           model: model ?? undefined,
           sandboxBackend: backend,
         },
-        prompt.trim()
+        prompt.trim() || ATTACHMENT_ONLY_MESSAGE,
+        attachments.images
       );
       SecureStore.setItemAsync(LAST_REPO_KEY, repo.fullName).catch(() => {
         // Only a convenience for next time.
@@ -176,6 +181,30 @@ export default function NewSessionScreen() {
             style={styles.prompt}
             accessibilityLabel="Task"
           />
+          <View style={styles.taskFooter}>
+            <AttachmentStrip
+              images={attachments.images}
+              error={attachments.error}
+              onRemove={attachments.remove}
+              disabled={creating}
+              style={styles.taskAttachments}
+            />
+            <Pressable
+              onPress={() => void attachments.pick()}
+              disabled={creating}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.attachButton,
+                pressed && styles.pressed,
+                creating && { opacity: 0.4 },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Attach images"
+            >
+              <Icon name="image" size={18} color={colors.textMuted} />
+              <Text style={styles.attachLabel}>Add images</Text>
+            </Pressable>
+          </View>
         </View>
 
         <FieldLabel>Repository</FieldLabel>
@@ -344,6 +373,18 @@ const useStyles = makeStyles((colors) =>
       paddingTop: spacing.lg,
       textAlignVertical: "top",
     },
+    taskFooter: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },
+    taskAttachments: { paddingHorizontal: spacing.xs },
+    attachButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      alignSelf: "flex-start",
+      gap: 6,
+      minHeight: 32,
+      paddingHorizontal: spacing.sm,
+      borderRadius: radius.pill,
+    },
+    attachLabel: { ...type.footnote, color: colors.textMuted, fontWeight: "500" },
     card: {
       backgroundColor: colors.surface,
       borderRadius: radius.lg,

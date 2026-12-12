@@ -2,7 +2,7 @@
   "expo": {
     "name": "Danstack AI",
     "slug": "danstack-ai",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "danstack",
@@ -42,6 +42,14 @@
         {
           "color": "#1A1B26",
           "defaultChannel": "sessions"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow $(PRODUCT_NAME) to attach your photos to prompts.",
+          "cameraPermission": false,
+          "microphonePermission": false
         }
       ]
     ],

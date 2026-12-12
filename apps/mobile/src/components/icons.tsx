@@ -8,6 +8,13 @@ import Svg, { Circle, Path, Rect } from "react-native-svg";
 const ICONS = {
   plus: <Path d="M12 5v14M5 12h14" />,
   arrowUp: <Path d="M12 19V5M6 11l6-6 6 6" />,
+  image: (
+    <>
+      <Rect x={3.5} y={4.5} width={17} height={15} rx={2.5} />
+      <Circle cx={9} cy={10} r={1.6} />
+      <Path d="M20.5 15.5l-4.6-4.6a1.5 1.5 0 0 0-2.1 0L5.5 19.2" />
+    </>
+  ),
   chevronRight: <Path d="M9 6l6 6-6 6" />,
   chevronDown: <Path d="M6 9l6 6 6-6" />,
   close: <Path d="M6 6l12 12M18 6L6 18" />,
