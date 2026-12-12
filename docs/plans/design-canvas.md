@@ -1,5 +1,11 @@
 # Design Canvas
 
+## Status
+
+Implemented on the branch `feat/design-canvas`; see
+[design-canvas-implementation.md](design-canvas-implementation.md) for what was verified and how.
+User documentation: `packages/docs/content/docs/sessions/design-canvas.mdx`.
+
 ## Problem
 
 Trying a design today means asking an agent to implement it, waiting for a preview, and reviewing
@@ -143,7 +149,7 @@ CREATE TABLE IF NOT EXISTS canvas_boards (
   html TEXT NOT NULL,
   previous_html TEXT,
   version INTEGER NOT NULL,
-  starts TEXT NOT NULL,          -- JSON array of { id, name, hash }
+  starts TEXT NOT NULL,          -- JSON array of { name, hash? }
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

@@ -3,6 +3,24 @@
 Implements [design-canvas.md](design-canvas.md) on the branch `feat/design-canvas`, as one pull
 request of seven commits. Each stage ends with the checks that must pass before the next begins.
 
+## Status
+
+Implemented, stages 1 to 7. Each stage's automated checks passed, and the web stages were checked by
+hand in the authenticated preview, with boards seeded through the canvas routes by the `populated`
+scenario. Not yet done: an end-to-end run with a real agent and sandbox (the preview's sandbox
+stand-in runs no tools), and the mobile viewer on a simulator or device.
+
+Where the build departs from this plan:
+
+- A start point is `{ name, hash? }`, with no id; Play's start menu picks start points by position.
+- The canvas pane's width is one stored percentage passed as the panel's `defaultSize`, not a
+  `defaultLayout`. The pane starts open the first time a session has boards.
+- A failed `save-canvas-board` call stays an ordinary tool row, not a failed card.
+- The undo proxy has no browser-session guard, as `diff/retry` has none: it takes no body.
+- Live boards also carry two small scripts beside the probe: one keeps links inside the page (a hash
+  link moves to the hash; any other link does nothing), and one passes Escape up so it leaves Play
+  from inside a board. Play's player accepts Escape only from the board it is playing.
+
 ## Findings that shape the plan
 
 These came from reading the code the feature plugs into. Each one changes how a step is done.
@@ -54,7 +72,7 @@ New files in `packages/shared/src/canvas/`:
 - [ ] `schema.ts`
   - The limit and default constants from the spec, plus `CANVAS_BOARD_REQUEST_MAX_BYTES` (the HTML
     limit plus room for the JSON envelope) and `CANVAS_BOARD_NAME_MAX_CHARS`.
-  - `canvasStartSchema` `{ id, name, hash? }`.
+  - `canvasStartSchema` `{ name, hash? }`.
   - `canvasBoardSummarySchema`
     `{ id, name, x, y, width, height, version, hasPrevious, starts, createdAt, updatedAt }` and
     `canvasBoardSchema` (summary plus `html`).
