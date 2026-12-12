@@ -124,7 +124,8 @@ export const CANVAS_BASE_CSS = [
   ":root.dark{color-scheme:dark}",
   "*,*::before,*::after{box-sizing:border-box}",
   "html,body{margin:0;background:Canvas;color:CanvasText}",
-  "body{font:14px/1.5 ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}",
+  // As tall as the frame, so a background the board gives its body covers the frame, not a strip.
+  "body{min-height:100vh;font:14px/1.5 ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}",
   "button,input,select,textarea{font:inherit;color:inherit}",
 ].join("");
 
@@ -166,6 +167,25 @@ if(el&&el!==document.body&&el!==document.documentElement){var c=el.closest("svg"
 e.source&&e.source.postMessage({canvasProbeReply:{id:q.id,hit:r}},"*");});
 })();`;
 
+/**
+ * Runs in a live board and keeps its links inside the page. A board's frame has no address of its
+ * own, so a link the browser followed, even one to a hash in the same page, would load another
+ * document over the board, and the frame's policy blocks every document. A link to a hash moves
+ * the page to that hash instead, and any other link goes nowhere.
+ */
+export const BOARD_LINKS = `(function(){
+addEventListener("click",function(e){if(e.defaultPrevented)return;var a=e.target&&e.target.closest&&e.target.closest("a[href],area[href]");if(!a)return;var h=a.getAttribute("href")||"";if(/^\\s*javascript:/i.test(h))return;e.preventDefault();if(h.charAt(0)==="#")location.hash=h;});
+})();`;
+
+/**
+ * Runs in a live board and tells the canvas when Escape is pressed inside it, which the board's
+ * frame would otherwise keep, so Escape leaves Play wherever focus is. A board that handles
+ * Escape itself keeps it.
+ */
+export const BOARD_ESCAPE = `(function(){
+addEventListener("keydown",function(e){if(e.key!=="Escape"||e.defaultPrevented)return;try{top.postMessage({canvasEscape:true},"*");}catch(x){}});
+})();`;
+
 export interface BoardDocumentOptions {
   scheme: BoardScheme;
   title: string;
@@ -204,6 +224,8 @@ export function boardInnerDocument(html: string, options: BoardDocumentOptions):
     `<style>${CANVAS_BASE_CSS}</style>`,
     start,
     still ? "" : `<script>${BOARD_PROBE}</script>`,
+    still ? "" : `<script>${BOARD_LINKS}</script>`,
+    still ? "" : `<script>${BOARD_ESCAPE}</script>`,
     head,
     `</head><body${bodyAttributes}>`,
     body,

@@ -42,9 +42,13 @@ export function swrKeysToRevalidate(
     case "diff_state_changed":
       return [`/api/sessions/${sessionId}/diff`];
 
+    case "canvas_changed":
+      return [`/api/sessions/${sessionId}/canvas`];
+
     case "subscribed":
       return [
         `/api/sessions/${sessionId}/diff`,
+        `/api/sessions/${sessionId}/canvas`,
         `/api/sessions/${sessionId}/children`,
         `/api/sessions/${sessionId}/participant-profiles`,
         isSessionInboxKey,

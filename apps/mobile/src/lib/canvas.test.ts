@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BOARD_ESCAPE,
+  BOARD_LINKS,
   BOARD_PROBE,
   boardCsp,
   boardDocument,
@@ -92,6 +94,59 @@ describe("boardInnerDocument", () => {
     expect(boardInnerDocument("<p></p>", live)).toContain("canvasProbe");
     expect(boardInnerDocument("<p></p>", { ...live, still: true })).not.toContain("canvasProbe");
     expect(() => new Function(BOARD_PROBE)).not.toThrow();
+  });
+
+  it("passes Escape pressed inside a live board up to the canvas", () => {
+    expect(boardInnerDocument("<p></p>", live)).toContain(BOARD_ESCAPE);
+    expect(boardInnerDocument("<p></p>", { ...live, still: true })).not.toContain(BOARD_ESCAPE);
+
+    const sent: unknown[] = [];
+    let onKey: (event: unknown) => void = () => {};
+    new Function("addEventListener", "top", BOARD_ESCAPE)(
+      (_type: string, listener: (event: unknown) => void) => (onKey = listener),
+      { postMessage: (message: unknown) => sent.push(message) }
+    );
+    onKey({ key: "Escape", defaultPrevented: false });
+    onKey({ key: "Escape", defaultPrevented: true });
+    onKey({ key: "Enter", defaultPrevented: false });
+    expect(sent).toEqual([{ canvasEscape: true }]);
+  });
+
+  it("keeps a live board's links inside the page", () => {
+    expect(boardInnerDocument("<p></p>", live)).toContain(BOARD_LINKS);
+    expect(boardInnerDocument("<p></p>", { ...live, still: true })).not.toContain(BOARD_LINKS);
+
+    const location = { hash: "" };
+    let onClick: (event: unknown) => void = () => {};
+    new Function("addEventListener", "location", BOARD_LINKS)(
+      (_type: string, listener: (event: unknown) => void) => (onClick = listener),
+      location
+    );
+    const click = (href: string | null, defaultPrevented = false) => {
+      const event = {
+        defaultPrevented,
+        prevented: false,
+        target: { closest: () => (href === null ? null : { getAttribute: () => href }) },
+        preventDefault() {
+          this.prevented = true;
+        },
+      };
+      onClick(event);
+      return event.prevented;
+    };
+
+    // A hash moves the page; the browser following it would load another document over the board.
+    expect(click("#payment")).toBe(true);
+    expect(location.hash).toBe("#payment");
+    // Any other address would replace the board with a page the frame blocks.
+    expect(click("https://example.com/next")).toBe(true);
+    expect(click("/settings")).toBe(true);
+    expect(location.hash).toBe("#payment");
+    // The board's own handling comes first, and a click on anything else is left alone.
+    expect(click("#done", true)).toBe(false);
+    expect(click("javascript:void 0")).toBe(false);
+    expect(click(null)).toBe(false);
+    expect(location.hash).toBe("#payment");
   });
 });
 

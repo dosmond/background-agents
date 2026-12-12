@@ -174,6 +174,14 @@ describe("real authenticated preview backend", () => {
   it("creates persisted history, idles through preservation and restores for another turn", async () => {
     const b = await start("populated", 2000);
     const sessionId = b.aliases.completedSession;
+    const canvas = await expectJson<{ boards: Array<{ name: string; version: number }> }>(
+      await b.request(`/sessions/${sessionId}/canvas`)
+    );
+    expect(canvas.boards.map((board) => [board.name, board.version])).toEqual([
+      ["Sign in", 2],
+      ["Checkout flow", 1],
+      ["Counter", 1],
+    ]);
     await waitFor(
       "actual fixture stop",
       async () => (b.modal.state.stops > 0 && b.modal.activeBridges === 0) || false,

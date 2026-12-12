@@ -120,9 +120,9 @@ Limits and defaults are named constants defined once here and imported everywher
 
 The sandbox runtime mirrors the HTML limit so it can refuse an oversized file before uploading it.
 
-The base stylesheet is a small reset: border-box sizing, no page margin, a system font, and
-`color-scheme` set from the viewer's theme. `boardDocument` sets `.dark` on the root for a dark
-viewer, so a board can support both themes.
+The base stylesheet is a small reset: border-box sizing, no page margin, a body as tall as the
+frame, a system font, and `color-scheme` set from the viewer's theme. `boardDocument` sets `.dark`
+on the root for a dark viewer, so a board can support both themes.
 
 The mobile app is outside the npm workspaces, so it mirrors `frame.ts` and the parts of `schema.ts`
 and `tools.ts` it needs in `apps/mobile/src/lib/canvas.ts`, as it does for `ask-user`.

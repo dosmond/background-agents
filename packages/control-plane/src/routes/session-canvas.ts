@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import {
+  CANVAS_BOARD_ID_PATTERN,
   CANVAS_BOARD_REQUEST_MAX_BYTES,
   createCanvasBoardRequestSchema,
   createCanvasCommentRequestSchema,
@@ -27,9 +28,6 @@ import {
 
 /** A comment's text is bounded by its schema; this bounds the bytes read before parsing it. */
 export const CANVAS_COMMENT_REQUEST_MAX_BYTES = 64 * 1024;
-
-/** The shape of every board id; anything else names no board, whatever canvas it is asked of. */
-const CANVAS_BOARD_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 type BoardParams = { id: string; boardId: string };
 

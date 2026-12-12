@@ -9,6 +9,7 @@ import { MobileSessionActions } from "@/components/mobile-session-actions";
 import type { SessionActionProps } from "@/components/session-actions";
 import {
   BoxIcon,
+  CanvasIcon,
   ChevronRightIcon,
   RightSidebarIcon,
   RightSidebarOpenIcon,
@@ -140,6 +141,8 @@ export type SessionHeaderProps = {
   desktopDetailsButtonRef?: RefObject<HTMLButtonElement | null>;
   onToggleDetails: () => void;
   onToggleDesktopDetails: () => void;
+  /** The design canvas toggle, given once the session has boards. */
+  canvas?: { isOpen: boolean; onToggle: () => void };
   onOpenMobileDetails: () => void;
   /** Opens the details overlay on the section that lists captured media. */
   onOpenMobileMedia: () => void;
@@ -164,6 +167,7 @@ export function SessionHeader({
   desktopDetailsButtonRef,
   onToggleDetails,
   onToggleDesktopDetails,
+  canvas,
   onOpenMobileDetails,
   onOpenMobileMedia,
   actions,
@@ -314,6 +318,20 @@ export function SessionHeader({
               repositoryCount={sessionState?.repositories?.length ?? 0}
             />
           </div>
+          {canvas && (
+            <button
+              type="button"
+              onClick={canvas.onToggle}
+              className={`rounded p-1.5 transition hover:bg-muted hover:text-foreground ${
+                canvas.isOpen ? "bg-muted text-foreground" : "text-muted-foreground"
+              }`}
+              aria-label={canvas.isOpen ? "Hide canvas" : "Show canvas"}
+              aria-pressed={canvas.isOpen}
+              title="Canvas"
+            >
+              <CanvasIcon className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             ref={desktopDetailsButtonRef}

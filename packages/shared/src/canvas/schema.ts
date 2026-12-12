@@ -22,6 +22,8 @@ export const CANVAS_START_NAME_MAX_CHARS = 80;
 export const CANVAS_START_HASH_MAX_CHARS = 120;
 export const CANVAS_COMMENT_MAX_CHARS = 4_000;
 export const CANVAS_SELECTOR_MAX_CHARS = 300;
+/** The shape of every board id, safe as one URL path segment. Anything else names no board. */
+export const CANVAS_BOARD_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 const htmlSchema = z
   .string()

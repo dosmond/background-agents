@@ -432,7 +432,8 @@ def _save_canvas_board_description(canvas_dir: Path) -> str:
         "when the viewer uses a dark theme, so a board can support both themes.\n"
         "- Use real words from the work, never placeholder text.\n"
         "- A clickable board is a small prototype in plain inline JavaScript. Give it named start "
-        "points (starts) whose hash the page reads on load.\n"
+        "points (starts) whose hash the page reads on load. A link may go to a hash in the page "
+        '(href="#payment"); a link to anywhere else does nothing.\n'
         "- One board per screen or state, named for what it shows. Put boards meant to be compared "
         "in one row.\n"
         f"- A board's HTML is at most {CANVAS_BOARD_HTML_MAX_BYTES:,} bytes; split a bigger screen "

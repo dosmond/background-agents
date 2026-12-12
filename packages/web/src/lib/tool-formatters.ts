@@ -411,6 +411,36 @@ export function formatToolCall(event: ToolCallEvent): FormattedToolCall {
       };
     }
 
+    case "save-canvas-board": {
+      const name = getStringArg(args, "name");
+      const board = getStringArg(args, "board");
+      return {
+        toolName: board ? "Changed a board" : "Drew a board",
+        summary: name ?? board ?? "on the canvas",
+        icon: "pencil",
+        getDetails: () => ({ args, output }),
+      };
+    }
+
+    case "get-canvas": {
+      const board = getStringArg(args, "board");
+      return {
+        toolName: "Read the canvas",
+        summary: board ? `board ${board}` : "every board",
+        icon: "search",
+        getDetails: () => ({ args, output }),
+      };
+    }
+
+    case "remove-canvas-board": {
+      return {
+        toolName: "Removed a board",
+        summary: getStringArg(args, "board") ?? "from the canvas",
+        icon: null,
+        getDetails: () => ({ args, output }),
+      };
+    }
+
     case "get-child-status":
     case "get-task-status": {
       const childId = getStringArg(args, "childId", "taskId");
