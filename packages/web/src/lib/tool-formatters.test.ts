@@ -299,3 +299,33 @@ describe("formatToolGroup", () => {
     ).toEqual({ toolName: "github: search", count: 2, summary: "2 calls" });
   });
 });
+
+describe("formatToolCall canvas tools", () => {
+  it("names the board a save draws, and says when it changes one", () => {
+    expect(formatToolCall(toolCall("save-canvas-board", { name: "Settings" }))).toMatchObject({
+      toolName: "Drew a board",
+      summary: "Settings",
+    });
+    expect(formatToolCall(toolCall("save-canvas-board", { board: "b1" }))).toMatchObject({
+      toolName: "Changed a board",
+      summary: "b1",
+    });
+  });
+
+  it("says what get-canvas read", () => {
+    expect(formatToolCall(toolCall("get-canvas", {}))).toMatchObject({
+      toolName: "Read the canvas",
+      summary: "every board",
+    });
+    expect(formatToolCall(toolCall("get-canvas", { board: "b1" }))).toMatchObject({
+      summary: "board b1",
+    });
+  });
+
+  it("names the board remove-canvas-board removed", () => {
+    expect(formatToolCall(toolCall("remove-canvas-board", { board: "b1" }))).toMatchObject({
+      toolName: "Removed a board",
+      summary: "b1",
+    });
+  });
+});

@@ -2,6 +2,7 @@ import type { SandboxEvent } from "@/types/session";
 import { toolCallIdentityKey } from "@open-inspect/shared/types/sandbox-events";
 import { isSubtaskRootTool } from "@/lib/tool-formatters";
 import { ASK_USER_TOOL_NAME, parseAskUserQuestions } from "@open-inspect/shared/ask-user-tool";
+import { SAVE_CANVAS_BOARD_TOOL_NAME } from "@open-inspect/shared/canvas/tools";
 
 export type ToolCallEvent = Extract<SandboxEvent, { type: "tool_call" }>;
 
@@ -71,8 +72,25 @@ export function isAskUserCard(event: ToolCallEvent): boolean {
   );
 }
 
-function isQuestionItem(item: TimelineItem): boolean {
-  return item.type === "tool_group" && item.events.every(isAskUserCard);
+/**
+ * Whether a call shows as a canvas card rather than an ordinary tool row: a board the agent drew,
+ * or is drawing. A failed save stays a tool row, where its error can be read.
+ */
+export function isCanvasCard(event: ToolCallEvent): boolean {
+  return (
+    event.tool?.toLowerCase() === SAVE_CANVAS_BOARD_TOOL_NAME &&
+    event.status !== "error" &&
+    !event.isSubtask
+  );
+}
+
+/** Cards a person acts on: each is its own row, and none folds away with the turn's work. */
+function isStandaloneCard(event: ToolCallEvent): boolean {
+  return isAskUserCard(event) || isCanvasCard(event);
+}
+
+function isStandaloneItem(item: TimelineItem): boolean {
+  return item.type === "tool_group" && item.events.every(isStandaloneCard);
 }
 
 export function toolCallKey(event: ToolCallEvent): string {
@@ -111,11 +129,12 @@ function groupFlatEvents(events: SandboxEvent[]): FlatTimelineItem[] {
 
   for (const event of events) {
     if (event.type === "tool_call") {
-      // Each question is its own card, never folded into a run of calls.
+      // Each question and each board is its own card, never folded into a run of calls.
       const joinsRun =
         tools.length > 0 &&
         tools[0].tool.toLowerCase() === event.tool.toLowerCase() &&
-        !isAskUserCard(event);
+        !isStandaloneCard(event) &&
+        !isStandaloneCard(tools[0]);
       if (tools.length === 0 || joinsRun) {
         tools.push(event);
       } else {
@@ -276,14 +295,15 @@ export function buildSessionTimelineItems(
 
     const activityEndIndex = finalOutputIndex >= 0 ? finalOutputIndex : completionIndex;
     const turnActivity = items.slice(index + 1, activityEndIndex);
-    // The agent ended the turn to wait on its questions, so they stay in view below its reply.
-    const questions = turnActivity.filter(isQuestionItem);
+    // The agent ended the turn to wait on its questions, and the boards it drew are what the turn
+    // was for, so both stay in view below its reply.
+    const cards = turnActivity.filter(isStandaloneItem);
     result.push(item);
     result.push({
       type: "work_group",
       messageId: userMessage.messageId,
       durationMs: Math.max(0, completion.event.timestamp - userMessage.timestamp) * 1000,
-      activity: turnActivity.filter((activity) => !isQuestionItem(activity)),
+      activity: turnActivity.filter((activity) => !isStandaloneItem(activity)),
       id: `work:${userMessage.messageId}`,
     });
 
@@ -294,7 +314,7 @@ export function buildSessionTimelineItems(
     ) {
       result.push(items[candidateIndex]);
     }
-    result.push(...questions, completion);
+    result.push(...cards, completion);
     index = completionIndex;
   }
 

@@ -1,0 +1,110 @@
+/*
+ * The session's design canvas: a dotted ground, boards that pan and zoom on it, and chrome that
+ * keeps its size on screen. `--cv-z` is the zoom, set on the world element by `useCamera`.
+ */
+.cv-ground {
+  --cv-dot: color-mix(in oklab, var(--foreground) 14%, transparent);
+  background-color: var(--muted);
+  background-image: radial-gradient(circle, var(--cv-dot) 1px, transparent 1.4px);
+  background-size: 24px 24px;
+  touch-action: none;
+}
+
+/* The world moves by transform alone, so panning and zooming never lay anything out again. */
+.cv-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* Things that keep their size on screen at any zoom: name strips and pins. */
+.cv-fixed {
+  transform: scale(calc(1 / var(--cv-z, 1)));
+  transform-origin: 0 100%;
+}
+
+/* Text inside a board that stays readable when the board is zoomed far out. */
+.cv-screen-text {
+  font-size: calc(13px / var(--cv-z, 1));
+  line-height: 1.4;
+}
+
+.cv-board {
+  position: absolute;
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 calc(1px / var(--cv-z, 1)) var(--border),
+    0 calc(1px / var(--cv-z, 1)) calc(3px / var(--cv-z, 1)) rgb(0 0 0 / 0.04);
+  transition: box-shadow 150ms ease-out;
+}
+
+.cv-board[data-selected] {
+  box-shadow:
+    0 0 0 calc(2px / var(--cv-z, 1)) var(--accent),
+    0 calc(8px / var(--cv-z, 1)) calc(24px / var(--cv-z, 1)) rgb(0 0 0 / 0.08);
+}
+
+/* A new version fades in over the one it replaces. */
+.cv-fade {
+  transition: opacity 260ms ease-out;
+}
+
+.cv-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--muted),
+    color-mix(in oklab, var(--muted), var(--background) 70%) 50%,
+    var(--muted)
+  );
+  background-size: 220% 100%;
+  animation: cv-shimmer 1.6s linear infinite;
+}
+
+@keyframes cv-shimmer {
+  from {
+    background-position: 110% 0;
+  }
+  to {
+    background-position: -110% 0;
+  }
+}
+
+/* A board the agent just changed. */
+.cv-glow {
+  animation: cv-glow 2.4s ease-out both;
+}
+
+@keyframes cv-glow {
+  0%,
+  60% {
+    box-shadow: 0 0 0 calc(3px / var(--cv-z, 1))
+      color-mix(in oklab, var(--success) 70%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 calc(1px / var(--cv-z, 1)) var(--border);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-shimmer,
+  .cv-glow {
+    animation: none;
+  }
+
+  .cv-fade,
+  .cv-board {
+    transition: none;
+  }
+}
+
+/* The element or area a comment is about: a line one pixel wide on screen at every zoom. */
+.cv-spot {
+  border-radius: calc(2px / var(--cv-z, 1));
+  box-shadow: 0 0 0 calc(1.5px / var(--cv-z, 1)) var(--accent);
+}
+
+.cv-spot-fill {
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+}

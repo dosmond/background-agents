@@ -5,6 +5,7 @@ import type {
   TimelineEnvelope,
 } from "./api-types";
 import { ASK_USER_TOOL_NAME, parseAskUserQuestions, type AskUserQuestion } from "./ask-user";
+import { parseSavedCanvasBoard, SAVE_CANVAS_BOARD_TOOL_NAME } from "./canvas";
 import { formatDuration, toolLabel } from "./tool-labels";
 
 /** One entry of a session's folded event timeline. Built from the raw events. */
@@ -30,6 +31,8 @@ export type TimelineItem =
   | {
       kind: "tool";
       key: string;
+      /** The tool as the harness names it, e.g. "edit" or "save-canvas-board". */
+      tool: string;
       /** Display name, e.g. "Edit"; see `toolLabel`. */
       name: string;
       /** One short line, e.g. a file name or a truncated command. */
@@ -47,6 +50,19 @@ export type TimelineItem =
       key: string;
       messageId: string;
       questions: AskUserQuestion[];
+      timestamp: number;
+    }
+  /**
+   * A board the agent drew on the session's canvas with `save-canvas-board`, shown as a card that
+   * opens it. Like a question, it stays in the thread rather than folding into the work row.
+   */
+  | {
+      kind: "canvas";
+      key: string;
+      boardId: string;
+      name: string;
+      /** The version this call saved; the board may have been changed since. */
+      version: number;
       timestamp: number;
     }
   /** The end of the agent's work on one prompt. Not rendered; it bounds a turn. */
@@ -81,14 +97,31 @@ function toolStatus(status: string | undefined): "running" | "done" | "error" {
  * output is kept when a later status update carries none.
  */
 export function toolItem(event: Record<string, unknown>, previous?: ToolItem): ToolItem {
+  const tool = String(event.tool ?? "tool");
   return {
     kind: "tool",
     key: `tool:${String(event.callId)}`,
-    ...toolLabel(String(event.tool ?? "tool"), event.args as Record<string, unknown> | undefined),
+    tool,
+    ...toolLabel(tool, event.args as Record<string, unknown> | undefined),
     status: toolStatus(event.status as string | undefined),
     output: (event.output as string | undefined) ?? previous?.output,
     timestamp: typeof event.timestamp === "number" ? event.timestamp : 0,
   };
+}
+
+/**
+ * The card of a finished `save-canvas-board` call, or `null` when `output` does not say a board
+ * was saved: the call is still running, or it failed.
+ */
+function canvasItem(
+  tool: string,
+  output: string | null | undefined,
+  key: string,
+  timestamp: number
+): Extract<TimelineItem, { kind: "canvas" }> | null {
+  if (tool.toLowerCase() !== SAVE_CANVAS_BOARD_TOOL_NAME) return null;
+  const saved = parseSavedCanvasBoard(output);
+  return saved && { kind: "canvas", key, ...saved, timestamp };
 }
 
 /** The attachments an event names. An entry without an id is skipped; one without a name is "Image". */
@@ -191,7 +224,13 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
           upsert({ kind: "question", key, messageId: String(e.messageId), questions, timestamp });
           break;
         }
-        upsert(toolItem(e, previous?.kind === "tool" ? previous : undefined));
+        const row = toolItem(e, previous?.kind === "tool" ? previous : undefined);
+        // Same key again, so the row becomes the card in place once the result says what was saved.
+        const board =
+          row.status === "error" ? null : canvasItem(row.tool, row.output, key, timestamp);
+        // A later status update without the output leaves the card as it is.
+        if (!board && previous?.kind === "canvas" && row.status !== "error" && !row.output) break;
+        upsert(board ?? row);
         break;
       }
       case "tool_result": {
@@ -199,11 +238,9 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
         if (index === undefined) break;
         const tool = items[index];
         if (tool.kind !== "tool") break;
-        items[index] = {
-          ...tool,
-          status: e.error ? "error" : "done",
-          output: (e.error as string | undefined) ?? String(e.result ?? ""),
-        };
+        const output = (e.error as string | undefined) ?? String(e.result ?? "");
+        const board = e.error ? null : canvasItem(tool.tool, output, tool.key, tool.timestamp);
+        items[index] = board ?? { ...tool, status: e.error ? "error" : "done", output };
         break;
       }
       case "error": {

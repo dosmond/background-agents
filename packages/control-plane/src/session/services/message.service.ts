@@ -121,6 +121,11 @@ export class MessageService {
     return this.deps.messageQueue.enqueuePromptFromApi(request);
   }
 
+  /** The participant who wrote a message, or null when the session has no such message. */
+  messageAuthorId(messageId: string): string | null {
+    return this.deps.repository.getMessageById(messageId)?.author_id ?? null;
+  }
+
   /** Whether the session queued a prompt under this clientRequestId. */
   hasPromptRequest(clientRequestId: string): boolean {
     return this.deps.repository.getMessageByClientRequestId(clientRequestId) !== null;

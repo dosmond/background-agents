@@ -2,6 +2,14 @@
 
 New features, integrations, and notable improvements to Open-Inspect — newest first.
 
+## December 12, 2026
+
+**Design canvas.** Ask the agent for mockups and it draws them as boards on the session's canvas,
+beside the conversation: compare versions side by side, click through prototypes, undo a change, and
+comment on an element or area to send the agent your feedback as the next message. The mobile app
+lists a session's boards and opens them full screen. See
+[The design canvas](packages/docs/content/docs/sessions/design-canvas.mdx).
+
 ## December 7, 2026
 
 **Clearer provider connections.** Connections show which account they are and who connected them,

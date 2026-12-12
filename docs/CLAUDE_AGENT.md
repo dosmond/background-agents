@@ -307,7 +307,8 @@ fix instead.
   surveys, and both Anthropic and OpenTelemetry usage telemetry. Model requests and Open-Inspect's
   own per-turn cost accounting are unaffected.
 - **Tools.** Open-Inspect's own tools are served to the Claude harness in-process as the `oi` MCP
-  server: child sessions and `upload-media` always, `create-pull-request` when the session has a
+  server: child sessions, `upload-media` and the design canvas tools (`save-canvas-board`,
+  `get-canvas`, `remove-canvas-board`) always, `create-pull-request` when the session has a
   repository, and `slack-notify` when agent notifications are enabled for the repository. Session
   MCP servers are passed through, except that routed servers point at the control-plane MCP proxy. A
   turn that may use personal (user OAuth) MCP servers restarts the SDK process with that turn's

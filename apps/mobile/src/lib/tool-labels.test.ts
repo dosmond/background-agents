@@ -98,6 +98,26 @@ describe("toolLabel", () => {
     });
   });
 
+  it("names the canvas tools by what they do to which board", () => {
+    expect(
+      toolLabel("save-canvas-board", { path: "/tmp/canvas/settings.html", name: "Settings" })
+    ).toEqual({ name: "Save board", label: "Settings" });
+    // Changing a board needs only its id and file.
+    expect(
+      toolLabel("save-canvas-board", { path: "/tmp/canvas/settings.html", board: "b_12" })
+    ).toEqual({ name: "Save board", label: "settings.html" });
+    expect(toolLabel("save-canvas-board", {})).toEqual({ name: "Save board", label: "board" });
+    expect(toolLabel("get-canvas", {})).toEqual({ name: "Read canvas", label: "All boards" });
+    expect(toolLabel("get-canvas", { board: "b_12", include_html: true })).toEqual({
+      name: "Read canvas",
+      label: "b_12",
+    });
+    expect(toolLabel("remove-canvas-board", { board: "b_12" })).toEqual({
+      name: "Remove board",
+      label: "b_12",
+    });
+  });
+
   it("names MCP tools by server and tool", () => {
     expect(toolLabel("mcp__github__create_issue", { title: "Bug" })).toEqual({
       name: "github: create_issue",

@@ -90,6 +90,8 @@ import { SessionAttachmentRepository } from "./session-attachment-repository";
 import { ArtifactRepository } from "./artifact-repository";
 import { EventRepository } from "./event-repository";
 import { UsageRepository } from "./usage-repository";
+import { CanvasRepository } from "./canvas-repository";
+import { CANVAS_BOARD_ID_BYTES, CanvasService } from "./canvas-service";
 import { recordSessionWarning } from "./session-warnings";
 import { MessageRepository } from "./message-repository";
 import { ParticipantRepository } from "./participant-repository";
@@ -176,6 +178,7 @@ import { createSessionScopedLogger } from "./session-logger";
 import { SessionDiffStore } from "./diffs/store";
 import { SessionDiffService } from "./diffs/service";
 import { SessionDiffsHandler } from "./http/handlers/session-diffs.handler";
+import { CanvasHandler } from "./http/handlers/canvas.handler";
 import { SessionMessengerImpl, type SessionMessenger } from "./messenger";
 import { SessionStatusProjectionStore } from "../db/session-status-projection-store";
 import { SessionStatusService } from "./session-status-service";
@@ -292,6 +295,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
   const artifactRepository = new ArtifactRepository(sql);
   const eventRepository = new EventRepository(sql, transaction);
   const usageRepository = new UsageRepository(sql, transaction);
+  const canvasRepository = new CanvasRepository(sql, transaction);
   const messageRepository = new MessageRepository(
     sql,
     transaction,
@@ -536,6 +540,13 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     log
   );
   const diffsHandler = new SessionDiffsHandler(diffService);
+  const canvasService = new CanvasService(
+    canvasRepository,
+    messenger,
+    // A board's id is what the agent names it by, so it is short; ids are unique per session.
+    { boardId: () => generateId(CANVAS_BOARD_ID_BYTES), commentId: () => generateId() },
+    { nowMs: () => Date.now() }
+  );
   const eventStream = new SessionEventStream(eventRepository);
 
   // Tier 5: access precedes shutdown and the lifecycle manager, so retirement has no manager cycle.
@@ -830,6 +841,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
 
   // Tier 8 — internal HTTP handlers.
   const messagesHandler = new MessagesHandler(messageService);
+  const canvasHandler = new CanvasHandler(canvasService, messageService);
 
   const childSessionsHandler = new ChildSessionsHandler(
     messageRepository,
@@ -1126,6 +1138,13 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     diffFailure: (request) => diffsHandler.recordFailure(request),
     diffResolveFile: (_request, url) => diffsHandler.resolveFile(url),
     diffRetry: () => diffsHandler.retry(),
+    canvasState: () => canvasHandler.state(),
+    canvasBoard: (_request, url) => canvasHandler.board(url),
+    canvasBoardCreate: (request) => canvasHandler.createBoard(request),
+    canvasBoardUpdate: (request, url) => canvasHandler.updateBoard(request, url),
+    canvasBoardRemove: (_request, url) => canvasHandler.removeBoard(url),
+    canvasBoardUndo: (_request, url) => canvasHandler.undoBoard(url),
+    canvasComment: (request, _url, requestLog) => canvasHandler.comment(request, requestLog),
   });
 
   const clock: Clock = {
