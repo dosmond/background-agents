@@ -9,7 +9,10 @@ import { Icon } from "@/components/icons";
 import { Button, Mono } from "@/components/ui";
 import type { SessionMessageMode } from "@/lib/api-types";
 import { useApi } from "@/lib/auth";
-import { colors, radius, spacing, type } from "@/lib/theme";
+import { haptics } from "@/lib/haptics";
+import { radius, spacing, type } from "@/lib/theme";
+import { PALETTES, THEME_OPTIONS, type Palette } from "@/lib/palettes";
+import { makeStyles, useColors, useTheme } from "@/lib/theme-context";
 
 function Row({
   label,
@@ -23,6 +26,8 @@ function Row({
   /** Opens a web page rather than another screen. */
   external?: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -52,6 +57,8 @@ function Row({
  * own. Shows nothing until the setting loads; a failed save goes back to the stored value.
  */
 function SessionMessagesRow() {
+  const colors = useColors();
+  const styles = useStyles();
   const { api } = useApi();
   const [mode, setMode] = useState<SessionMessageMode | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,7 +109,71 @@ function SessionMessagesRow() {
   );
 }
 
+/** A small preview of a theme drawn in its own colors: page, a card line and the accent. */
+function ThemeSwatch({ palette }: { palette: Palette }) {
+  return (
+    <View style={[swatchStyles.frame, { backgroundColor: palette.background }]}>
+      <View style={[swatchStyles.line, { backgroundColor: palette.surfaceRaised, width: "70%" }]} />
+      <View style={[swatchStyles.line, { backgroundColor: palette.surfaceRaised, width: "45%" }]} />
+      <View style={[swatchStyles.dot, { backgroundColor: palette.accent }]} />
+    </View>
+  );
+}
+
+function ThemePicker() {
+  const colors = useColors();
+  const styles = useStyles();
+  const { preference, setPreference } = useTheme();
+  return (
+    <View style={styles.themeGrid}>
+      {THEME_OPTIONS.map((option) => {
+        const selected = option.id === preference;
+        return (
+          <Pressable
+            key={option.id}
+            accessibilityRole="radio"
+            accessibilityState={{ selected }}
+            accessibilityLabel={`${option.label} theme`}
+            onPress={() => {
+              haptics.select();
+              setPreference(option.id);
+            }}
+            style={({ pressed }) => [
+              styles.themeCard,
+              selected && { borderColor: colors.accent },
+              pressed && { backgroundColor: colors.surfacePressed },
+            ]}
+          >
+            {option.id === "system" ? (
+              <View style={swatchStyles.split}>
+                <View style={{ flex: 1 }}>
+                  <ThemeSwatch palette={PALETTES.light} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <ThemeSwatch palette={PALETTES.dark} />
+                </View>
+              </View>
+            ) : (
+              <ThemeSwatch palette={PALETTES[option.id]} />
+            )}
+            <View style={styles.themeText}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.themeLabel}>{option.label}</Text>
+                <Text style={styles.themeDescription} numberOfLines={1}>
+                  {option.description}
+                </Text>
+              </View>
+              {selected ? <Icon name="check" size={16} color={colors.accent} /> : null}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function SettingsScreen() {
+  const styles = useStyles();
   const { connection, signOut } = useApi();
   const sheet = useActionSheet();
   const host = new URL(connection.webOrigin).host;
@@ -111,6 +182,9 @@ export default function SettingsScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <Text style={styles.section}>Appearance</Text>
+      <ThemePicker />
+
       <Text style={styles.section}>Connection</Text>
       <View style={styles.card}>
         <Row label="Workspace" value={connection.appName} />
@@ -168,48 +242,91 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg, paddingBottom: 64 },
-  section: {
-    ...type.label,
-    color: colors.textMuted,
-    marginTop: spacing.xl,
-    marginBottom: spacing.sm,
-    marginLeft: spacing.xs,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.background },
+    content: { padding: spacing.lg, paddingBottom: 64 },
+    section: {
+      ...type.label,
+      color: colors.textMuted,
+      marginTop: spacing.xl,
+      marginBottom: spacing.sm,
+      marginLeft: spacing.xs,
+    },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+      overflow: "hidden",
+    },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      minHeight: 50,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    rowLabel: { ...type.callout, color: colors.text },
+    rowDetail: { ...type.caption, color: colors.textMuted, marginTop: 2 },
+    toggleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      minHeight: 50,
+    },
+    chevron: { marginLeft: "auto" },
+    themeGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+    themeCard: {
+      width: "48.5%",
+      flexGrow: 1,
+      padding: spacing.sm,
+      gap: spacing.sm,
+      borderRadius: radius.lg,
+      borderWidth: 1.5,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    themeText: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.xs,
+      paddingHorizontal: 2,
+    },
+    themeLabel: { ...type.subhead, fontWeight: "600", color: colors.text },
+    themeDescription: { ...type.caption, color: colors.textMuted },
+    footer: {
+      color: colors.textFaint,
+      fontSize: 12,
+      textAlign: "center",
+      marginTop: spacing.md,
+      lineHeight: 17,
+    },
+  })
+);
+
+/** Swatches draw in the theme they preview, not the active one, so their styles are fixed. */
+const swatchStyles = StyleSheet.create({
+  frame: {
+    height: 56,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    gap: 5,
+    justifyContent: "center",
     overflow: "hidden",
   },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    minHeight: 50,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  rowLabel: { ...type.callout, color: colors.text },
-  rowDetail: { ...type.caption, color: colors.textMuted, marginTop: 2 },
-  toggleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    minHeight: 50,
-  },
-  chevron: { marginLeft: "auto" },
-  footer: {
-    color: colors.textFaint,
-    fontSize: 12,
-    textAlign: "center",
-    marginTop: spacing.md,
-    lineHeight: 17,
+  split: { flexDirection: "row", borderRadius: radius.md, overflow: "hidden" },
+  line: { height: 7, borderRadius: radius.pill },
+  dot: {
+    position: "absolute",
+    right: spacing.sm,
+    bottom: spacing.sm,
+    width: 12,
+    height: 12,
+    borderRadius: radius.pill,
   },
 });

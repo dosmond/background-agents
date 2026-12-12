@@ -4,7 +4,8 @@ import { LayoutAnimation, Pressable, StyleSheet, Text, View } from "react-native
 import { Icon } from "@/components/icons";
 import { InlineSpinner, Mono, StatusDot } from "@/components/ui";
 import { haptics } from "@/lib/haptics";
-import { colors, radius, spacing, type } from "@/lib/theme";
+import { radius, spacing, type } from "@/lib/theme";
+import { makeStyles, useColors } from "@/lib/theme-context";
 import { workSummary, type ToolItem, type WorkRow } from "@/lib/timeline";
 import { outputPreview } from "@/lib/tool-labels";
 
@@ -14,6 +15,8 @@ function animateNextLayout() {
 
 /** One call in an expanded work row: name and short label; tap to see the head of its output. */
 export function ToolCallRow({ tool }: { tool: ToolItem }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   const tone = tool.status === "running" ? "running" : tool.status === "error" ? "danger" : "muted";
   const preview = open && tool.output ? outputPreview(tool.output) : null;
@@ -57,6 +60,8 @@ export function ToolCallRow({ tool }: { tool: ToolItem }) {
  * and a count of finished ones while it runs. Tap to list every call.
  */
 export function WorkRowView({ row }: { row: WorkRow }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   return (
     <View style={styles.work}>
@@ -114,41 +119,43 @@ export function WorkRowView({ row }: { row: WorkRow }) {
   );
 }
 
-const styles = StyleSheet.create({
-  work: { gap: spacing.xs, marginHorizontal: -spacing.sm },
-  workHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    minHeight: 36,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.md,
-  },
-  workHeaderPressed: { backgroundColor: colors.surface },
-  workText: { ...type.footnote, color: colors.textMuted },
-  workCurrentName: { ...type.footnote, color: colors.text, fontWeight: "600" },
-  workCount: { ...type.caption, color: colors.textFaint, fontVariant: ["tabular-nums"] },
-  workFailed: { ...type.footnote, color: colors.diffRemoveText },
-  workList: {
-    borderLeftWidth: 1,
-    borderLeftColor: colors.border,
-    marginLeft: spacing.sm + 7,
-    paddingLeft: spacing.md,
-    gap: 2,
-    marginBottom: spacing.xs,
-  },
-  toolCall: { paddingVertical: 6, gap: spacing.xs },
-  toolHeader: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  toolName: { ...type.caption, color: colors.textMuted, fontWeight: "600" },
-  toolLabel: { flex: 1, fontSize: 12 },
-  toolOutput: {
-    backgroundColor: colors.codeBackground,
-    borderRadius: radius.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.sm,
-    gap: spacing.xs,
-  },
-  toolOutputText: { fontSize: 11, lineHeight: 15 },
-  toolOutputMore: { ...type.caption, color: colors.textFaint },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    work: { gap: spacing.xs, marginHorizontal: -spacing.sm },
+    workHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      minHeight: 36,
+      paddingHorizontal: spacing.sm,
+      borderRadius: radius.md,
+    },
+    workHeaderPressed: { backgroundColor: colors.surface },
+    workText: { ...type.footnote, color: colors.textMuted },
+    workCurrentName: { ...type.footnote, color: colors.text, fontWeight: "600" },
+    workCount: { ...type.caption, color: colors.textFaint, fontVariant: ["tabular-nums"] },
+    workFailed: { ...type.footnote, color: colors.diffRemoveText },
+    workList: {
+      borderLeftWidth: 1,
+      borderLeftColor: colors.border,
+      marginLeft: spacing.sm + 7,
+      paddingLeft: spacing.md,
+      gap: 2,
+      marginBottom: spacing.xs,
+    },
+    toolCall: { paddingVertical: 6, gap: spacing.xs },
+    toolHeader: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+    toolName: { ...type.caption, color: colors.textMuted, fontWeight: "600" },
+    toolLabel: { flex: 1, fontSize: 12 },
+    toolOutput: {
+      backgroundColor: colors.codeBackground,
+      borderRadius: radius.sm,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      padding: spacing.sm,
+      gap: spacing.xs,
+    },
+    toolOutputText: { fontSize: 11, lineHeight: 15 },
+    toolOutputMore: { ...type.caption, color: colors.textFaint },
+  })
+);

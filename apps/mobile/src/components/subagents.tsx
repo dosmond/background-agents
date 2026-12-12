@@ -12,7 +12,8 @@ import {
   SUBAGENT_STATUS_LABELS,
   type SubagentEntry,
 } from "@/lib/subagents";
-import { colors, radius, spacing } from "@/lib/theme";
+import { radius, spacing } from "@/lib/theme";
+import { makeStyles } from "@/lib/theme-context";
 
 /** How wide a chip's title grows before it is cut with an ellipsis. */
 const CHIP_MAX_WIDTH = 180;
@@ -37,6 +38,7 @@ function SubagentChip({
   entry: SubagentEntry;
   now: number;
 }) {
+  const styles = useStyles();
   const running = entry.status === "running";
   const elapsed = subagentElapsedMs(entry, now);
   const detail = [
@@ -70,6 +72,7 @@ function SubagentChip({
 }
 
 function ChildChip({ child }: { child: ChildSessionSummary }) {
+  const styles = useStyles();
   const running = child.status === "active";
   // A child without a kind predates kinds and is owned by the agent.
   const owner = child.childKind === "handoff" ? "yours" : "owned by the agent";
@@ -105,6 +108,7 @@ export function SubagentStrip({
   subagents: readonly SubagentEntry[];
   childSessions: readonly ChildSessionSummary[];
 }) {
+  const styles = useStyles();
   const anyRunning = subagents.some((entry) => entry.status === "running");
   const now = useNow(anyRunning);
   if (subagents.length === 0 && childSessions.length === 0) return null;
@@ -136,25 +140,27 @@ export function SubagentStrip({
   );
 }
 
-const styles = StyleSheet.create({
-  stripContainer: { marginHorizontal: -spacing.lg, flexGrow: 0 },
-  strip: { paddingHorizontal: spacing.lg, gap: spacing.sm, alignItems: "center" },
-  summary: { color: colors.textFaint, fontSize: 12, fontWeight: "600" },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  chipPressed: { backgroundColor: colors.surfaceRaised },
-  childChip: { borderStyle: "dashed" },
-  childMarker: { color: colors.textFaint, fontSize: 12 },
-  chipTitle: { color: colors.text, fontSize: 12, fontWeight: "600", maxWidth: CHIP_MAX_WIDTH },
-  chipTitleDone: { color: colors.textMuted },
-  chipDetail: { color: colors.textFaint, fontSize: 11, fontVariant: ["tabular-nums"] },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    stripContainer: { marginHorizontal: -spacing.lg, flexGrow: 0 },
+    strip: { paddingHorizontal: spacing.lg, gap: spacing.sm, alignItems: "center" },
+    summary: { color: colors.textFaint, fontSize: 12, fontWeight: "600" },
+    chip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    chipPressed: { backgroundColor: colors.surfaceRaised },
+    childChip: { borderStyle: "dashed" },
+    childMarker: { color: colors.textFaint, fontSize: 12 },
+    chipTitle: { color: colors.text, fontSize: 12, fontWeight: "600", maxWidth: CHIP_MAX_WIDTH },
+    chipTitleDone: { color: colors.textMuted },
+    chipDetail: { color: colors.textFaint, fontSize: 11, fontVariant: ["tabular-nums"] },
+  })
+);

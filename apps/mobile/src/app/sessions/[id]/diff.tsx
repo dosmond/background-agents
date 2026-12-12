@@ -13,32 +13,37 @@ import {
   type DiffLine,
 } from "@/lib/diff";
 import { haptics } from "@/lib/haptics";
-import { colors, fonts, radius, spacing, type } from "@/lib/theme";
+import { fonts, radius, spacing, type, type Palette } from "@/lib/theme";
+import { makeStyles, useColors } from "@/lib/theme-context";
 
 const GUTTER_WIDTH = 44;
 
-const ROW_STYLES = {
-  add: {
-    background: colors.diffAdd,
-    gutter: colors.diffAddGutter,
-    marker: "+",
-    markerColor: colors.diffAddText,
-  },
-  remove: {
-    background: colors.diffRemove,
-    gutter: colors.diffRemoveGutter,
-    marker: "−",
-    markerColor: colors.diffRemoveText,
-  },
-  context: {
-    background: "transparent",
-    gutter: "transparent",
-    marker: " ",
-    markerColor: colors.textFaint,
-  },
-} as const;
+function rowStyles(colors: Palette) {
+  return {
+    add: {
+      background: colors.diffAdd,
+      gutter: colors.diffAddGutter,
+      marker: "+",
+      markerColor: colors.diffAddText,
+    },
+    remove: {
+      background: colors.diffRemove,
+      gutter: colors.diffRemoveGutter,
+      marker: "−",
+      markerColor: colors.diffRemoveText,
+    },
+    context: {
+      background: "transparent",
+      gutter: "transparent",
+      marker: " ",
+      markerColor: colors.textFaint,
+    },
+  } as const;
+}
 
 function Row({ line, wrap }: { line: DiffLine; wrap: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
   if (line.kind === "hunk") {
     return (
       <View style={styles.hunk}>
@@ -51,7 +56,7 @@ function Row({ line, wrap }: { line: DiffLine; wrap: boolean }) {
   if (line.kind === "meta") {
     return <Text style={styles.meta}>{line.text}</Text>;
   }
-  const style = ROW_STYLES[line.kind];
+  const style = rowStyles(colors)[line.kind];
   // One number column: a removed line has only its old number, every other line its new one.
   const number = line.kind === "remove" ? line.oldNumber : line.newNumber;
   return (
@@ -64,6 +69,8 @@ function Row({ line, wrap }: { line: DiffLine; wrap: boolean }) {
 }
 
 export default function DiffScreen() {
+  const colors = useColors();
+  const styles = useStyles();
   const { id, revisionId, fileId, path } = useLocalSearchParams<{
     id: string;
     revisionId: string;
@@ -185,62 +192,64 @@ export default function DiffScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.codeBackground },
-  fileHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  directory: { fontFamily: fonts.mono, fontSize: 11, color: colors.textFaint },
-  fileName: { ...type.headline, fontFamily: fonts.mono, fontSize: 14, color: colors.text },
-  wrapToggle: {
-    paddingHorizontal: 12,
-    height: 30,
-    borderRadius: radius.pill,
-    justifyContent: "center",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-  },
-  wrapToggleOn: { backgroundColor: colors.accentTint, borderColor: colors.accent },
-  wrapToggleText: { ...type.label, color: colors.textMuted },
-  row: { flexDirection: "row", paddingRight: spacing.lg },
-  number: {
-    width: GUTTER_WIDTH,
-    textAlign: "right",
-    color: colors.textFaint,
-    fontFamily: fonts.mono,
-    fontSize: 11,
-    lineHeight: 20,
-    paddingRight: 8,
-  },
-  marker: {
-    width: 16,
-    textAlign: "center",
-    fontFamily: fonts.mono,
-    fontSize: 12.5,
-    lineHeight: 20,
-  },
-  code: { fontFamily: fonts.mono, fontSize: 12.5, lineHeight: 20, color: colors.text },
-  codeWrapped: { flex: 1 },
-  hunk: {
-    paddingLeft: GUTTER_WIDTH + 16,
-    paddingRight: spacing.lg,
-    paddingVertical: 7,
-    marginTop: spacing.xs,
-    backgroundColor: colors.infoTint,
-  },
-  hunkText: { fontFamily: fonts.mono, fontSize: 11.5, color: colors.diffHunk },
-  meta: {
-    color: colors.textFaint,
-    fontFamily: fonts.mono,
-    fontSize: 11,
-    lineHeight: 18,
-    paddingLeft: GUTTER_WIDTH + 16,
-  },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.codeBackground },
+    fileHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+      backgroundColor: colors.background,
+    },
+    directory: { fontFamily: fonts.mono, fontSize: 11, color: colors.textFaint },
+    fileName: { ...type.headline, fontFamily: fonts.mono, fontSize: 14, color: colors.text },
+    wrapToggle: {
+      paddingHorizontal: 12,
+      height: 30,
+      borderRadius: radius.pill,
+      justifyContent: "center",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+    },
+    wrapToggleOn: { backgroundColor: colors.accentTint, borderColor: colors.accent },
+    wrapToggleText: { ...type.label, color: colors.textMuted },
+    row: { flexDirection: "row", paddingRight: spacing.lg },
+    number: {
+      width: GUTTER_WIDTH,
+      textAlign: "right",
+      color: colors.textFaint,
+      fontFamily: fonts.mono,
+      fontSize: 11,
+      lineHeight: 20,
+      paddingRight: 8,
+    },
+    marker: {
+      width: 16,
+      textAlign: "center",
+      fontFamily: fonts.mono,
+      fontSize: 12.5,
+      lineHeight: 20,
+    },
+    code: { fontFamily: fonts.mono, fontSize: 12.5, lineHeight: 20, color: colors.text },
+    codeWrapped: { flex: 1 },
+    hunk: {
+      paddingLeft: GUTTER_WIDTH + 16,
+      paddingRight: spacing.lg,
+      paddingVertical: 7,
+      marginTop: spacing.xs,
+      backgroundColor: colors.infoTint,
+    },
+    hunkText: { fontFamily: fonts.mono, fontSize: 11.5, color: colors.diffHunk },
+    meta: {
+      color: colors.textFaint,
+      fontFamily: fonts.mono,
+      fontSize: 11,
+      lineHeight: 18,
+      paddingLeft: GUTTER_WIDTH + 16,
+    },
+  })
+);

@@ -15,20 +15,24 @@ import {
 
 import { Icon, type IconName } from "@/components/icons";
 import { haptics } from "@/lib/haptics";
-import { colors, fonts, MIN_TAP_TARGET, radius, spacing, type } from "@/lib/theme";
+import { fonts, MIN_TAP_TARGET, radius, spacing, type, type Palette } from "@/lib/theme";
+import { makeStyles, useColors } from "@/lib/theme-context";
 
-const TONE_COLORS = {
-  running: colors.running,
-  success: colors.success,
-  danger: colors.danger,
-  muted: colors.textFaint,
-  info: colors.info,
-} as const;
+export type Tone = "running" | "success" | "danger" | "muted" | "info";
 
-export type Tone = keyof typeof TONE_COLORS;
+export function toneColor(tone: Tone, colors: Palette): string {
+  return {
+    running: colors.running,
+    success: colors.success,
+    danger: colors.danger,
+    muted: colors.textFaint,
+    info: colors.info,
+  }[tone];
+}
 
 /** A status dot; a running dot pulses. */
 export function StatusDot({ tone, size = 8 }: { tone: Tone; size?: number }) {
+  const colors = useColors();
   const opacity = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     if (tone !== "running") {
@@ -50,7 +54,7 @@ export function StatusDot({ tone, size = 8 }: { tone: Tone; size?: number }) {
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: TONE_COLORS[tone],
+        backgroundColor: toneColor(tone, colors),
         opacity,
       }}
     />
@@ -58,19 +62,27 @@ export function StatusDot({ tone, size = 8 }: { tone: Tone; size?: number }) {
 }
 
 /** A small spinner sized to sit in a line of text, in the running color. */
-export function InlineSpinner({ color = colors.running }: { color?: string }) {
+export function InlineSpinner({ color: colorProp }: { color?: string }) {
+  const styles = useStyles();
+  const colors = useColors();
+  const color = colorProp ?? colors.running;
   return <ActivityIndicator size="small" color={color} style={styles.inlineSpinner} />;
 }
 
 export function Pill({ children, tone = "muted" }: { children: ReactNode; tone?: Tone }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View
-      style={[styles.pill, { borderColor: tone === "muted" ? colors.border : TONE_COLORS[tone] }]}
+      style={[
+        styles.pill,
+        { borderColor: tone === "muted" ? colors.border : toneColor(tone, colors) },
+      ]}
     >
       <Text
         style={[
           styles.pillText,
-          { color: tone === "muted" ? colors.textMuted : TONE_COLORS[tone] },
+          { color: tone === "muted" ? colors.textMuted : toneColor(tone, colors) },
         ]}
       >
         {children}
@@ -96,6 +108,8 @@ export function Button({
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const background =
     variant === "primary"
       ? colors.accent
@@ -136,7 +150,7 @@ export function IconButton({
   icon,
   label,
   onPress,
-  color = colors.text,
+  color: colorProp,
   size = 20,
   filled,
   disabled,
@@ -151,6 +165,9 @@ export function IconButton({
   filled?: boolean;
   disabled?: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
+  const color = colorProp ?? colors.text;
   return (
     <Pressable
       accessibilityRole="button"
@@ -187,6 +204,8 @@ export function Chip({
   /** Extra content after the label, such as diff counts. */
   trailing?: ReactNode;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -226,6 +245,7 @@ export function Segmented<T extends string>({
   onChange(value: T): void;
   style?: StyleProp<ViewStyle>;
 }) {
+  const styles = useStyles();
   return (
     <View style={[styles.segment, style]} accessibilityRole="tablist">
       {options.map((option) => {
@@ -263,6 +283,8 @@ export function DiffCounts({
   deletions: number;
   style?: StyleProp<TextStyle>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   if (!additions && !deletions) return null;
   return (
     <Text style={[styles.diffCounts, style]}>
@@ -282,6 +304,7 @@ export function Mono({
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
 }) {
+  const styles = useStyles();
   return (
     <Text style={[styles.mono, style]} numberOfLines={numberOfLines}>
       {children}
@@ -299,6 +322,7 @@ export function Skeleton({
   height?: number;
   style?: StyleProp<ViewStyle>;
 }) {
+  const colors = useColors();
   const opacity = useRef(new Animated.Value(0.5)).current;
   useEffect(() => {
     const loop = Animated.loop(
@@ -322,6 +346,7 @@ export function Skeleton({
 
 /** Skeleton rows shaped like a list of two-line rows, for a list's first load. */
 export function SkeletonRows({ count = 6, inset = 44 }: { count?: number; inset?: number }) {
+  const styles = useStyles();
   return (
     <View accessibilityLabel="Loading" accessible>
       {Array.from({ length: count }, (_, index) => (
@@ -345,6 +370,8 @@ export function EmptyState({
   icon?: IconName;
   action?: ReactNode;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.empty}>
       {icon ? (
@@ -370,6 +397,8 @@ export function ErrorBanner({
   onDismiss?(): void;
   style?: StyleProp<ViewStyle>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={[styles.errorBanner, style]} accessibilityRole="alert">
       <Icon name="error" size={18} color={colors.diffRemoveText} />
@@ -394,6 +423,7 @@ export function ErrorBanner({
 }
 
 export function SectionHeader({ title, count }: { title: string; count?: number }) {
+  const styles = useStyles();
   return (
     <View style={styles.sectionHeader} accessibilityRole="header">
       <Text style={styles.sectionTitle}>{title}</Text>
@@ -410,6 +440,7 @@ export function ChipRow({
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
+  const styles = useStyles();
   return (
     <ScrollView
       horizontal
@@ -423,102 +454,104 @@ export function ChipRow({
   );
 }
 
-const styles = StyleSheet.create({
-  inlineSpinner: { width: 14, height: 14, transform: [{ scale: 0.75 }] },
-  pill: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
-  pillText: { fontSize: 11, fontWeight: "600" },
-  button: {
-    minHeight: 48,
-    borderRadius: radius.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-  },
-  buttonText: { ...type.headline },
-  iconButton: {
-    width: MIN_TAP_TARGET - 4,
-    height: MIN_TAP_TARGET - 4,
-    borderRadius: radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  iconButtonFilled: {
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-  },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    minHeight: 36,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-  },
-  chipSelected: { backgroundColor: colors.accentTint, borderColor: colors.accent },
-  chipText: { ...type.label, color: colors.text },
-  chipRow: { gap: spacing.sm, paddingHorizontal: spacing.lg, alignItems: "center" },
-  segment: {
-    flexDirection: "row",
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: 3,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  segmentItem: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    minHeight: 34,
-    borderRadius: radius.sm + 1,
-  },
-  segmentItemActive: { backgroundColor: colors.surfacePressed },
-  segmentText: { ...type.label, color: colors.textMuted },
-  segmentTextActive: { color: colors.text },
-  diffCounts: { fontFamily: fonts.mono, fontSize: 12, fontVariant: ["tabular-nums"] },
-  mono: { fontFamily: fonts.mono, fontSize: 12, color: colors.textMuted },
-  skeletonRow: { gap: 8, paddingVertical: 14, paddingRight: spacing.lg },
-  empty: { alignItems: "center", padding: spacing.xl, gap: spacing.sm, marginTop: 56 },
-  emptyIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.surface,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: spacing.xs,
-  },
-  emptyTitle: { ...type.headline, color: colors.text, textAlign: "center" },
-  emptyDetail: { ...type.subhead, color: colors.textMuted, textAlign: "center", maxWidth: 300 },
-  errorBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    backgroundColor: colors.dangerTint,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    margin: spacing.lg,
-  },
-  errorText: { ...type.subhead, flex: 1, color: colors.diffRemoveText },
-  errorAction: { ...type.label, color: colors.diffRemoveText, textDecorationLine: "underline" },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.xs,
-    backgroundColor: colors.background,
-  },
-  sectionTitle: { ...type.label, color: colors.textMuted },
-  sectionCount: { ...type.caption, color: colors.textFaint },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    inlineSpinner: { width: 14, height: 14, transform: [{ scale: 0.75 }] },
+    pill: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
+    pillText: { fontSize: 11, fontWeight: "600" },
+    button: {
+      minHeight: 48,
+      borderRadius: radius.lg,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+    },
+    buttonText: { ...type.headline },
+    iconButton: {
+      width: MIN_TAP_TARGET - 4,
+      height: MIN_TAP_TARGET - 4,
+      borderRadius: radius.pill,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    iconButtonFilled: {
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+    },
+    chip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      minHeight: 36,
+      paddingHorizontal: 14,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+    },
+    chipSelected: { backgroundColor: colors.accentTint, borderColor: colors.accent },
+    chipText: { ...type.label, color: colors.text },
+    chipRow: { gap: spacing.sm, paddingHorizontal: spacing.lg, alignItems: "center" },
+    segment: {
+      flexDirection: "row",
+      backgroundColor: colors.surface,
+      borderRadius: radius.md,
+      padding: 3,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    segmentItem: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      minHeight: 34,
+      borderRadius: radius.sm + 1,
+    },
+    segmentItemActive: { backgroundColor: colors.surfacePressed },
+    segmentText: { ...type.label, color: colors.textMuted },
+    segmentTextActive: { color: colors.text },
+    diffCounts: { fontFamily: fonts.mono, fontSize: 12, fontVariant: ["tabular-nums"] },
+    mono: { fontFamily: fonts.mono, fontSize: 12, color: colors.textMuted },
+    skeletonRow: { gap: 8, paddingVertical: 14, paddingRight: spacing.lg },
+    empty: { alignItems: "center", padding: spacing.xl, gap: spacing.sm, marginTop: 56 },
+    emptyIcon: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: colors.surface,
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: spacing.xs,
+    },
+    emptyTitle: { ...type.headline, color: colors.text, textAlign: "center" },
+    emptyDetail: { ...type.subhead, color: colors.textMuted, textAlign: "center", maxWidth: 300 },
+    errorBanner: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      backgroundColor: colors.dangerTint,
+      borderRadius: radius.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 10,
+      margin: spacing.lg,
+    },
+    errorText: { ...type.subhead, flex: 1, color: colors.diffRemoveText },
+    errorAction: { ...type.label, color: colors.diffRemoveText, textDecorationLine: "underline" },
+    sectionHeader: {
+      flexDirection: "row",
+      alignItems: "baseline",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.xl,
+      paddingBottom: spacing.xs,
+      backgroundColor: colors.background,
+    },
+    sectionTitle: { ...type.label, color: colors.textMuted },
+    sectionCount: { ...type.caption, color: colors.textFaint },
+  })
+);

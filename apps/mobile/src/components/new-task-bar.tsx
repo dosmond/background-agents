@@ -5,7 +5,8 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { Icon } from "@/components/icons";
 import { haptics } from "@/lib/haptics";
-import { colors, radius, spacing, type } from "@/lib/theme";
+import { radius, spacing, type } from "@/lib/theme";
+import { makeStyles, useColors } from "@/lib/theme-context";
 
 /** How tall the bar and its fade are above the safe area; lists pad their end by this much. */
 export const NEW_TASK_BAR_HEIGHT = 92;
@@ -16,6 +17,8 @@ export const NEW_TASK_BAR_HEIGHT = 92;
  * under a fade so rows never end abruptly at the bar's edge.
  */
 export function NewTaskBar() {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const open = () => {
     haptics.tap();
@@ -54,39 +57,41 @@ export function NewTaskBar() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xl,
-  },
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    minHeight: 52,
-    paddingLeft: 7,
-    paddingRight: spacing.lg,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-    shadowColor: "#000",
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 8,
-  },
-  plus: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  placeholder: { ...type.body, flex: 1, color: colors.textFaint },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    container: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.xl,
+    },
+    bar: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      minHeight: 52,
+      paddingLeft: 7,
+      paddingRight: spacing.lg,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+      shadowColor: "#000",
+      shadowOpacity: 0.4,
+      shadowRadius: 16,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 8,
+    },
+    plus: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: colors.accent,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    placeholder: { ...type.body, flex: 1, color: colors.textFaint },
+  })
+);

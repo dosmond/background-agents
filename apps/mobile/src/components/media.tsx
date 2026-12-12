@@ -6,7 +6,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ZoomableImage } from "@/components/zoomable-image";
 import { useApi } from "@/lib/auth";
-import { colors, radius, spacing } from "@/lib/theme";
+import { radius, spacing } from "@/lib/theme";
+import { makeStyles } from "@/lib/theme-context";
 import type { TimelineItem } from "@/lib/timeline";
 
 export type MediaItem = Extract<TimelineItem, { kind: "media" }>;
@@ -21,6 +22,7 @@ export function MediaCard({
   item: MediaItem;
   onPress(): void;
 }) {
+  const styles = useStyles();
   const { api } = useApi();
   const [failed, setFailed] = useState(false);
   const isVideo = item.mediaType === "video";
@@ -69,6 +71,7 @@ export function MediaViewer({
   item: MediaItem;
   onClose(): void;
 }) {
+  const styles = useStyles();
   const { api } = useApi();
   const insets = useSafeAreaInsets();
 
@@ -92,36 +95,38 @@ export function MediaViewer({
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    overflow: "hidden",
-  },
-  preview: {
-    aspectRatio: 16 / 10,
-    backgroundColor: colors.codeBackground,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.sm,
-  },
-  play: { color: colors.text, fontSize: 28 },
-  hint: { color: colors.textFaint, fontSize: 12 },
-  caption: {
-    color: colors.textMuted,
-    fontSize: 13,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  viewer: { flex: 1, backgroundColor: colors.background },
-  viewerHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    padding: spacing.lg,
-  },
-  viewerCaption: { flex: 1, color: colors.text, fontSize: 14 },
-  close: { color: colors.textMuted, fontSize: 20 },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: "hidden",
+    },
+    preview: {
+      aspectRatio: 16 / 10,
+      backgroundColor: colors.codeBackground,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: spacing.sm,
+    },
+    play: { color: colors.text, fontSize: 28 },
+    hint: { color: colors.textFaint, fontSize: 12 },
+    caption: {
+      color: colors.textMuted,
+      fontSize: 13,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    viewer: { flex: 1, backgroundColor: colors.background },
+    viewerHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      padding: spacing.lg,
+    },
+    viewerCaption: { flex: 1, color: colors.text, fontSize: 14 },
+    close: { color: colors.textMuted, fontSize: 20 },
+  })
+);
