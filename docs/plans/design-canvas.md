@@ -186,19 +186,22 @@ The write routes use `SCM_AGNOSTIC_SANDBOX_FALLBACK_ROUTE` with `requireSession(
 same shape `POST /sessions/:id/media` uses, since a canvas has nothing to do with the source control
 provider. `PUT` answers `404` for a board that is not on the canvas and never creates one.
 
-`POST /canvas/comments` takes `{ boardId, boardVersion, anchor, body }`. The handler checks the
+`POST /canvas/comments` takes `{ boardId, boardVersion, anchor, body, model?, reasoningEffort? }`;
+the model fields are the composer's current selection, as a prompt carries. The handler checks the
 board exists, builds the message with `formatCanvasComment`, enqueues it through the same path a
-prompt takes, and stores the comment with the resulting message id. If the session cannot take a
-message, nothing is stored and the route answers with the same error a prompt would get.
+prompt takes with source `web`, then stores the comment with the resulting message id. The prompt
+path refuses before it creates a message, so when the session cannot take one nothing is stored and
+the route answers with the same status and code a prompt would get.
 
 ### Live updates
 
 One new server message, `{ type: "canvas_changed" }`, is broadcast after any board or comment write.
 The web client handles it the way it handles `diff_state_changed`: `swrKeysToRevalidate` returns
 `/api/sessions/:id/canvas`, and the summaries refetch. Board HTML is cached by board id and version,
-so only boards whose version moved are fetched again. The reducer's `default` branch already ignores
-message types it does not know. The mobile app has no socket and refetches the canvas with its
-existing session polling.
+so only boards whose version moved are fetched again. The message is added to the shared
+`serverMessageUnionSchema`, which the web client checks every socket message against. The
+`subscribed` case revalidates the canvas key as well, so a reconnect catches up. The mobile app has
+no socket and refetches the canvas with its existing session polling.
 
 ### Agent tools — `packages/sandbox-runtime/.../harness/tools.py`
 
@@ -226,7 +229,8 @@ drawing guide:
   whose hash the page reads on load.
 - One board per screen or state, named for what it shows. Put boards meant to be compared in one
   row.
-- Write board files outside the repository checkout so they are never committed.
+- Write board files in the canvas scratch directory, which the description names from the runtime's
+  `scratch_dir()`, so they are never committed.
 - To change a board, edit its file and save it again with its id.
 - Draw on the canvas only when asked for a mockup or a visual exploration, or after offering one.
 
@@ -250,11 +254,21 @@ drawing guide:
 routes under `app/api/sessions/[id]/canvas/` proxy the control-plane routes, as the media routes do.
 Whether the pane is open, and its width, are remembered per browser.
 
+The pane is resized with `react-resizable-panels`, which the session page already uses for the
+terminal. Play is a full-window Radix `Dialog`, like the media lightbox. New icons go in
+`components/ui/icons.tsx`. `lib/timeline-items.ts` keeps canvas cards out of grouped tool rows and
+collapsed work groups, as it does for question cards, so each one stays visible.
+
 ### Mobile — `apps/mobile`
 
 - `react-native-webview`, added with `npx expo install`. It contains native code, so this ships in a
-  new build, not an over-the-air update. Its API is checked against the Expo SDK version in
-  `package.json` before use, as `apps/mobile/AGENTS.md` requires.
+  new build, not an over-the-air update. The app `version` is raised in `app.json` and
+  `package.json`, because the update channel follows it and builds without the module must not
+  receive this code. Its API is checked against the Expo SDK version in `package.json` before use,
+  as `apps/mobile/AGENTS.md` requires.
+- The app calls the control plane directly with a personal access token, so the two `GET` canvas
+  routes join the token-accepted list in `packages/control-plane/README.md` and the test that pins
+  it.
 - `src/lib/canvas.ts` (mirrored contracts), API methods in `src/lib/api.ts`, and a `canvas` item
   kind in `src/lib/timeline.ts`.
 - `src/components/canvas-card.tsx` for the conversation, `src/app/sessions/[id]/canvas.tsx` for the
