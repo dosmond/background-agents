@@ -8,6 +8,8 @@ The forwarder therefore ends such a connection itself.
 """
 
 import asyncio
+import gc
+from collections.abc import Iterator
 from unittest.mock import AsyncMock
 
 import pytest
@@ -20,6 +22,20 @@ from tests.event_forwarder_fakes import (
     settle,
     wedged_ws,
 )
+
+
+@pytest.fixture(autouse=True)
+def no_collection_pause() -> Iterator[None]:
+    """These tests assert wall-clock budgets of tens of milliseconds. A full
+    collection of the suite's heap takes longer than that, and which test it
+    lands in moves whenever the suite changes. Collect first, then keep the
+    collector out of the measured window."""
+    gc.collect()
+    gc.disable()
+    try:
+        yield
+    finally:
+        gc.enable()
 
 
 class TestDirectSendRetirement:
