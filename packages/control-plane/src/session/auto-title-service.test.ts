@@ -78,7 +78,7 @@ describe("SessionAutoTitleService", () => {
     expect(h.generateTitle).not.toHaveBeenCalled();
   });
 
-  it("starts one request while another is in flight, and allows a retry after it settles", async () => {
+  it("starts one request while another is in flight, and writes the fallback without asking again", async () => {
     let resolveFirst!: (title: string | null) => void;
     const h = makeHarness({
       generateTitle: () =>
@@ -97,7 +97,94 @@ describe("SessionAutoTitleService", () => {
     await h.backgroundTasks.settle();
     h.service.offerPromptTitle("Third prompt");
 
-    expect(h.generateTitle).toHaveBeenCalledTimes(2);
-    expect(h.generateTitle).toHaveBeenLastCalledWith("Third prompt");
+    expect(h.generateTitle).toHaveBeenCalledTimes(1);
+    expect(h.applyTitleIfUnset.mock.calls).toEqual([["First prompt"], ["Third prompt"]]);
+  });
+
+  describe("first prompt", () => {
+    it("applies the generated title in the background, before any turn settles", async () => {
+      const h = makeHarness();
+
+      h.service.offerFirstPromptTitle("Fix the flaky login test");
+
+      expect(h.backgroundTasks.submissions.map((s) => s.name)).toEqual(["session_title.auto"]);
+      await h.backgroundTasks.settle();
+      expect(h.generateTitle).toHaveBeenCalledExactlyOnceWith("Fix the flaky login test");
+      expect(h.applyTitleIfUnset).toHaveBeenCalledExactlyOnceWith("Generated title");
+    });
+
+    it("does nothing when the session already has a title, such as a manual one", async () => {
+      const h = makeHarness({ titleUnset: false });
+
+      h.service.offerFirstPromptTitle("Fix the flaky login test");
+      await h.backgroundTasks.settle();
+
+      expect(h.generateTitle).not.toHaveBeenCalled();
+      expect(h.applyTitleIfUnset).not.toHaveBeenCalled();
+    });
+
+    it("writes no prompt-text title itself when generation yields none", async () => {
+      const h = makeHarness({ generateTitle: async () => null });
+
+      h.service.offerFirstPromptTitle("Fix the flaky login test");
+      await h.backgroundTasks.settle();
+
+      expect(h.applyTitleIfUnset).not.toHaveBeenCalled();
+    });
+
+    it("lets the settled turn fall back to the prompt text without generating twice", async () => {
+      const h = makeHarness({ generateTitle: async () => null });
+
+      h.service.offerFirstPromptTitle("Fix the flaky login test");
+      await h.backgroundTasks.settle();
+      h.service.offerPromptTitle("Fix the flaky login test");
+      await h.backgroundTasks.settle();
+
+      expect(h.generateTitle).toHaveBeenCalledTimes(1);
+      expect(h.applyTitleIfUnset).toHaveBeenCalledExactlyOnceWith("Fix the flaky login test");
+    });
+
+    it("does not generate again when the turn settles after the title landed", async () => {
+      const h = makeHarness();
+
+      h.service.offerFirstPromptTitle("Fix the flaky login test");
+      await h.backgroundTasks.settle();
+      h.service.offerPromptTitle("Fix the flaky login test");
+      await h.backgroundTasks.settle();
+
+      expect(h.generateTitle).toHaveBeenCalledTimes(1);
+      expect(h.applyTitleIfUnset).toHaveBeenCalledExactlyOnceWith("Generated title");
+    });
+
+    it("hands the fallback to a request still in flight when the turn settles first", async () => {
+      let resolveTitle!: (title: string | null) => void;
+      const h = makeHarness({
+        generateTitle: () =>
+          new Promise((resolve) => {
+            resolveTitle = resolve;
+          }),
+      });
+
+      h.service.offerFirstPromptTitle("Fix the flaky login test");
+      h.service.offerPromptTitle("Fix the flaky login test");
+      expect(h.applyTitleIfUnset).not.toHaveBeenCalled();
+      resolveTitle(null);
+      await h.backgroundTasks.settle();
+
+      expect(h.generateTitle).toHaveBeenCalledTimes(1);
+      expect(h.applyTitleIfUnset).toHaveBeenCalledExactlyOnceWith("Fix the flaky login test");
+    });
+
+    it("starts only one request when offered again", async () => {
+      const h = makeHarness({ generateTitle: async () => null });
+
+      h.service.offerFirstPromptTitle("First");
+      h.service.offerFirstPromptTitle("First");
+      await h.backgroundTasks.settle();
+      h.service.offerFirstPromptTitle("First");
+      await h.backgroundTasks.settle();
+
+      expect(h.generateTitle).toHaveBeenCalledTimes(1);
+    });
   });
 });

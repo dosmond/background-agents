@@ -184,6 +184,8 @@ function buildQueue(
     createMessageWithAttachments: vi.fn(),
     createEvent: vi.fn(),
     getPendingOrProcessingCount: vi.fn(() => 1),
+    // Messages already stored before an insert; most tests prompt a session that has some.
+    getMessageCount: vi.fn(() => 1),
     getMessageByClientRequestId: vi.fn(() => null as MessageRow | null),
     admitAutofixMessage: vi.fn<MessageRepository["admitAutofixMessage"]>((data) => {
       if (typeof data.message.authorId === "function") data.message.authorId();
@@ -285,6 +287,7 @@ function buildQueue(
   };
   const projectTerminalMessage = vi.fn(async () => {});
   const checkPromptModel = vi.fn(async (_model: string) => null as PromptModelRefusal | null);
+  const offerFirstPromptTitle = vi.fn((_promptContent: string) => {});
 
   const alarmScheduler = createEarliestAlarmScheduler(
     { getAlarm, setAlarm, deleteAlarm: vi.fn(async () => {}) },
@@ -335,11 +338,13 @@ function buildQueue(
     mayDispatch,
     getSandboxPromptBlockReason,
     prepareManagedMcp,
-    reportManagedMcpWarnings
+    reportManagedMcpWarnings,
+    offerFirstPromptTitle
   );
 
   return {
     queue,
+    offerFirstPromptTitle,
     executionStop,
     repository,
     attachmentRepository,
@@ -2845,6 +2850,77 @@ describe("SessionMessageQueue", () => {
     expect(h.sandboxLifecycle.terminateFailedSandbox).toHaveBeenCalledWith("Sandbox crashed");
     expect(h.repository.recordMessageCompletion).not.toHaveBeenCalled();
     expect(h.sandboxLifecycle.spawnSandbox).not.toHaveBeenCalled();
+  });
+
+  describe("first prompt title", () => {
+    it("offers the session's first prompt for a title when it is admitted", async () => {
+      const h = buildQueue();
+      h.repository.getMessageCount.mockReturnValue(0);
+
+      await h.queue.enqueuePromptFromApi({
+        content: "Fix the flaky login test",
+        authorId: "user-1",
+        source: "slack",
+      });
+
+      expect(h.offerFirstPromptTitle).toHaveBeenCalledExactlyOnceWith("Fix the flaky login test");
+    });
+
+    it("offers a web client's first prompt", async () => {
+      const h = buildQueue();
+      h.repository.getMessageCount.mockReturnValue(0);
+
+      await h.queue.handlePromptMessage({} as WebSocket, createClientInfo(), {
+        content: "Add a dark mode toggle",
+      });
+
+      expect(h.offerFirstPromptTitle).toHaveBeenCalledExactlyOnceWith("Add a dark mode toggle");
+    });
+
+    it("does not offer later prompts", async () => {
+      const h = buildQueue();
+      h.repository.getMessageCount.mockReturnValueOnce(0).mockReturnValue(1);
+
+      await h.queue.enqueuePromptFromApi({ content: "First", authorId: "user-1", source: "web" });
+      await h.queue.enqueuePromptFromApi({ content: "Second", authorId: "user-1", source: "web" });
+
+      expect(h.offerFirstPromptTitle).toHaveBeenCalledExactlyOnceWith("First");
+    });
+
+    it("does not offer a retried first prompt that was already queued", async () => {
+      const h = buildQueue();
+      h.repository.getMessageCount.mockReturnValue(0);
+      h.repository.getMessageByClientRequestId.mockReturnValue(
+        createMessage({
+          id: "msg-existing",
+          client_request_id: "req-1",
+          request_fingerprint: await fingerprintWebPrompt("part-1", { content: "same" }),
+        })
+      );
+
+      await h.queue.enqueuePromptFromApi({
+        content: "same",
+        authorId: "user-1",
+        source: "web",
+        clientRequestId: "req-1",
+      });
+
+      expect(h.offerFirstPromptTitle).not.toHaveBeenCalled();
+    });
+
+    it("does not offer a first prompt whose insert fails", async () => {
+      const h = buildQueue();
+      h.repository.getMessageCount.mockReturnValue(0);
+      h.repository.createMessageWithAttachments.mockImplementation(() => {
+        throw new Error("insert failed");
+      });
+
+      await expect(
+        h.queue.enqueuePromptFromApi({ content: "First", authorId: "user-1", source: "web" })
+      ).rejects.toThrow("insert failed");
+
+      expect(h.offerFirstPromptTitle).not.toHaveBeenCalled();
+    });
   });
 
   describe("enqueuePromptFromApi", () => {

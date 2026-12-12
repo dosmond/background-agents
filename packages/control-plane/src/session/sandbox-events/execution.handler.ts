@@ -47,9 +47,11 @@ export class SandboxExecutionEventHandler {
 
   /**
    * A harness that never suggests a title (the Claude harness emits no
-   * `session_title`) leaves the session untitled forever. Once its first turn
-   * settles, offer the prompt so a title can be derived from it (an AI title,
-   * or the prompt text). The offer lands only while the title is still unset
+   * `session_title`) leaves the session untitled forever. An AI title is asked
+   * for when the first prompt is sent; once a turn settles with the session
+   * still untitled, offer the prompt so a title is derived from it anyway
+   * (the prompt text, or an AI title if none was asked for in this runtime
+   * activation). The offer lands only while the title is still unset
    * (null or blank): that one atomic write owns the rule, so a vendor
    * suggestion that arrived mid-turn, or a manual rename, wins.
    */

@@ -50,6 +50,15 @@ async function completeFirstTurn(stub: DurableObjectStub): Promise<void> {
   expect(res.status).toBe(200);
 }
 
+async function sendPrompt(stub: DurableObjectStub, content = PROMPT): Promise<void> {
+  const res = await stub.fetch("http://internal/internal/prompt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content, authorId: "user-1", source: "web" }),
+  });
+  expect(res.status).toBe(200);
+}
+
 async function readTitles(stub: DurableObjectStub, sessionName: string) {
   const [session] = await queryDO<{ title: string | null }>(stub, "SELECT title FROM session");
   const indexed = await env.DB.prepare("SELECT title FROM sessions WHERE id = ?")
@@ -125,5 +134,81 @@ describe("first-prompt session title", () => {
     const [session] = await queryDO<{ title: string }>(stub, "SELECT title FROM session");
     expect(session.title).toBe("Manual title");
     expect(anthropicCalls(fetchSpy)).toEqual([]);
+  });
+
+  describe("when the first prompt is sent", () => {
+    it("names the session from the prompt before its turn finishes", async () => {
+      await connectProviderApiKey("anthropic", { ANTHROPIC_API_KEY: "sk-ant-integration" });
+      const fetchSpy = stubAnthropic((init) => {
+        expect(String(init?.body)).toContain(PROMPT);
+        return Response.json({
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: "Fix flaky login test" }],
+        });
+      });
+      const { stub, sessionName } = await initSession();
+
+      await sendPrompt(stub);
+
+      await vi.waitFor(async () => {
+        expect(await readTitles(stub, sessionName)).toEqual({
+          session: "Fix flaky login test",
+          index: "Fix flaky login test",
+        });
+      });
+      expect(anthropicCalls(fetchSpy)).toHaveLength(1);
+    });
+
+    it("asks once, for the first prompt only", async () => {
+      await connectProviderApiKey("anthropic", { ANTHROPIC_API_KEY: "sk-ant-integration" });
+      const fetchSpy = stubAnthropic(() =>
+        Response.json({
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: "Fix flaky login test" }],
+        })
+      );
+      const { stub, sessionName } = await initSession();
+
+      await sendPrompt(stub);
+      await vi.waitFor(async () => {
+        expect((await readTitles(stub, sessionName)).session).toBe("Fix flaky login test");
+      });
+      await sendPrompt(stub, "Now also update the changelog");
+      await completeFirstTurn(stub);
+
+      expect(anthropicCalls(fetchSpy)).toHaveLength(1);
+      expect((await readTitles(stub, sessionName)).session).toBe("Fix flaky login test");
+    });
+
+    it("never replaces a title the session already has", async () => {
+      await connectProviderApiKey("anthropic", { ANTHROPIC_API_KEY: "sk-ant-integration" });
+      const fetchSpy = stubAnthropic(() => {
+        throw new Error("No title request expected for a titled session");
+      });
+      const { stub } = await initSession({ title: "Manual title" });
+
+      await sendPrompt(stub);
+
+      const [session] = await queryDO<{ title: string }>(stub, "SELECT title FROM session");
+      expect(session.title).toBe("Manual title");
+      expect(anthropicCalls(fetchSpy)).toEqual([]);
+    });
+
+    it("leaves the prompt-text fallback to the finished turn, without asking again", async () => {
+      await connectProviderApiKey("anthropic", { ANTHROPIC_API_KEY: "sk-ant-integration" });
+      const fetchSpy = stubAnthropic(() => new Response("overloaded", { status: 529 }));
+      const { stub, sessionName } = await initSession();
+
+      await sendPrompt(stub);
+      await vi.waitFor(() => expect(anthropicCalls(fetchSpy)).toHaveLength(1));
+      expect((await readTitles(stub, sessionName)).session).toBeNull();
+
+      await completeFirstTurn(stub);
+
+      await vi.waitFor(async () => {
+        expect(await readTitles(stub, sessionName)).toEqual({ session: PROMPT, index: PROMPT });
+      });
+      expect(anthropicCalls(fetchSpy)).toHaveLength(1);
+    });
   });
 });
