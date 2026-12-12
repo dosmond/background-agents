@@ -236,8 +236,7 @@ vi.mock("@/hooks/use-keyboard-shortcuts", () => ({
   useKeyboardShortcuts: () => ({
     shortcuts: mocks.keyboardShortcuts,
     labels: {
-      "send-prompt":
-        mocks.keyboardShortcuts["send-prompt"].code === "KeyJ" ? "Alt+J" : "Cmd/Ctrl+Enter",
+      "send-prompt": mocks.keyboardShortcuts["send-prompt"].code === "KeyJ" ? "Alt+J" : "Enter",
       "open-command-menu": "Cmd/Ctrl+K",
       "new-session": "Cmd/Ctrl+Shift+O",
       "toggle-sidebar": "Cmd/Ctrl+/",
