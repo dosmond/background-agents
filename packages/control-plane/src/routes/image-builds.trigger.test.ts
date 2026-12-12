@@ -11,8 +11,6 @@ import type { Env } from "../types";
 import type { RepositoryAccessResult } from "../source-control";
 import type * as SourceControlModule from "../source-control";
 import type * as SandboxClientModule from "../sandbox/client";
-import type * as VercelProviderModule from "../sandbox/providers/vercel/provider";
-import type * as VercelClientModule from "../sandbox/providers/vercel/client";
 import type * as IntegrationSettingsResolutionModule from "../session/integration-settings-resolution";
 import {
   createTestEnv,
@@ -23,9 +21,8 @@ import {
 
 // The repo trigger resolves the repo's actual default branch (never assumes
 // "main") and threads it into the build's repository set + fingerprint + the
-// build backend. The #757 regression hardcoded "main" in BOTH the Modal and
-// Vercel branches, so these tests pin the resolved branch reaching each
-// backend, and that a repo which can't be resolved fails instead of building
+// build backend. The #757 regression hardcoded "main", so these tests pin
+// the resolved branch reaching the backend, and that a repo which can't be resolved fails instead of building
 // "main". The toggle tests pin the save-hook parity change: toggling a repo's
 // prebuild on triggers a build immediately instead of waiting for the cron.
 
@@ -45,10 +42,6 @@ const modalClient = vi.hoisted(() => ({
   createImageBuildSandbox: vi.fn(),
   startImageBuildSandbox: vi.fn(),
   terminateImageBuildSandbox: vi.fn(),
-}));
-
-const vercelProvider = vi.hoisted(() => ({
-  triggerImageBuild: vi.fn(),
 }));
 
 const integrationSettings = vi.hoisted(() => ({
@@ -75,22 +68,6 @@ vi.mock("../sandbox/client", async (importOriginal) => {
   };
 });
 
-vi.mock("../sandbox/providers/vercel/provider", async (importOriginal) => {
-  const actual = await importOriginal<typeof VercelProviderModule>();
-  return {
-    ...actual,
-    createVercelProvider: vi.fn(() => vercelProvider),
-  };
-});
-
-vi.mock("../sandbox/providers/vercel/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof VercelClientModule>();
-  return {
-    ...actual,
-    createVercelSandboxClient: vi.fn(() => ({})),
-  };
-});
-
 vi.mock("../session/integration-settings-resolution", async (importOriginal) => {
   const actual = await importOriginal<typeof IntegrationSettingsResolutionModule>();
   return {
@@ -114,19 +91,6 @@ function createModalEnv(): Env {
     JOBS: jobs,
     // Modal builds mint callback tokens like every provider.
     IMAGE_CALLBACK_TOKEN_PEPPER: "test-callback-pepper",
-  });
-}
-
-function createVercelEnv(): Env {
-  return createTestEnv({
-    DB: ownerAuthorizationDatabase(),
-    SANDBOX_PROVIDER: "vercel",
-    SCM_PROVIDER: "github",
-    WORKER_URL: "https://cp.test",
-    IMAGE_CALLBACK_TOKEN_PEPPER: "test-callback-pepper",
-    VERCEL_TOKEN: "vercel-token",
-    VERCEL_PROJECT_ID: "project-123",
-    JOBS: jobs,
   });
 }
 
@@ -191,7 +155,6 @@ beforeEach(() => {
   });
   modalClient.startImageBuildSandbox.mockResolvedValue(undefined);
   modalClient.terminateImageBuildSandbox.mockResolvedValue(undefined);
-  vercelProvider.triggerImageBuild.mockResolvedValue(undefined);
   integrationSettings.resolveSandboxSettings.mockResolvedValue({});
   scmProvider.generateCredentialHelperAuth.mockResolvedValue({
     username: "x-access-token",
@@ -248,30 +211,6 @@ describe("POST /image-builds/trigger/repo/:owner/:name", () => {
         scope: { kind: "repo", id: "acme/repo" },
         provider: "modal",
         repositoriesFingerprint: expect.any(String),
-      })
-    );
-  });
-
-  it("threads the resolved default branch into the Vercel build backend", async () => {
-    scmProvider.checkRepositoryAccess.mockResolvedValue(RESOLVED_REPO);
-
-    const response = await callTrigger(createVercelEnv());
-
-    expect(response.status).toBe(200);
-    expect(vercelProvider.triggerImageBuild).toHaveBeenCalledTimes(1);
-    expect(vercelProvider.triggerImageBuild).toHaveBeenCalledWith(
-      expect.objectContaining({
-        scopeKind: "repo",
-        scopeId: "acme/repo",
-        repositories: REPO_REPOSITORIES,
-        cloneToken: "clone-token",
-      })
-    );
-    expect(registerBuildSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        scope: { kind: "repo", id: "acme/repo" },
-        provider: "vercel",
-        callbackTokenHash: expect.any(String),
       })
     );
   });

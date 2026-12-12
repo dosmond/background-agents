@@ -8,7 +8,6 @@ import type { Jobs } from "./jobs";
 import type { FetchClient, QueueMetricsSource } from "./platform-ports";
 import type { SessionRuntimeDispatch } from "./session/runtime-client";
 import type { ObjectStorage } from "./storage/object-storage";
-import type { Ec2SandboxApi } from "./sandbox/ec2-api";
 
 /**
  * The deployment's configuration: variables and secrets, every one a string,
@@ -27,8 +26,6 @@ export interface EnvConfig {
   MODAL_TOKEN_ID?: string;
   MODAL_TOKEN_SECRET?: string;
   MODAL_API_SECRET?: string; // Shared secret for authenticating with Modal endpoints
-  DAYTONA_API_KEY?: string; // Daytona REST API key (Bearer auth + HMAC derivation)
-  VERCEL_TOKEN?: string; // Vercel API access token for Sandbox API
   // Pepper for image-build callback token hashes.
   IMAGE_CALLBACK_TOKEN_PEPPER?: string;
   // Per-service sig1 verification keys. Absent ⇒ that service cannot
@@ -71,48 +68,14 @@ export interface EnvConfig {
   ALLOWED_GITHUB_ORGS?: string;
   UNSAFE_ALLOW_ALL_USERS?: string;
   CF_ACCOUNT_ID?: string; // Cloudflare account ID
-  SANDBOX_PROVIDER?: string; // "modal" (default), "modal-vm", "daytona", "vercel", "e2b", "boat", or "ec2"
+  SANDBOX_PROVIDER?: string; // "modal" (default) or "modal-vm"
   MODAL_WORKSPACE?: string; // Modal workspace name
   MODAL_ENVIRONMENT?: string; // Modal environment name for dashboard URLs
   MODAL_ENVIRONMENT_WEB_SUFFIX?: string; // Modal environment web suffix for endpoint URLs
   // Origin serving the Modal functions by path, in place of their derived
   // `*.modal.run` hosts. Unset in every cloud deployment; a proxy or a
-  // stand-in server sets it, as the other providers' `*_API_URL` settings do.
+  // stand-in server sets it.
   MODAL_API_URL?: string;
-  DAYTONA_API_URL?: string; // Daytona REST API base URL
-  DAYTONA_BASE_SNAPSHOT?: string; // Named Daytona snapshot used for fresh sandbox creation
-  DAYTONA_AUTO_STOP_INTERVAL_MINUTES?: string; // Daytona idle stop interval in minutes
-  DAYTONA_AUTO_ARCHIVE_INTERVAL_MINUTES?: string; // Daytona archive interval in minutes
-  DAYTONA_TARGET?: string; // Optional Daytona target name
-  DAYTONA_TOOLBOX_API_URL?: string; // Optional explicit Daytona toolbox proxy base URL
-  DAYTONA_PREBUILDS_ENABLED?: string; // Admits new Daytona image builds and prebuilt selection
-  VERCEL_PROJECT_ID?: string; // Vercel project ID used for Sandbox API scope
-  VERCEL_TEAM_ID?: string; // Optional Vercel team ID used for Sandbox API scope
-  VERCEL_BASE_SNAPSHOT_ID?: string; // Optional prebuilt base snapshot with sandbox runtime
-  VERCEL_BASE_SNAPSHOT_NAME?: string; // Optional managed base snapshot sandbox name
-  VERCEL_RUNTIME?: string; // Vercel sandbox runtime (default: node24)
-  VERCEL_SANDBOX_API_BASE_URL?: string; // Override for tests or non-default Vercel API base URL
-  VERCEL_SNAPSHOT_EXPIRATION_MS?: string; // Snapshot expiration in ms; 0 means no expiration
-
-  E2B_API_KEY?: string; // E2B REST API key (X-API-Key header + HMAC derivation)
-  E2B_API_URL?: string; // E2B REST API base URL (default https://api.e2b.app)
-  E2B_TEMPLATE_ID?: string; // Pre-built E2B template ID
-  E2B_SANDBOX_TIMEOUT_SECONDS?: string; // Sandbox TTL in seconds; Hobby plans must set 3300
-  E2B_AUTO_PAUSE?: string; // "true" (default) pauses on TTL expiry (resumable, auto-resumes) instead of killing
-
-  BOAT_API_KEY?: string; // Boat REST API key (Bearer auth + sandbox access password HMAC)
-  BOAT_API_URL?: string; // Boat REST API base URL (default https://boat.dev/api/v1)
-  BOAT_BASE_SNAPSHOT?: string; // Named Boat snapshot built by boat-infra; fresh sandboxes deploy from it
-  BOAT_ORG?: string; // Optional Boat organization wallet sandboxes are billed to
-  BOAT_SANDBOX_TYPE?: string; // Machine size when a session requests no resources: small, default (default), large, xlarge
-
-  EC2_SANDBOX_REGION?: string; // AWS region sandboxes launch in
-  EC2_SANDBOX_AMI_ID?: string; // Base AMI built by packages/ec2-infra
-  EC2_SANDBOX_INSTANCE_TYPE?: string; // Instance type for every sandbox; defaults to DEFAULT_EC2_SANDBOX_INSTANCE_TYPE
-  EC2_SANDBOX_SUBNET_ID?: string; // Subnet sandboxes launch into
-  EC2_SANDBOX_SECURITY_GROUP_ID?: string; // Security group for sandboxes
-  EC2_SANDBOX_INSTANCE_PROFILE_ARN?: string; // Instance profile for sandboxes; its role grants nothing
-  EC2_SANDBOX_CONTROL_PLANE_PRIVATE_HOST?: string; // DNS name resolving, inside the sandboxes' VPC, to the control plane's private address
 
   // Sandbox lifecycle configuration
   SANDBOX_INACTIVITY_TIMEOUT_MS?: string; // Inactivity timeout in ms; defaults to DEFAULT_INACTIVITY_CONFIG.timeoutMs
@@ -141,8 +104,6 @@ export interface Platform {
   REPOS_CACHE: CacheStore;
   /** Media artifacts: screenshots, uploads, session media. */
   MEDIA_BUCKET: ObjectStorage;
-  /** EC2 control for the `ec2` sandbox provider; the Node host supplies it when that provider is selected. */
-  EC2_SANDBOXES?: Ec2SandboxApi;
   /** The slack-bot service, when deployed. */
   SLACK_BOT?: FetchClient;
   /** The linear-bot service, when deployed. */

@@ -300,8 +300,8 @@ export const DEFAULT_MODAL_VM_MEMORY_LIMIT_MIB = 4096;
 /**
  * Sandbox environment settings. Provider-agnostic: describes what the user
  * wants, not how it's done. Request fields (`cpuCores`, `memoryMib`) are
- * advisory and provider-dependent — Modal maps them directly, Vercel maps
- * them to vCPUs, and providers without resource reservations ignore them.
+ * advisory and provider-dependent — Modal maps them directly, and providers
+ * without resource reservations ignore them.
  * Limits are caps supported only by Modal backends. The provider enforces its
  * own real limits. When unset, the provider's own default applies. At repo or
  * environment scope, `null` explicitly uses the provider default instead of
@@ -343,15 +343,7 @@ export const sandboxSettingsSchema = z.strictObject({
 export type SandboxSettings = z.infer<typeof sandboxSettingsSchema>;
 
 /** Every supported sandbox backend. Keep provider policy exhaustive over this union. */
-export const SANDBOX_PROVIDER_NAMES = [
-  "modal",
-  "modal-vm",
-  "daytona",
-  "vercel",
-  "e2b",
-  "boat",
-  "ec2",
-] as const;
+export const SANDBOX_PROVIDER_NAMES = ["modal", "modal-vm"] as const;
 
 export type SandboxProviderName = (typeof SANDBOX_PROVIDER_NAMES)[number];
 
@@ -363,13 +355,6 @@ const DEFAULT_SANDBOX_SETTING_CAPABILITIES = {
 const SANDBOX_SETTING_CAPABILITIES = {
   modal: { ...DEFAULT_SANDBOX_SETTING_CAPABILITIES, resourceLimits: true },
   "modal-vm": { ...DEFAULT_SANDBOX_SETTING_CAPABILITIES, resourceLimits: true },
-  daytona: { resources: false, resourceLimits: false, timeout: false },
-  vercel: DEFAULT_SANDBOX_SETTING_CAPABILITIES,
-  e2b: { resources: false, resourceLimits: false, timeout: true },
-  // Resource requests select the smallest Boat machine type that fits them.
-  boat: { resources: true, resourceLimits: false, timeout: true },
-  // One instance type per deployment; the lifetime is enforced on the instance.
-  ec2: { resources: false, resourceLimits: false, timeout: true },
 } satisfies Record<
   SandboxProviderName,
   { resources: boolean; resourceLimits: boolean; timeout: boolean }

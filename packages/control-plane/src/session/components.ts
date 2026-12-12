@@ -372,7 +372,6 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     resolveSessionRepoId(sessionRow, sessionCoreRepository, sourceControlProvider);
 
   const sandboxDashboardSettings: SandboxDashboardSettings = {
-    sandboxProvider: env.SANDBOX_PROVIDER,
     modalWorkspace: env.MODAL_WORKSPACE,
     modalEnvironment: env.MODAL_ENVIRONMENT,
   };
@@ -541,11 +540,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
 
   // Tier 5: access precedes shutdown and the lifecycle manager, so retirement has no manager cycle.
   const sandboxBackend = resolveSandboxBackendName(env.SANDBOX_PROVIDER);
-  const cloudSandboxProvider = createSandboxProviderFromEnv(
-    env,
-    sandboxBackend,
-    sandboxBootstrapStore
-  );
+  const cloudSandboxProvider = createSandboxProviderFromEnv(env, sandboxBackend);
   // A session may run its sandbox on its owner's computer instead (sandbox/local).
   const sandboxProvider = new SandboxBackendRoutingProvider(
     cloudSandboxProvider,

@@ -184,7 +184,7 @@ export class ImageBuildWorkflow {
     // actionable configuration error when multiple bindings are absent.
     let adapter: ImageBuildAdapter;
     try {
-      adapter = this.adapterFactory.create(provider, "start");
+      adapter = this.adapterFactory.create(provider);
     } catch (e) {
       logger.error("image_build.adapter_config_error", {
         operation: "trigger_build",

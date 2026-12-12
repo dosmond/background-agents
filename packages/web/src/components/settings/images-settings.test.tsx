@@ -131,7 +131,7 @@ describe("ImagesSettings", () => {
       units: [{ scopeKind: "repo", scopeId: "acme/web", repositoriesFingerprint: "fp" }],
       enabledRepos: [{ repoOwner: "acme", repoName: "web" }],
       images: [],
-      admission: { open: false, reason: "daytona_prebuilds_disabled" },
+      admission: { open: false, reason: "provider_unsupported" },
     });
 
     expect(screen.getByText(/Prebuilds are paused/)).toBeInTheDocument();

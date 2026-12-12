@@ -24,7 +24,7 @@
     },
     "packages/control-plane": {
       "entry": ["test/integration/**/*.test.ts"],
-      "project": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
+      "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "packages/github-bot": {
       "entry": ["test/**/*.test.ts"],
@@ -38,9 +38,6 @@
       "project": ["src/**/*.ts"]
     },
     "packages/slack-bot": {
-      "project": ["src/**/*.ts"]
-    },
-    "packages/vercel-infra": {
       "project": ["src/**/*.ts"]
     },
     "packages/web": {

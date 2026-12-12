@@ -10,16 +10,10 @@
 import { z } from "zod";
 import type { SandboxProviderName } from "./integrations";
 
-/** Backends that can build and boot prebuilt images.
- * Deployment admission (such as Daytona opt-in) is a separate policy.
- */
+/** Backends that can build and boot prebuilt images. */
 export const IMAGE_BUILD_PROVIDER_IDS = [
   "modal",
   "modal-vm",
-  "vercel",
-  "e2b",
-  "daytona",
-  "boat",
 ] as const satisfies readonly SandboxProviderName[];
 
 /** Mirrors the `image_builds.status` column. */

@@ -27,7 +27,7 @@ export function resolveImageBuildProvider(value: string | undefined): ImageBuild
 }
 
 /** Why a deployment is not starting new builds or selecting prebuilt images. */
-export type ImageBuildAdmissionClosedReason = "provider_unsupported" | "daytona_prebuilds_disabled";
+export type ImageBuildAdmissionClosedReason = "provider_unsupported";
 
 /**
  * Whether this deployment admits NEW image-build work.
@@ -53,18 +53,7 @@ export interface ImageBuildAdmission {
 export function resolveImageBuildAdmission(env: Env): ImageBuildAdmission {
   const provider = resolveImageBuildProvider(env.SANDBOX_PROVIDER);
   if (!provider) return { provider: null, admitted: false, reason: "provider_unsupported" };
-  if (provider !== "daytona") return { provider, admitted: true };
-  // Daytona prebuilds open only when an operator says so: the provider's
-  // capture, activation and lifetime behavior has to be proven against the
-  // actual deployment first.
-  return isTruthyFlag(env.DAYTONA_PREBUILDS_ENABLED)
-    ? { provider, admitted: true }
-    : { provider, admitted: false, reason: "daytona_prebuilds_disabled" };
-}
-
-function isTruthyFlag(value: string | undefined): boolean {
-  const flag = value?.trim().toLowerCase();
-  return flag === "true" || flag === "1";
+  return { provider, admitted: true };
 }
 
 function isImageBuildProvider(provider: SandboxBackendName): provider is ImageBuildProvider {

@@ -142,16 +142,16 @@ const SYSTEM_PATH = [
   "/sbin",
 ];
 
-/**
- * The runtime's environment: the session's own, with the image-only locations replaced by the
- * session's folders. Mirrors what packages/ec2-infra/exec-runtime.py sets on a cloud machine.
- */
 /** Ports this session's agent services listen on, on 127.0.0.1, chosen free per session. */
 export interface SessionPorts {
   opencode: number;
   noopLlm: number;
 }
 
+/**
+ * The runtime's environment: the session's own, with the image-only locations replaced by the
+ * session's folders.
+ */
 export function runtimeEnvironment(
   session: Record<string, string>,
   folders: SessionFolders,

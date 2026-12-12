@@ -115,10 +115,9 @@ delegate as, so it runs without personal servers and gets no warning: reconnecti
 that.
 
 A launch from the provider's base image assumes the current runtime, which holds when Terraform
-builds the base from the deployed commit. An operator-pinned base (for example
-`VERCEL_BASE_SNAPSHOT_ID`) can be older: such a sandbox receives its personal servers, but once it
-reports its runtime at readiness the control plane stops preparing and proxying them and the warning
-explains why.
+builds the base from the deployed commit. An operator-pinned base can be older: such a sandbox
+receives its personal servers, but once it reports its runtime at readiness the control plane stops
+preparing and proxying them and the warning explains why.
 
 ### Actors
 

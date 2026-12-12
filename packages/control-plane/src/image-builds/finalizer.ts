@@ -137,7 +137,7 @@ export class ImageBuildFinalizer {
       );
     }
 
-    const adapter = this.adapterFactory.create(build.provider, "existing_session");
+    const adapter = this.adapterFactory.create(build.provider);
     let providerImageId = build.provider_image_id;
     if (!providerImageId) {
       try {

@@ -197,7 +197,7 @@ describe("GET /api/image-builds feed", () => {
       if (path === "/image-builds/enabled") {
         return Response.json({
           units: [],
-          admission: { open: false, reason: "daytona_prebuilds_disabled" },
+          admission: { open: false, reason: "provider_unsupported" },
         });
       }
       if (path === "/image-builds/enabled-repos") return Response.json({ repos: [] });
@@ -207,7 +207,7 @@ describe("GET /api/image-builds feed", () => {
     const response = await getFeed();
 
     await expect(response.json()).resolves.toMatchObject({
-      admission: { open: false, reason: "daytona_prebuilds_disabled" },
+      admission: { open: false, reason: "provider_unsupported" },
     });
   });
 
@@ -216,7 +216,7 @@ describe("GET /api/image-builds feed", () => {
       id: "build-old",
       scopeKind: "repo",
       scopeId: "acme/web",
-      provider: "daytona",
+      provider: "modal-vm",
       status: "ready",
       repositoriesFingerprint: "fp-repo",
       repositoryShas: [],
@@ -233,7 +233,7 @@ describe("GET /api/image-builds feed", () => {
 
     const response = await getFeed();
 
-    // The deployment runs on modal here; a retained Daytona row is history,
+    // The deployment runs on modal here; a retained modal-vm row is history,
     // not a prebuild this deployment can boot.
     await expect(response.json()).resolves.toMatchObject({ images: [] });
   });
