@@ -20,6 +20,7 @@ import { Icon } from "@/components/icons";
 import { Markdown } from "@/components/markdown";
 import { MediaCard, MediaViewer, type MediaItem } from "@/components/media";
 import { SubagentStrip } from "@/components/subagents";
+import { QuestionCard } from "@/components/question-card";
 import { WorkRowView } from "@/components/thread";
 import {
   Chip,
@@ -51,7 +52,7 @@ import {
 } from "@/lib/hooks";
 import { fonts, radius, spacing, type, type Palette } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-context";
-import { buildThread, buildTimeline, type ThreadRow } from "@/lib/timeline";
+import { buildThread, buildTimeline, latestUserMessageId, type ThreadRow } from "@/lib/timeline";
 
 type Tab = "chat" | "changes";
 
@@ -146,14 +147,27 @@ function TimelineRow({
   item,
   sessionId,
   onOpenMedia,
+  latestMessageId,
+  onAnswer,
 }: {
   item: ThreadRow;
   sessionId: string;
   onOpenMedia(item: MediaItem): void;
+  /** The turn of the newest message; a question from an earlier turn has been answered. */
+  latestMessageId: string | null;
+  onAnswer: ((text: string) => Promise<string | null>) | null;
 }) {
   const colors = useColors();
   const styles = useStyles();
   switch (item.kind) {
+    case "question":
+      return (
+        <QuestionCard
+          questions={item.questions}
+          answeredLater={latestMessageId !== null && latestMessageId !== item.messageId}
+          onAnswer={onAnswer}
+        />
+      );
     case "media":
       return <MediaCard sessionId={sessionId} item={item} onPress={() => onOpenMedia(item)} />;
     case "user":
@@ -454,10 +468,9 @@ export default function SessionScreen() {
   const { subagents, children } = useSubagents(id, data);
   const diff = useSessionDiff(id, working);
   const diffTotals = useMemo(() => diffSummary(diff.data), [diff.data]);
-  const timeline = useMemo(
-    () => buildThread(buildTimeline(data?.timeline.events ?? []), { working }),
-    [data, working]
-  );
+  const timelineItems = useMemo(() => buildTimeline(data?.timeline.events ?? []), [data]);
+  const timeline = useMemo(() => buildThread(timelineItems, { working }), [timelineItems, working]);
+  const latestMessageId = useMemo(() => latestUserMessageId(timelineItems), [timelineItems]);
   // The running work row already shows what the agent is doing; the footer covers the gaps.
   const showsLiveWork = timeline.some((row) => row.kind === "work" && row.running);
   const canPrompt = session?.capabilities?.canCollaborate ?? true;
@@ -599,6 +612,21 @@ export default function SessionScreen() {
     }
   };
 
+  // The agent's question cards answer through the same prompt as the composer.
+  const answerQuestion = async (text: string): Promise<string | null> => {
+    if (!session) return "The session isn't loaded yet.";
+    try {
+      await api.sendPrompt(session.id, text);
+      haptics.success();
+      atBottom.current = true;
+      await refresh();
+      return null;
+    } catch (cause) {
+      haptics.error();
+      return cause instanceof Error ? cause.message : "Could not send";
+    }
+  };
+
   const stop = async () => {
     if (!session) return;
     haptics.firm();
@@ -681,7 +709,13 @@ export default function SessionScreen() {
           data={timeline}
           keyExtractor={(item) => item.key}
           renderItem={({ item }) => (
-            <TimelineRow item={item} sessionId={session.id} onOpenMedia={openMedia} />
+            <TimelineRow
+              item={item}
+              sessionId={session.id}
+              onOpenMedia={openMedia}
+              latestMessageId={latestMessageId}
+              onAnswer={showComposer ? answerQuestion : null}
+            />
           )}
           contentContainerStyle={styles.timeline}
           keyboardDismissMode="interactive"

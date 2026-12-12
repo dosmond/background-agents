@@ -532,11 +532,59 @@ def test_build_tools_registers_the_gated_tools(tmp_path: Path) -> None:
         "release-child",
         "get-child-status",
         "send-message",
+        "ask-user",
     } <= everything
     assert {"create-pull-request", "slack-notify", "upload-media"} <= everything
     minimal = names(has_repository=False, slack_notify_enabled=False)
     assert "create-pull-request" not in minimal
     assert "slack-notify" not in minimal
+    assert "ask-user" in minimal
+
+
+_QUESTION = {
+    "question": "Which database should the cache use?",
+    "options": [
+        {"label": "Postgres", "description": "Already deployed"},
+        {"label": "Redis"},
+    ],
+}
+
+
+@pytest.mark.asyncio
+async def test_ask_user_accepts_questions_and_tells_the_agent_to_end_its_turn(
+    tmp_path: Path,
+) -> None:
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(500))
+    result = await tools.ask_user({"questions": [_QUESTION, {**_QUESTION, "multiSelect": True}]})
+    assert result.is_error is False
+    assert "End your turn now" in result.text
+    # The card renders from the call's own arguments; nothing goes to the control plane.
+    assert seen == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "questions,problem",
+    [
+        (None, "non-empty list"),
+        ([], "non-empty list"),
+        ([_QUESTION] * 5, "at most 4"),
+        (["Which?"], "must be an object"),
+        ([{**_QUESTION, "question": " "}], "question text"),
+        ([{**_QUESTION, "options": [{"label": "Only"}]}], "2 to 6 options"),
+        ([{**_QUESTION, "options": [{"label": str(n)} for n in range(7)]}], "2 to 6 options"),
+        ([{**_QUESTION, "options": [{"label": "A"}, {"description": "no label"}]}], "label"),
+        ([{**_QUESTION, "multiSelect": "yes"}], "multiSelect"),
+    ],
+)
+async def test_ask_user_explains_questions_the_card_cannot_show(
+    tmp_path: Path, questions, problem
+) -> None:
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(500))
+    result = await tools.ask_user({"questions": questions})
+    assert result.is_error is True
+    assert problem in result.text
+    assert seen == []
 
 
 @pytest.mark.parametrize(

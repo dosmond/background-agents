@@ -46,6 +46,11 @@ MEDIA_UPLOAD_TIMEOUT_SECONDS: Final = 120.0
 # gives that push 360 seconds before it reports a timeout of its own. The tool
 # must outlast the server so a slow push is reported once, by the server.
 PULL_REQUEST_TIMEOUT_SECONDS: Final = 390.0
+ASK_USER_TOOL_NAME: Final = "ask-user"
+# The question card's limits, mirrored by the web and mobile cards that render it.
+ASK_USER_MAX_QUESTIONS: Final = 4
+ASK_USER_MIN_OPTIONS: Final = 2
+ASK_USER_MAX_OPTIONS: Final = 6
 
 _STATUS_LABELS: Final = {
     "created": "PENDING",
@@ -407,6 +412,19 @@ class OpenInspectTools:
         return text_result(
             f'Child "{child_id}" now belongs to the user. It appears in their session list, and '
             "its results no longer come back to you."
+        )
+
+    # --- questions for the user ---------------------------------------------
+
+    async def ask_user(self, args: Mapping[str, Any]) -> ToolResult:
+        """Validate the questions; the card itself is rendered from this call's arguments."""
+        problem = _ask_user_problem(args.get("questions"))
+        if problem:
+            return error_result(f"{ASK_USER_TOOL_NAME} was not shown: {problem}")
+        return text_result(
+            "The user now sees your questions as a card with your options and a box for their "
+            "own answer. End your turn now: do not call more tools or keep working. Their answer "
+            "arrives as your next message."
         )
 
     # --- messages between sessions ---------------------------------------
@@ -812,6 +830,37 @@ class OpenInspectTools:
         return text_result(json.dumps(response.json(), indent=2))
 
 
+def _ask_user_problem(questions: Any) -> str | None:
+    """What is wrong with ``ask-user``'s questions, or ``None`` when the card can show them."""
+    if not isinstance(questions, list) or not questions:
+        return "questions must be a non-empty list."
+    if len(questions) > ASK_USER_MAX_QUESTIONS:
+        return f"ask at most {ASK_USER_MAX_QUESTIONS} questions at once."
+    for number, question in enumerate(questions, start=1):
+        if not isinstance(question, Mapping):
+            return f"question {number} must be an object."
+        text = question.get("question")
+        if not isinstance(text, str) or not text.strip():
+            return f"question {number} needs its question text."
+        options = question.get("options")
+        if (
+            not isinstance(options, list)
+            or not ASK_USER_MIN_OPTIONS <= len(options) <= ASK_USER_MAX_OPTIONS
+        ):
+            return (
+                f"question {number} needs {ASK_USER_MIN_OPTIONS} to {ASK_USER_MAX_OPTIONS} options; "
+                "the user can always type their own answer instead."
+            )
+        for option in options:
+            label = option.get("label") if isinstance(option, Mapping) else None
+            if not isinstance(label, str) or not label.strip():
+                return f"every option of question {number} needs a label."
+        multi_select = question.get("multiSelect")
+        if multi_select is not None and not isinstance(multi_select, bool):
+            return f"question {number}'s multiSelect must be true or false."
+    return None
+
+
 def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
     """Shared definitions, gated on the session's repository and notification settings."""
     handlers = OpenInspectTools(client)
@@ -974,6 +1023,65 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
                 },
             },
             handlers.get_child_status,
+        )
+    )
+    tools.append(
+        ToolDefinition(
+            ASK_USER_TOOL_NAME,
+            "Ask the user multiple-choice questions when you need their decision to continue well: "
+            "choosing between approaches, a requirement you cannot infer, or a confirmation before "
+            "something hard to undo. Do not ask what you can find out from the code or tools. The "
+            "user sees a card, answers with a click or types their own answer, and does not see "
+            "your other output until they look for it, so make each question self-contained. "
+            "After calling this, end your turn immediately; the answer arrives as your next "
+            "message.",
+            {
+                "type": "object",
+                "properties": {
+                    "questions": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": ASK_USER_MAX_QUESTIONS,
+                        "description": "The questions, asked together and answered together.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "question": {
+                                    "type": "string",
+                                    "description": "The complete question, ending with a question mark.",
+                                },
+                                "options": {
+                                    "type": "array",
+                                    "minItems": ASK_USER_MIN_OPTIONS,
+                                    "maxItems": ASK_USER_MAX_OPTIONS,
+                                    "description": "The choices. Do not add an 'Other' option: the user can always type their own answer.",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "label": {
+                                                "type": "string",
+                                                "description": "The choice in a few words.",
+                                            },
+                                            "description": {
+                                                "type": "string",
+                                                "description": "What choosing it means, or its trade-off.",
+                                            },
+                                        },
+                                        "required": ["label"],
+                                    },
+                                },
+                                "multiSelect": {
+                                    "type": "boolean",
+                                    "description": "Allow choosing several options. Defaults to false.",
+                                },
+                            },
+                            "required": ["question", "options"],
+                        },
+                    },
+                },
+                "required": ["questions"],
+            },
+            handlers.ask_user,
         )
     )
     tools.append(
