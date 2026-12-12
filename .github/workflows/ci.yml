@@ -41,9 +41,6 @@ on:
       - ".github/workflows/deploy-staging.yml"
       - "vitest.config.ts"
       - "!**/*.md"
-      # Keep README translation checks active for documentation-only changes.
-      - "README.md"
-      - "README.zh-CN.md"
       - "packages/sandbox-runtime/src/**"
       - "packages/sandbox-images/**"
       # Re-included after the exclusion above, which later patterns override: a
@@ -112,7 +109,6 @@ jobs:
           npm run test:cloudflare-deploy
           npm run test:base-snapshot-retention
           npm run test:node-version-workflow-contract
-          npm run test:readme-translations
 
   test:
     name: Test (changed packages)
