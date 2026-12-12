@@ -3,8 +3,7 @@ name: Terraform (Cloudflare environment)
 # Reusable: provisions one Cloudflare environment root under
 # terraform/environments/. Called by terraform-production.yml, which owns the
 # triggers. Terraform builds and uploads no Worker code; deploy-<environment>.yml
-# does, after this workflow finishes. Staging does not use it: see
-# deploy-staging.yml.
+# does, after this workflow finishes.
 
 on:
   workflow_call:

@@ -43,11 +43,6 @@ workflows:
         - 'actions/setup-node@v7.2.0'
         - 'astral-sh/setup-uv@v7.6.0'
     '.github/workflows/deploy-production.yml': []
-    '.github/workflows/deploy-staging.yml':
-        - 'actions/checkout@v7.0.1'
-        - 'actions/setup-node@v7.2.0'
-        - 'astral-sh/setup-uv@v7.6.0'
-        - 'hashicorp/setup-terraform@v4.0.1'
     '.github/workflows/deploy-web.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/osv-scanner.yml': []

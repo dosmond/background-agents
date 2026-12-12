@@ -2,8 +2,7 @@
 #
 # Every resource lives in the shared modules/cloudflare-environment module;
 # this root only fixes the state location (backend.tf), configures providers
-# (versions.tf) and passes its inputs through. terraform/environments/staging
-# is the same module with its own state. moved.tf maps addresses from before
+# (versions.tf) and passes its inputs through. moved.tf maps addresses from before
 # the module existed, and removed.tf hands the Worker code deploy to
 # scripts/cloudflare-deploy without destroying anything.
 

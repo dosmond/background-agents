@@ -69,9 +69,7 @@ gh auth status       # creates the repository and, later, Actions secrets
 wrangler --version   # used below to create the Terraform state bucket
 ```
 
-This guide deploys one environment, production. The repository also contains
-`terraform/environments/staging` and `.github/workflows/deploy-staging.yml`; ignore them. Staging
-stays inert unless the repository variable `CLOUDFLARE_STAGING_ENABLED` is set to `true`.
+This guide deploys one environment, production.
 
 ## Phase 2: Repository Setup
 

@@ -37,7 +37,6 @@ on:
       - ".github/workflows/terraform-*.yml"
       - ".github/workflows/deploy-cloudflare.yml"
       - ".github/workflows/deploy-production.yml"
-      - ".github/workflows/deploy-staging.yml"
       - "vitest.config.ts"
       - "!**/*.md"
       - "packages/sandbox-runtime/src/**"

@@ -1291,7 +1291,6 @@ SESSION_DO_LOCATION_HINT
 ENABLE_SERVICE_BINDINGS
 CLOUDFLARE_ZONE_ID
 CLOUDFLARE_CUSTOM_DOMAIN
-CLOUDFLARE_STAGING_ENABLED
 
 # Vercel web app
 VERCEL_TEAM_ID
@@ -1445,7 +1444,6 @@ Secrets for credentials:
 | `ALLOWED_GITHUB_ORGS`                      | Comma-separated GitHub orgs whose active members can sign in                                                                      |
 | `UNSAFE_ALLOW_ALL_USERS`                   | `true` to allow any authenticated user when every allowlist is empty (defaults to `false`)                                        |
 | `ENABLE_SERVICE_BINDINGS`                  | Optional deploy flag; `false` only for the first deploy (defaults to `true`)                                                      |
-| `CLOUDFLARE_STAGING_ENABLED`               | Repository variable; `true` enables the pull-request staging deploy (`deploy-staging.yml`)                                        |
 | `ENABLE_GITHUB_BOT`                        | `true` to deploy GitHub bot worker (or empty to skip)                                                                             |
 | `GH_WEBHOOK_SECRET`                        | GitHub webhook secret (required if GitHub bot enabled)                                                                            |
 | `GH_BOT_USERNAME`                          | GitHub App bot username, e.g., `my-app[bot]` (required if GitHub bot enabled)                                                     |
@@ -1537,16 +1535,6 @@ node scripts/cloudflare-deploy/sync-generated-secrets.mjs --environment producti
 
 Existing deployments keep working without this step: Wrangler keeps secrets already on the Worker,
 and the deploy only fails if a needed generated secret is neither supplied nor already bound.
-
-**Staging (optional).** Set the repository variable `CLOUDFLARE_STAGING_ENABLED=true` and create a
-`staging` GitHub Environment with required reviewers, its own `DEPLOYMENT_NAME` and its own Modal
-environment (anything it leaves unset falls back to production's repository-level value). Each pull
-request that changes deployable paths then applies `terraform/environments/staging` and deploys to
-staging with `deploy-staging.yml`, after a reviewer approves the run; **Run workflow** on `main`
-deploys `main` the same way, for the first bring-up. Pull requests from forks are included, so the
-approval is the only gate: the fork's code runs with the staging secrets. Sync its generated secrets
-once with `--environment staging`, unless you have already set all six in the `staging` Environment.
-See [terraform/README.md](../terraform/README.md#staging).
 
 Terraform generates and persists `PROVIDER_ACCOUNTS_ENCRYPTION_KEY` when no override is configured.
 Existing local Terraform installations retain an existing key through the

@@ -187,8 +187,6 @@ Pushing to `main` auto-deploys changed services:
   `packages/shared/`)
 - **Docs** → public documentation is deployed by Cloudflare, not by a GitHub Actions workflow
 - **Modal** → data plane (triggers: `packages/modal-infra/`, deployed via Terraform apply)
-- **Staging** → deployed from pull requests, or a manual run on `main`, after `staging` Environment
-  approval (`deploy-staging.yml`); see [terraform/README.md](terraform/README.md#staging)
 
 CI is kept small on purpose; GitHub restricted Actions on this account after a day of ~400 jobs.
 
