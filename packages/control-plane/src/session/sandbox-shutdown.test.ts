@@ -470,6 +470,35 @@ describe("SandboxShutdownCoordinator", () => {
     expect(stopSandbox).not.toHaveBeenCalled();
   });
 
+  it("starts a fresh sandbox once one that cannot be saved is gone, even past its drain time", async () => {
+    const f = fixture(
+      provider({
+        name: "local",
+        capabilities: {
+          supportsSandboxTimeout: true,
+          supportsSnapshots: false,
+          supportsRestore: false,
+          supportsPersistentResume: false,
+          supportsExplicitStop: true,
+        },
+      })
+    );
+    await readyFinite(f);
+    f.setNow(f.store.value!.drainAtMs!);
+
+    // Still running near the end of its lifetime: work waits for it to end.
+    expect(f.shutdown.admissionDecision()).toBe("held");
+
+    // Stopped (an idle stop, or its lifetime ran out): nothing was saved, so nothing can be
+    // drained or restored, and holding would strand the next prompt for good.
+    for (const status of ["stopped", "stale", "failed"]) {
+      f.sandboxRow.status = status;
+      f.deps.background.submit.mockClear();
+      expect(f.shutdown.admissionDecision()).toBe("spawn_required");
+      expect(f.deps.background.submit).not.toHaveBeenCalled();
+    }
+  });
+
   it("keeps a reconstructed legacy generation usable but checkpoint-gated", async () => {
     const f = fixture();
     reserveGeneration(f, GENERATION, "legacy");

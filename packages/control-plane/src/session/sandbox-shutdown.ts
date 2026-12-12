@@ -397,7 +397,13 @@ export class SandboxShutdownCoordinator {
     // failed boot: the spawn path retries it (restoring any saved state)
     // under the circuit breaker. Unknown shutdown state never does.
     const row = this.deps.sandbox.getSandbox();
-    if (!state.runtimeReady && row && isDeadSandboxStatus(row.status)) return "spawn_required";
+    const dead = !!row && isDeadSandboxStatus(row.status);
+    if (!state.runtimeReady && dead) return "spawn_required";
+    // A sandbox that cannot be saved (one on its owner's computer) has nothing to drain or
+    // restore once it is gone: the next prompt starts a fresh one, as it would before its
+    // lifetime ran low. Holding here would ask for a shutdown that has nothing to act on, and
+    // strand the prompt for good.
+    if (dead && !this.providerCanCapture()) return "spawn_required";
     if (state.drainAtMs !== null && this.now() >= state.drainAtMs) {
       this.deps.background.submit(() => this.requestShutdown("sandbox_lifetime_expiring"), {
         name: "sandbox.preserve",
