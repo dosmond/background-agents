@@ -53,6 +53,10 @@
           "!**/*.pyc",
           "!**/node_modules/**"
         ]
+      },
+      {
+        "from": "../../packages/sandbox-images/locks/tools/package-lock.json",
+        "to": "tools-lock.json"
       }
     ]
   },
