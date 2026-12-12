@@ -113,26 +113,16 @@ const SESSION_CONFIG_ENV_VAR = "SESSION_CONFIG";
 export const IMAGE_BUILD_MODE_ENV_VAR = "IMAGE_BUILD_MODE";
 
 /**
- * Marker (`=== "true"`) that holds a freshly created build sandbox dormant:
- * the baked entrypoint composes nothing until the control plane launches the
- * build on it. Mirrors `DEFERRED_START_ENV_VAR` in
- * `sandbox_runtime/image_build_context_start.py`.
- */
-export const DEFERRED_START_ENV_VAR = "OI_DEFERRED_START";
-
-/**
  * Control-plane-owned boot controls: every env var `BootMode.from_env`
- * (sandbox_runtime/runtime_config.py) reads to decide how the runtime boots,
- * plus the deferred-start marker that decides whether it boots at all.
+ * (sandbox_runtime/runtime_config.py) reads to decide how the runtime boots.
  * Providers set these themselves when the mode applies, so they are stripped
- * from the user layer. Keep in sync with that enum and the launcher module.
+ * from the user layer. Keep in sync with that enum.
  */
 export const BOOT_MODE_ENV_KEYS = [
   IMAGE_BUILD_MODE_ENV_VAR,
   "RESTORED_FROM_SNAPSHOT",
   "FROM_REPO_IMAGE",
   "REPO_IMAGE_SHA",
-  DEFERRED_START_ENV_VAR,
 ] as const;
 
 /** Host/username pair git pairs with the brokered clone token in the sandbox. */

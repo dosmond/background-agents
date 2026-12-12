@@ -16,12 +16,7 @@ import {
   type StopConfig,
   type StopResult,
 } from "../provider";
-import {
-  buildSandboxEnvVars,
-  DEFERRED_START_ENV_VAR,
-  IMAGE_BUILD_MODE_ENV_VAR,
-  scmCloneIdentity,
-} from "../sandbox-env";
+import { buildSandboxEnvVars, IMAGE_BUILD_MODE_ENV_VAR, scmCloneIdentity } from "../sandbox-env";
 import { resolveSandboxPortPlan } from "../providers/port-resolution";
 import { LocalSandboxHostStore } from "./host-store";
 
@@ -163,7 +158,6 @@ export class LocalSandboxProvider implements SandboxProvider {
       emitDisabledTerminalEnv: true,
     });
     Object.assign(envVars, {
-      [DEFERRED_START_ENV_VAR]: "false",
       [IMAGE_BUILD_MODE_ENV_VAR]: "false",
       RESTORED_FROM_SNAPSHOT: "false",
       FROM_REPO_IMAGE: "false",
