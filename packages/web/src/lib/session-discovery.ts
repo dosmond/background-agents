@@ -246,7 +246,9 @@ export function toSessionListQuery(
     limit: page.limit,
     offset: page.offset,
     ...(query.lifecycle === "archived" ? { status: "archived" as const } : {}),
-    ...(query.lifecycle === "nonarchived" ? { excludeStatus: "archived" as const } : {}),
+    ...(query.lifecycle === "nonarchived"
+      ? { excludeStatus: "archived" as const, excludeDrafts: true }
+      : {}),
     ...(query.creator === "mine" ? { createdBy: [SESSION_LIST_CURRENT_USER] } : {}),
     ...(q ? { q } : {}),
     ...(query.repository ?? {}),

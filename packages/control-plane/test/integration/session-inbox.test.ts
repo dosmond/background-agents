@@ -423,7 +423,7 @@ describe("session inbox", () => {
     expect(finishedBody.items.map((item) => item.rootSession.id)).toEqual(["failed-with-output"]);
   });
 
-  it("keeps a never-prompted draft out of in progress", async () => {
+  it("leaves a person's never-prompted draft out of the inbox", async () => {
     await serviceFetch("https://example.com/sessions/inbox?category=finished");
     const store = new SessionIndexStore(env.DB);
     await store.create(session("draft", { status: "created", updatedAt: 3000 }));
@@ -440,7 +440,7 @@ describe("session inbox", () => {
     const finishedBody = (await finished.json()) as {
       items: Array<{ rootSession: { id: string } }>;
     };
-    expect(finishedBody.items.map((item) => item.rootSession.id)).toEqual(["draft"]);
+    expect(finishedBody.items).toEqual([]);
   });
 
   it("does not promote a hierarchy into in progress for a draft descendant", async () => {
@@ -718,9 +718,13 @@ describe("inbox category conformance", () => {
       tree: [{ status: "completed", unread: true }],
       expected: "needs_attention",
     },
+    // A lone top-level draft is left out of the inbox entirely (see the draft test above).
     {
-      name: "single draft",
-      tree: [{ status: "created", unread: false }],
+      name: "idle root with a draft child",
+      tree: [
+        { status: "completed", unread: false },
+        { status: "created", unread: false },
+      ],
       expected: "finished",
     },
     {

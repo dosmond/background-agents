@@ -64,6 +64,7 @@ describe("session list query codec", () => {
         status: "active",
         excludeStatus: "archived",
         excludeAutomationLineage: true,
+        excludeDrafts: false,
         createdBy: [SESSION_LIST_CURRENT_USER, "a".repeat(32)],
       }).toString()
     ).toBe(
@@ -90,6 +91,7 @@ describe("session list query codec", () => {
         status: "active",
         excludeStatus: "archived",
         excludeAutomationLineage: false,
+        excludeDrafts: false,
         createdBy: ["me", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
       },
     });
@@ -188,6 +190,7 @@ describe("session discovery query codec", () => {
         status: undefined,
         excludeStatus: undefined,
         excludeAutomationLineage: false,
+        excludeDrafts: false,
         createdBy: [],
         q: "Fix Login",
         repoOwner: "acme",
@@ -244,6 +247,7 @@ describe("session discovery query codec", () => {
       offset: 25,
       status: "archived" as const,
       excludeAutomationLineage: false,
+      excludeDrafts: false,
       createdBy: ["a".repeat(32)],
       q: "owner/repo",
       repoOwner: "group/subgroup",
@@ -253,5 +257,20 @@ describe("session discovery query codec", () => {
     };
     const parsed = parseSessionListQuery(serializeSessionListQuery(query));
     expect(parsed).toEqual({ success: true, data: { ...query, excludeStatus: undefined } });
+  });
+});
+
+describe("excludeDrafts", () => {
+  it("parses, serializes and rejects malformed values", () => {
+    const parsed = parseSessionListQuery(new URLSearchParams("excludeDrafts=true"));
+    expect(parsed.success && parsed.data.excludeDrafts).toBe(true);
+    expect(serializeSessionListQuery({ excludeDrafts: true }).toString()).toBe(
+      "excludeDrafts=true"
+    );
+    expect(serializeSessionListQuery({ excludeDrafts: false }).toString()).toBe("");
+    expect(parseSessionListQuery(new URLSearchParams("excludeDrafts=yes"))).toEqual({
+      success: false,
+      invalidParam: "excludeDrafts",
+    });
   });
 });

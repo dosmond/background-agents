@@ -135,6 +135,8 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
       if (options.status) query.set("status", options.status);
       query.set("limit", String(options.limit ?? 50));
       if (options.offset) query.set("offset", String(options.offset));
+      // A draft warming a sandbox on another device isn't a session yet.
+      query.set("excludeDrafts", "true");
       return json<SessionListResponse>(connection, "GET", `/sessions?${query}`);
     },
     getSession(sessionId: string) {
