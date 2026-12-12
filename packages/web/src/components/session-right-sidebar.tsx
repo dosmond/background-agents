@@ -7,6 +7,7 @@ import { MetadataSection } from "./sidebar/metadata-section";
 import { TasksSection } from "./sidebar/tasks-section";
 import { FilesChangedSection } from "./sidebar/files-changed-section";
 import { MediaSection } from "./sidebar/media-section";
+import { PullRequestsSection } from "./sidebar/pull-requests-section";
 import { CodeServerSection } from "./sidebar/code-server-section";
 import { VncSection } from "./sidebar/vnc-section";
 import { TunnelUrlsSection } from "./sidebar/tunnel-urls-section";
@@ -69,6 +70,8 @@ interface SessionRightSidebarProps {
   onTabChange: (tab: SessionInspectorTab) => void;
   /** Reveal a subagent's task group in the timeline. */
   onRevealSubagent?: (target: SubagentRevealTarget) => void;
+  /** Show the pull request cards here rather than above the composer. */
+  showPullRequests?: boolean;
 }
 
 export type SessionRightSidebarContentProps = SessionRightSidebarProps;
@@ -132,6 +135,7 @@ export function SessionRightSidebarContent({
   onTabChange,
   onRevealSubagent,
   scope,
+  showPullRequests = false,
 }: SessionRightSidebarContentProps) {
   const [downloading, setDownloading] = useState(false);
   const tasks = useMemo(() => extractLatestTasks(events), [events]);
@@ -322,6 +326,13 @@ export function SessionRightSidebarContent({
       </InspectorPanel>
 
       <InspectorPanel value="info" activeTab={activeTab} className="space-y-6">
+        {showPullRequests && capabilities.read && (
+          <PullRequestsSection
+            sessionId={sessionId}
+            artifacts={artifacts}
+            canMerge={capabilities.lifecycle}
+          />
+        )}
         {sessionState ? (
           <>
             <MetadataSection
