@@ -92,6 +92,10 @@ the per-persona sign-in links it prints. `npm run test:preview` runs the preview
 and its real-stack browser regressions. Do not invent a login bypass, copy production cookies, or
 mock first-party APIs.
 
+Mobile app changes (`apps/mobile`) must be checked in an iOS simulator or Android emulator when one
+is available, not only with unit tests. See
+[apps/mobile/AGENTS.md](apps/mobile/AGENTS.md#test-changes-in-a-simulator).
+
 All TypeScript packages use **Vitest**; Python uses **pytest** + pytest-asyncio.
 
 ### Test file locations
