@@ -17,8 +17,18 @@ export type SessionInboxSession = z.infer<typeof sessionInboxSessionSchema>;
 /** @deprecated Use SessionInboxSession for this inbox-specific projection. */
 export type SessionListItem = SessionInboxSession;
 
+/** Categories every inbox snapshot returns. */
 export const SESSION_INBOX_CATEGORIES = ["needs_attention", "in_progress", "finished"] as const;
-export const sessionInboxCategorySchema = z.enum(SESSION_INBOX_CATEGORIES);
+/**
+ * GitHub PR review hierarchies, listed apart from the other categories only when
+ * a client asks with `separateReviews=true`. Clients that predate it reject
+ * unknown snapshot keys, so the server never sends it unrequested.
+ */
+export const SESSION_INBOX_REVIEWS_CATEGORY = "reviews";
+export const sessionInboxCategorySchema = z.enum([
+  ...SESSION_INBOX_CATEGORIES,
+  SESSION_INBOX_REVIEWS_CATEGORY,
+]);
 export type SessionInboxCategory = z.infer<typeof sessionInboxCategorySchema>;
 
 export const sessionInboxItemSchema = z.object({
@@ -42,7 +52,13 @@ export const sessionInboxPageSchema = z.discriminatedUnion("hasMore", [
 export type SessionInboxPage = z.infer<typeof sessionInboxPageSchema>;
 
 export const sessionInboxSnapshotSchema = z.object({
-  categories: z.record(sessionInboxCategorySchema, sessionInboxPageSchema),
+  categories: z.object({
+    needs_attention: sessionInboxPageSchema,
+    in_progress: sessionInboxPageSchema,
+    finished: sessionInboxPageSchema,
+    /** Present when the request set `separateReviews=true`. */
+    reviews: sessionInboxPageSchema.optional(),
+  }),
 });
 export type SessionInboxSnapshot = z.infer<typeof sessionInboxSnapshotSchema>;
 

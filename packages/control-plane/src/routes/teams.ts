@@ -16,10 +16,7 @@ import {
   type Team,
   type TeamRole,
 } from "@open-inspect/shared/types/teams";
-import {
-  SESSION_INBOX_CATEGORIES,
-  sessionInboxCategorySchema,
-} from "@open-inspect/shared/types/session-inbox";
+import { SESSION_INBOX_CATEGORIES } from "@open-inspect/shared/types/session-inbox";
 import {
   effectiveSessionCapabilities,
   teamsEnforcementMode,
@@ -75,7 +72,7 @@ const querySchema = z.object({
   includeArchived: z.enum(["true", "false"]).optional(),
 });
 const sessionsQuerySchema = z.object({
-  bucket: sessionInboxCategorySchema.optional(),
+  bucket: z.enum(SESSION_INBOX_CATEGORIES).optional(),
   cursor: z.string().min(1, { error: "Invalid cursor" }).optional(),
 });
 

@@ -107,7 +107,9 @@ describe("useSidebarSessions", () => {
     const { result } = renderHook(useSidebarSessions, { wrapper: wrapper(fetcher) });
 
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(fetcher).toHaveBeenCalledExactlyOnceWith("/api/sessions/inbox?teamIds%5B%5D=team_alpha");
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+      "/api/sessions/inbox?teamIds%5B%5D=team_alpha&separateReviews=true"
+    );
     expect(result.current.finished.map(({ id }) => id)).toEqual(["finished"]);
   });
 
@@ -122,11 +124,13 @@ describe("useSidebarSessions", () => {
     );
     const { result, rerender } = renderHook(useSidebarSessions, { wrapper: wrapper(fetcher) });
     await waitFor(() => expect(result.current.needsAttention[0]?.id).toBe("alpha"));
-    expect(fetcher).toHaveBeenCalledWith("/api/sessions/inbox?teamIds%5B%5D=team_alpha");
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/sessions/inbox?teamIds%5B%5D=team_alpha&separateReviews=true"
+    );
     act(() => result.current.sectionPagination.needsAttention.loadMore());
     await waitFor(() => expect(result.current.needsAttention).toHaveLength(2));
     expect(fetcher).toHaveBeenCalledWith(
-      "/api/sessions/inbox?category=needs_attention&cursor=next&teamIds%5B%5D=team_alpha"
+      "/api/sessions/inbox?category=needs_attention&cursor=next&teamIds%5B%5D=team_alpha&separateReviews=true"
     );
     teamContext.activeTeamId = "team_beta";
     rerender();
@@ -142,10 +146,14 @@ describe("useSidebarSessions", () => {
       const fetcher = vi.fn(async () => snapshot());
       const { result } = renderHook(useSidebarSessions, { wrapper: wrapper(fetcher) });
       await waitFor(() => expect(result.current.loading).toBe(false));
-      expect(fetcher).toHaveBeenCalledWith(`/api/sessions/inbox?scope=${scope}`);
+      expect(fetcher).toHaveBeenCalledWith(
+        `/api/sessions/inbox?scope=${scope}&separateReviews=true`
+      );
       act(() => result.current.setSessionCreatorFilter("mine"));
       await waitFor(() =>
-        expect(fetcher).toHaveBeenCalledWith(`/api/sessions/inbox?mine=true&scope=${scope}`)
+        expect(fetcher).toHaveBeenCalledWith(
+          `/api/sessions/inbox?mine=true&scope=${scope}&separateReviews=true`
+        )
       );
     }
   );
@@ -155,7 +163,7 @@ describe("useSidebarSessions", () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher).toHaveBeenCalledWith("/api/sessions/inbox");
+    expect(fetcher).toHaveBeenCalledWith("/api/sessions/inbox?separateReviews=true");
     expect(result.current.needsAttention.map(({ id }) => id)).toEqual(["attention"]);
     expect(result.current.inProgress.map(({ id }) => id)).toEqual(["running"]);
     expect(result.current.finished.map(({ id }) => id)).toEqual(["finished"]);
@@ -172,7 +180,9 @@ describe("useSidebarSessions", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(fetcher.mock.calls.every(([key]) => key === "/api/sessions/inbox")).toBe(true);
+    expect(
+      fetcher.mock.calls.every(([key]) => key === "/api/sessions/inbox?separateReviews=true")
+    ).toBe(true);
   });
 
   it("does not poll while hidden", async () => {
@@ -197,7 +207,7 @@ describe("useSidebarSessions", () => {
     act(() => result.current.setSessionCreatorFilter("mine"));
 
     await waitFor(() => expect(result.current.finished.map(({ id }) => id)).toEqual(["mine"]));
-    expect(fetcher).toHaveBeenCalledWith("/api/sessions/inbox?mine=true");
+    expect(fetcher).toHaveBeenCalledWith("/api/sessions/inbox?mine=true&separateReviews=true");
     expect(fetcher.mock.calls.some(([key]) => key.includes("category="))).toBe(false);
   });
 
@@ -219,7 +229,7 @@ describe("useSidebarSessions", () => {
       ])
     );
     expect(fetcher).toHaveBeenCalledWith(
-      "/api/sessions/inbox?category=needs_attention&cursor=next"
+      "/api/sessions/inbox?category=needs_attention&cursor=next&separateReviews=true"
     );
   });
 
@@ -384,6 +394,7 @@ describe("useSidebarSessions", () => {
           needs_attention: page(["attention"], "next"),
           in_progress: page(["running"], "next"),
           finished: page(["finished"], "next"),
+          reviews: page(["review"], "next"),
         });
       }
       const oldScope = !scopeChanged;
@@ -463,7 +474,44 @@ describe("useSidebarSessions", () => {
         "in_progress-visible",
       ]);
       expect(result.current.finished.map(({ id }) => id)).toEqual(["finished", "finished-visible"]);
+      expect(result.current.reviews.map(({ id }) => id)).toEqual(["review", "reviews-visible"]);
     });
+  });
+
+  it("lists review hierarchies apart and keeps them there once read", async () => {
+    const review: SessionInboxItem = {
+      ...unreadItem("review"),
+      descendantSessions: [{ ...item("review-child").rootSession, parentSessionId: "review" }],
+    };
+    const fetcher = vi.fn(async (key: string) =>
+      key.includes("category=reviews")
+        ? page(["review-tail"])
+        : snapshot({ reviews: { items: [review], hasMore: true, nextCursor: "next" } })
+    );
+    const { result } = renderHook(useSidebarSessions, { wrapper: wrapper(fetcher) });
+    await waitFor(() => expect(result.current.reviews.map(({ id }) => id)).toEqual(["review"]));
+    expect(result.current.finished.map(({ id }) => id)).toEqual(["finished"]);
+    expect(result.current.childrenMap.get("review")?.map(({ id }) => id)).toEqual(["review-child"]);
+
+    act(() => result.current.sectionPagination.reviews.loadMore());
+    await waitFor(() =>
+      expect(result.current.reviews.map(({ id }) => id)).toEqual(["review", "review-tail"])
+    );
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/sessions/inbox?category=reviews&cursor=next&separateReviews=true"
+    );
+
+    await act(() =>
+      reconcileSessionReadState({
+        sessionId: "review",
+        outcome: "marked_read",
+        latestMessageId: "msg-1",
+        version: 2,
+        unread: false,
+      })
+    );
+    expect(result.current.reviews.map(({ id }) => id)).toEqual(["review", "review-tail"]);
+    expect(result.current.needsAttention.map(({ id }) => id)).toEqual(["attention"]);
   });
 
   it("removes a canonical root from every retained category tail", async () => {
@@ -1048,7 +1096,7 @@ describe("useSidebarSessions", () => {
       ])
     );
     expect(fetcher).toHaveBeenCalledWith(
-      "/api/sessions/inbox?category=in_progress&cursor=new-progress-next"
+      "/api/sessions/inbox?category=in_progress&cursor=new-progress-next&separateReviews=true"
     );
   });
 

@@ -1,7 +1,7 @@
 import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import type { SessionViewer } from "@open-inspect/shared";
-import type { SessionEntry } from "../../src/db/session-index";
+import type { CreateSessionCommand } from "../../src/db/session-index";
 
 export const VIEWER_ID = "11111111111111111111111111111111";
 export const viewer: SessionViewer = {
@@ -29,7 +29,10 @@ export async function seedTeams(): Promise<void> {
     .run();
 }
 
-export function session(id: string, overrides: Partial<SessionEntry> = {}): SessionEntry {
+export function session(
+  id: string,
+  overrides: Partial<CreateSessionCommand> = {}
+): CreateSessionCommand {
   return {
     id,
     ownerTeamId: null,

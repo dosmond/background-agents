@@ -1,5 +1,4 @@
 import {
-  sessionInboxCategorySchema,
   sessionInboxItemSchema,
   sessionInboxPageSchema,
   sessionInboxSessionSchema,
@@ -28,7 +27,12 @@ const sessionInboxPageClientSchema = z
   })
   .pipe(sessionInboxPageSchema);
 const sessionInboxSnapshotClientSchema = sessionInboxSnapshotSchema.extend({
-  categories: z.record(sessionInboxCategorySchema, sessionInboxPageClientSchema),
+  categories: z.object({
+    needs_attention: sessionInboxPageClientSchema,
+    in_progress: sessionInboxPageClientSchema,
+    finished: sessionInboxPageClientSchema,
+    reviews: sessionInboxPageClientSchema.optional(),
+  }),
 });
 
 const SESSION_INBOX_API_PATH = "/api/sessions/inbox";
@@ -59,8 +63,7 @@ export function buildSessionInboxSnapshotKey(
   const params = new URLSearchParams();
   if (mine) params.set("mine", "true");
   appendInboxFilters(params, filters);
-  const query = params.toString();
-  return query ? `${SESSION_INBOX_API_PATH}?${query}` : SESSION_INBOX_API_PATH;
+  return `${SESSION_INBOX_API_PATH}?${params.toString()}`;
 }
 
 function appendInboxFilters(params: URLSearchParams, filters: SessionInboxFilters) {
@@ -68,6 +71,9 @@ function appendInboxFilters(params: URLSearchParams, filters: SessionInboxFilter
   if (filters.scope) params.set("scope", filters.scope);
   if (filters.ownerFilter) params.set("ownerFilter", filters.ownerFilter);
   if (filters.visibility) params.set("visibility", filters.visibility);
+  // GitHub PR reviews get their own category on every web request, so paged
+  // categories agree with the snapshot about which hierarchies they hold.
+  params.set("separateReviews", "true");
 }
 
 export function isSessionInboxKey(key: unknown): key is string {
@@ -134,7 +140,7 @@ export function countUnreadSessions(items: readonly ReadStateHierarchy[]): numbe
 /** Where a fully read hierarchy lands; mirrors the category rule in the inbox query. */
 export function sessionInboxDestinationCategory(
   item: SessionInboxItem
-): Exclude<SessionInboxCategory, "needs_attention"> {
+): Exclude<SessionInboxCategory, "needs_attention" | "reviews"> {
   return item.rootSession.status === "active" ||
     item.descendantSessions.some(({ status }) => status === "active")
     ? "in_progress"
@@ -166,7 +172,7 @@ export function applySessionInboxReadStateUpdate<T extends SessionInboxSnapshot 
         category,
         applyReadStateToPage(page, sessionId, readState),
       ])
-    ) as Record<SessionInboxCategory, SessionInboxPage>;
+    ) as SessionInboxSnapshot["categories"];
     const attentionItem = categories.needs_attention.items.find(
       (item) =>
         item.rootSession.id === sessionId ||

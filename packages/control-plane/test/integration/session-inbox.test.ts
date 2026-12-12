@@ -506,6 +506,63 @@ describe("session inbox", () => {
     expect(body.items.map((item) => item.rootSession.id)).toEqual(["automation-child", "mine"]);
   });
 
+  it("lists only GitHub review hierarchies under reviews, not other github-bot sessions", async () => {
+    await serviceFetch("https://example.com/sessions/inbox?category=finished");
+    const store = new SessionIndexStore(env.DB);
+    await store.create(
+      session("review", {
+        spawnSource: "github-bot",
+        githubReview: true,
+        title: "GitHub: Review PR #57",
+        updatedAt: 4000,
+      })
+    );
+    await store.create(
+      session("review-child", {
+        parentSessionId: "review",
+        spawnSource: "agent",
+        spawnDepth: 1,
+        status: "active",
+        updatedAt: 4500,
+      })
+    );
+    await store.create(session("bot-task", { spawnSource: "github-bot", updatedAt: 3000 }));
+    await store.create(session("person", { status: "active", updatedAt: 2000 }));
+
+    const response = await serviceFetch("https://example.com/sessions/inbox?separateReviews=true");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      categories: Record<
+        string,
+        { items: Array<{ rootSession: { id: string }; descendantSessions: Array<{ id: string }> }> }
+      >;
+    };
+    const ids = (category: string) =>
+      body.categories[category].items.map(({ rootSession }) => rootSession.id);
+    expect(ids("reviews")).toEqual(["review"]);
+    expect(body.categories.reviews.items[0].descendantSessions.map(({ id }) => id)).toEqual([
+      "review-child",
+    ]);
+    expect(ids("finished")).toEqual(["bot-task"]);
+    expect(ids("in_progress")).toEqual(["person"]);
+    expect(ids("needs_attention")).toEqual([]);
+
+    const reviewsPage = await serviceFetch("https://example.com/sessions/inbox?category=reviews");
+    expect(
+      ((await reviewsPage.json()) as { items: Array<{ rootSession: { id: string } }> }).items.map(
+        ({ rootSession }) => rootSession.id
+      )
+    ).toEqual(["review"]);
+    const inProgressPage = await serviceFetch(
+      "https://example.com/sessions/inbox?category=in_progress&separateReviews=true"
+    );
+    expect(
+      (
+        (await inProgressPage.json()) as { items: Array<{ rootSession: { id: string } }> }
+      ).items.map(({ rootSession }) => rootSession.id)
+    ).toEqual(["person"]);
+  });
+
   it("reroots every visible subtree when Mine filters out the persisted root", async () => {
     const store = new SessionIndexStore(env.DB);
     await store.create(
@@ -700,8 +757,10 @@ describe("inbox category conformance", () => {
   // be a second thing that can drift.
   const CASES: Array<{
     name: string;
-    tree: Array<{ status: SessionEntry["status"]; unread: boolean }>;
+    tree: Array<{ status: SessionEntry["status"]; unread: boolean; githubReview?: boolean }>;
     expected: SessionInboxCategory;
+    /** Without `separateReviews`, a review hierarchy lands here instead. */
+    unseparated?: Exclude<SessionInboxCategory, "reviews">;
   }> = [
     {
       name: "single idle session",
@@ -785,9 +844,46 @@ describe("inbox category conformance", () => {
       ],
       expected: "finished",
     },
+    // Review hierarchies are decided by their root alone and outrank every
+    // other rule, so a review never shows in another category when separated.
+    {
+      name: "idle review",
+      tree: [{ status: "completed", unread: false, githubReview: true }],
+      expected: "reviews",
+      unseparated: "finished",
+    },
+    {
+      name: "active review",
+      tree: [{ status: "active", unread: false, githubReview: true }],
+      expected: "reviews",
+      unseparated: "in_progress",
+    },
+    {
+      name: "unread review (reviews outrank attention)",
+      tree: [{ status: "completed", unread: true, githubReview: true }],
+      expected: "reviews",
+      unseparated: "needs_attention",
+    },
+    {
+      name: "review root with an unread child",
+      tree: [
+        { status: "completed", unread: false, githubReview: true },
+        { status: "completed", unread: true },
+      ],
+      expected: "reviews",
+      unseparated: "needs_attention",
+    },
+    {
+      name: "ordinary root with a review-flagged child",
+      tree: [
+        { status: "completed", unread: false },
+        { status: "completed", unread: false, githubReview: true },
+      ],
+      expected: "finished",
+    },
   ];
 
-  it.each(CASES)("files a $name under $expected", async ({ tree, expected }) => {
+  it.each(CASES)("files a $name under $expected", async ({ tree, expected, unseparated }) => {
     // Prime the viewer row first: unreadSql gates on
     // `latest_terminal_message_completed_at >= viewer.created_at`, so a message
     // seeded before the viewer exists can never read as unread.
@@ -805,6 +901,7 @@ describe("inbox category conformance", () => {
           spawnSource: index === 0 ? "user" : "agent",
           spawnDepth: index === 0 ? 0 : 1,
           updatedAt: 5000 - index,
+          githubReview: node.githubReview,
         })
       );
       if (node.unread) {
@@ -817,11 +914,40 @@ describe("inbox category conformance", () => {
       }
     }
 
-    const response = await serviceFetch(`https://example.com/sessions/inbox?category=${expected}`);
+    const response = await serviceFetch(
+      `https://example.com/sessions/inbox?category=${expected}&separateReviews=true`
+    );
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
       items: Array<{ rootSession: { id: string } }>;
     };
     expect(body.items.map(({ rootSession }) => rootSession.id)).toEqual([rootId]);
+
+    // The snapshot lists the hierarchy in exactly that category.
+    const snapshot = (await (
+      await serviceFetch("https://example.com/sessions/inbox?separateReviews=true")
+    ).json()) as {
+      categories: Record<string, { items: Array<{ rootSession: { id: string } }> }>;
+    };
+    expect(
+      Object.entries(snapshot.categories)
+        .filter(([, page]) => page.items.some(({ rootSession }) => rootSession.id === rootId))
+        .map(([category]) => category)
+    ).toEqual([expected]);
+
+    // Clients that do not separate reviews keep the original rule.
+    const legacy = (await (await serviceFetch("https://example.com/sessions/inbox")).json()) as {
+      categories: Record<string, { items: Array<{ rootSession: { id: string } }> }>;
+    };
+    expect(Object.keys(legacy.categories).sort()).toEqual([
+      "finished",
+      "in_progress",
+      "needs_attention",
+    ]);
+    expect(
+      Object.entries(legacy.categories)
+        .filter(([, page]) => page.items.some(({ rootSession }) => rootSession.id === rootId))
+        .map(([category]) => category)
+    ).toEqual([unseparated ?? expected]);
   });
 });

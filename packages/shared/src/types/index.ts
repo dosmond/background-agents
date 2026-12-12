@@ -185,6 +185,7 @@ export type {
 
 export {
   SESSION_INBOX_CATEGORIES,
+  SESSION_INBOX_REVIEWS_CATEGORY,
   sessionInboxCategorySchema,
   sessionInboxSessionSchema,
   sessionInboxItemSchema,

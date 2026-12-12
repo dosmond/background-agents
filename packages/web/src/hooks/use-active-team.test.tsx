@@ -11,6 +11,11 @@ import { useSidebarSessions } from "./use-sidebar-sessions";
 import { TeamSwitcher } from "@/components/team-switcher";
 
 const USER_ID = "11111111111111111111111111111111";
+
+/** The sidebar inbox key for a filter query string ("" or "?..."). */
+function inboxPath(query: string) {
+  return `/api/sessions/inbox${query}${query ? "&" : "?"}separateReviews=true`;
+}
 let currentUserId = USER_ID;
 
 vi.mock("@/lib/auth-session", () => ({
@@ -177,7 +182,7 @@ describe("active team context", () => {
       vi.mocked(browserApiFetch).mockImplementation(async (path) =>
         path === "/api/me/teams" ? pendingMemberships : authorizationResponse()
       );
-      const provisionalKey = `/api/sessions/inbox${query}`;
+      const provisionalKey = inboxPath(query);
       const fetcher = vi.fn(async (key: string) => {
         const snapshot = inboxSnapshot();
         snapshot.categories.finished.items[0].rootSession.title =
@@ -208,10 +213,7 @@ describe("active team context", () => {
       await waitFor(() => expect(result.current.sidebar.loading).toBe(false));
       expect(result.current.context.provisionalFilters).toBeNull();
       if (finalQuery !== undefined) {
-        expect(fetcher.mock.calls).toEqual([
-          [provisionalKey],
-          [`/api/sessions/inbox${finalQuery}`],
-        ]);
+        expect(fetcher.mock.calls).toEqual([[provisionalKey], [inboxPath(finalQuery)]]);
         expect(result.current.sidebar.finished[0]?.title).toBe("Validated work");
       } else {
         expect(fetcher.mock.calls).toEqual([[provisionalKey]]);
@@ -251,7 +253,9 @@ describe("active team context", () => {
     await act(async () => resolveAuthorization(authorizationResponse()));
     await waitFor(() => expect(result.current.sidebar.loading).toBe(false));
     expect(result.current.context.loading).toBe(true);
-    expect(fetcher).toHaveBeenCalledExactlyOnceWith("/api/sessions/inbox?scope=all");
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+      "/api/sessions/inbox?scope=all&separateReviews=true"
+    );
   });
 
   it("defaults a single-team user to unfiltered lists and shows the selector", async () => {
@@ -280,7 +284,7 @@ describe("active team context", () => {
       </SWRConfig>
     );
     await screen.findByText("Team work");
-    expect(fetcher).toHaveBeenCalledWith("/api/sessions/inbox");
+    expect(fetcher).toHaveBeenCalledWith("/api/sessions/inbox?separateReviews=true");
     expect(screen.getByRole("combobox", { name: "Active team" }).textContent).toBe("All my teams");
     expect(localStorage.getItem("open-inspect-active-team")).toBe("all-my-teams");
   });
@@ -338,7 +342,9 @@ describe("active team context", () => {
         expect(localStorage.getItem("open-inspect-active-team")).toBe("team_alpha");
       }
       expect(
-        fetcher.mock.calls.every(([key]) => key === "/api/sessions/inbox?teamIds%5B%5D=team_alpha")
+        fetcher.mock.calls.every(
+          ([key]) => key === "/api/sessions/inbox?teamIds%5B%5D=team_alpha&separateReviews=true"
+        )
       ).toBe(true);
     }
   );
@@ -662,7 +668,9 @@ describe("active team context", () => {
       expect(result.current.sidebar.finished).toEqual([]);
       expect(result.current.sidebar.sessionsError).toBeInstanceOf(Error);
       expect(
-        fetcher.mock.calls.every(([key]) => key === "/api/sessions/inbox?teamIds%5B%5D=team_alpha")
+        fetcher.mock.calls.every(
+          ([key]) => key === "/api/sessions/inbox?teamIds%5B%5D=team_alpha&separateReviews=true"
+        )
       ).toBe(true);
       expect(localStorage.getItem("open-inspect-active-team")).toBe("team_alpha");
     }

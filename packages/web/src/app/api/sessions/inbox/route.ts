@@ -7,6 +7,7 @@ const SESSION_INBOX_QUERY_PARAMS = [
   "category",
   "cursor",
   "mine",
+  "separateReviews",
   "teamIds[]",
   "scope",
   "ownerFilter",

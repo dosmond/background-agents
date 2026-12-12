@@ -38,6 +38,7 @@ export function snapshot(
       needs_attention: page(["attention"]),
       in_progress: page(["running"]),
       finished: page(["finished"]),
+      reviews: page([]),
       ...overrides,
     },
   };

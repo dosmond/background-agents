@@ -118,6 +118,7 @@ beforeEach(() => {
     attentionUnreadCount: 2,
     inProgress: [running],
     finished: [recent],
+    reviews: [],
     childrenMap: new Map([[running.id, [child]]]),
     unreadDescendantRootIds: new Set<string>(),
     loading: false,
@@ -127,6 +128,7 @@ beforeEach(() => {
       needsAttention: noPagination,
       inProgress: noPagination,
       finished: noPagination,
+      reviews: noPagination,
     },
     sessionCreatorFilter: "all",
     setSessionCreatorFilter: vi.fn(),
@@ -198,8 +200,58 @@ describe("SessionSidebar", () => {
     expect(screen.getByRole("heading", { name: "Needs attention" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "In progress" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Recent" })).toBeInTheDocument();
+    // Without review sessions the Reviews section is hidden entirely.
+    expect(screen.queryByRole("heading", { name: "Reviews" })).not.toBeInTheDocument();
     expect(screen.getByText("Checking tests")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Signed in as Test User" })).toBeInTheDocument();
+  });
+
+  it("lists GitHub PR reviews in their own collapsible section after Recent", async () => {
+    const value = mockHook();
+    mockHook.mockReturnValue({
+      ...value,
+      reviews: [{ ...session("review", "GitHub: Review PR #57"), status: "completed" as const }],
+    });
+    const view = render(<SessionSidebar />);
+
+    const headings = screen.getAllByRole("heading").map((heading) => heading.textContent);
+    expect(headings.indexOf("Reviews")).toBe(headings.indexOf("Recent") + 1);
+    const reviews = screen.getByRole("heading", { name: "Reviews" }).closest("section")!;
+    expect(within(reviews).getByText("GitHub: Review PR #57")).toBeInTheDocument();
+    const recent = screen.getByRole("heading", { name: "Recent" }).closest("section")!;
+    expect(within(recent).queryByText("GitHub: Review PR #57")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reviews" }));
+    await waitFor(() =>
+      expect(screen.queryByText("GitHub: Review PR #57")).not.toBeInTheDocument()
+    );
+    expect(localStorage.getItem("open-inspect-session-sidebar-expanded:reviews")).toBe("false");
+
+    view.unmount();
+    render(<SessionSidebar />);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Reviews" })).toHaveAttribute(
+        "aria-expanded",
+        "false"
+      )
+    );
+    expect(screen.getByRole("button", { name: "Recent" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("shows the Reviews section instead of the empty state when only reviews exist", () => {
+    const value = mockHook();
+    mockHook.mockReturnValue({
+      ...value,
+      needsAttention: [],
+      inProgress: [],
+      finished: [],
+      reviews: [session("review", "GitHub: Review PR #58")],
+      childrenMap: new Map(),
+    });
+    render(<SessionSidebar />);
+
+    expect(screen.getByRole("heading", { name: "Reviews" })).toBeInTheDocument();
+    expect(screen.queryByText("No sessions yet")).not.toBeInTheDocument();
   });
 
   it("shows a skeleton list instead of sections while sessions load", () => {
@@ -403,6 +455,7 @@ describe("SessionSidebar", () => {
       needsAttention: [],
       inProgress: [],
       finished: [],
+      reviews: [],
       childrenMap: new Map(),
       sessionsError: new Error("snapshot unavailable"),
       refreshSnapshot,
