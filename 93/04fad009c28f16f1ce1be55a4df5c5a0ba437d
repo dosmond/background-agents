@@ -1,0 +1,23 @@
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_3e245be56df099::t_d31932fdaa79dd 50
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_3e245be56df099::t_be0fcd9c385eeb 51-65,67-96,99,101-106,109,112-118,121-123,132-145,147-155,157,159-171,177-178,183-184,189-199,202-205,208-213,233,239-243,246-247,252-254,261-267,270,272-273,276-281,292,296-297,301
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_3e245be56df099::t_16e368cb018f5b 95,365,709,760
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9304fad009c28f16f1ce1be55a4df5c5a0ba437d",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
