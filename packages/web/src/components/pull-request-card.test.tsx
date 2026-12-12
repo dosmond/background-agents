@@ -7,6 +7,7 @@ import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPullRequestStatus } from "@open-inspect/shared/types/artifacts";
 import { PullRequestCard, PullRequestCards, summarizeChecks } from "./pull-request-card";
+import { PullRequestsSection } from "./sidebar/pull-requests-section";
 
 expect.extend(matchers);
 
@@ -141,6 +142,38 @@ describe("PullRequestCard", () => {
     );
     expect(screen.queryByRole("button", { name: "Merge" })).not.toBeInTheDocument();
     expect(screen.getByText("merged")).toBeInTheDocument();
+  });
+});
+
+describe("PullRequestCard compact", () => {
+  it("keeps the checks, merge and link for a narrow column", () => {
+    render(<PullRequestCard sessionId="s1" pr={PR} canMerge onChanged={() => {}} compact />);
+    expect(screen.getByRole("link", { name: /Add the PR card/ })).toHaveAttribute("href", PR.url);
+    expect(screen.getByText("2 of 2 checks passed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Merge" })).toBeEnabled();
+  });
+});
+
+describe("PullRequestsSection", () => {
+  it("titles the section with the count once the session has a pull request", async () => {
+    fetchMock.mockResolvedValue(Response.json({ pullRequests: [PR] }));
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <PullRequestsSection
+          sessionId="s1"
+          artifacts={[{ id: "artifact-1", type: "pr", metadata: { number: 27 } }]}
+          canMerge
+        />
+      </SWRConfig>
+    );
+    expect(await screen.findByText("Pull requests (1)")).toBeInTheDocument();
+    expect(screen.getByText("Add the PR card")).toBeInTheDocument();
+  });
+
+  it("renders nothing without a pull request", () => {
+    const { container } = render(<PullRequestsSection sessionId="s1" artifacts={[]} canMerge />);
+    expect(container).toBeEmptyDOMElement();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

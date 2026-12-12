@@ -378,7 +378,8 @@ function SessionContent({
           )}
         </PanelGroup>
       </div>
-      {capabilities.read && (
+      {/* Wide screens show these in the details sidebar while it is open. */}
+      {capabilities.read && (isBelowLg || !isDesktopDetailsOpen) && (
         <PullRequestCards
           sessionId={sessionId}
           artifacts={artifacts}
@@ -555,6 +556,7 @@ function SessionContent({
             sidebar={
               <SessionRightSidebar
                 isOpen={isDesktopDetailsOpen}
+                showPullRequests
                 sessionId={sessionId}
                 sessionState={sessionState}
                 participants={profiledParticipants}

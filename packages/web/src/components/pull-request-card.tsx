@@ -43,18 +43,13 @@ function isSettled(pr: SessionPullRequestStatus): boolean {
 }
 
 /**
- * Live cards for the session's pull requests, above the composer: state, size,
- * CI checks, and a Merge button. Shown only once the session has a PR.
+ * The session's pull requests with their live status, re-read while checks run.
+ * Asks for nothing until the session has a PR artifact.
  */
-export function PullRequestCards({
-  sessionId,
-  artifacts,
-  canMerge,
-}: {
-  sessionId: string;
-  artifacts: ReadonlyArray<{ id: string; type: string; metadata?: unknown }>;
-  canMerge: boolean;
-}) {
+export function useSessionPullRequests(
+  sessionId: string,
+  artifacts: ReadonlyArray<{ id: string; type: string; metadata?: unknown }>
+) {
   // Re-read when a PR artifact appears or its stored state changes (a push, a merge elsewhere).
   const prSignature = useMemo(
     () =>
@@ -74,17 +69,34 @@ export function PullRequestCards({
       keepPreviousData: true,
     }
   );
+  return { pullRequests: data ?? [], refresh: () => void mutate() };
+}
 
-  if (!data || data.length === 0) return null;
+/**
+ * Live cards for the session's pull requests, above the composer: state, size,
+ * CI checks, and a Merge button. Shown only once the session has a PR. Wide
+ * screens show them in the details sidebar instead (`PullRequestsSection`).
+ */
+export function PullRequestCards({
+  sessionId,
+  artifacts,
+  canMerge,
+}: {
+  sessionId: string;
+  artifacts: ReadonlyArray<{ id: string; type: string; metadata?: unknown }>;
+  canMerge: boolean;
+}) {
+  const { pullRequests, refresh } = useSessionPullRequests(sessionId, artifacts);
+  if (pullRequests.length === 0) return null;
   return (
     <div className="mx-auto w-full min-w-0 max-w-3xl space-y-1.5 px-3 pt-2 sm:px-6">
-      {data.map((pr) => (
+      {pullRequests.map((pr) => (
         <PullRequestCard
           key={pr.artifactId}
           sessionId={sessionId}
           pr={pr}
           canMerge={canMerge}
-          onChanged={() => void mutate()}
+          onChanged={refresh}
         />
       ))}
     </div>
@@ -152,11 +164,14 @@ export function PullRequestCard({
   pr,
   canMerge,
   onChanged,
+  compact = false,
 }: {
   sessionId: string;
   pr: SessionPullRequestStatus;
   canMerge: boolean;
   onChanged: () => void;
+  /** Stack the status and Merge button under the title, for a narrow column. */
+  compact?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -212,63 +227,93 @@ export function PullRequestCard({
       </span>
     ) : null;
 
+  const stateIcon = <PullRequestStateIcon state={display} label={display} />;
+  const branchRow = (
+    <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      <span className="truncate font-mono text-[11px]">
+        {pr.headBranch} → {pr.baseBranch}
+      </span>
+      {sizeLabel}
+    </div>
+  );
+  const statusControl =
+    isOpen || display === "draft" ? (
+      <button
+        type="button"
+        onClick={() => setExpanded((value) => !value)}
+        disabled={!hasCheckList}
+        aria-expanded={expanded}
+        className={`flex shrink-0 items-center gap-1.5 rounded-md py-1 text-xs text-muted-foreground transition-colors enabled:hover:bg-foreground/[0.06] enabled:hover:text-foreground ${compact ? "-ml-1 px-1" : "px-2"}`}
+      >
+        <CheckStateIcon state={checks.state} />
+        <span>{checks.label}</span>
+        {hasCheckList && (
+          <ChevronDownIcon
+            className={`h-3 w-3 transition-transform ${expanded ? "rotate-180" : ""}`}
+          />
+        )}
+      </button>
+    ) : (
+      <span className="shrink-0 text-xs capitalize text-muted-foreground">{display}</span>
+    );
+  const mergeButton = showMerge ? (
+    <button
+      type="button"
+      onClick={() => setConfirming(true)}
+      disabled={mergeDisabled}
+      title={blockedReason ?? `Merge into ${pr.baseBranch}`}
+      className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-secondary disabled:text-muted-foreground"
+    >
+      {merge.kind === "merging" ? "Merging…" : "Merge"}
+    </button>
+  ) : null;
+
   return (
     <section
       aria-label={`Pull request #${pr.number}`}
       className="overflow-hidden rounded-xl bg-card ring-1 ring-border animate-in fade-in-0 slide-in-from-bottom-1"
     >
-      <div className="flex min-w-0 items-center gap-2.5 px-3 py-2">
-        <PullRequestStateIcon state={display} label={display} />
-        <div className="min-w-0 flex-1">
-          <a
-            href={pr.url}
-            target="_blank"
-            rel="noreferrer"
-            className="flex min-w-0 items-baseline gap-1.5 text-sm text-foreground hover:underline"
-          >
-            <span className="truncate font-medium">{pr.title || "Pull request"}</span>
-            <span className="shrink-0 text-muted-foreground">#{pr.number}</span>
-          </a>
-          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-            <span className="truncate font-mono text-[11px]">
-              {pr.headBranch} → {pr.baseBranch}
-            </span>
-            {sizeLabel}
+      {compact ? (
+        <div className="px-3 py-2">
+          <div className="flex min-w-0 items-start gap-2">
+            <span className="mt-0.5 shrink-0">{stateIcon}</span>
+            <div className="min-w-0 flex-1">
+              <a
+                href={pr.url}
+                target="_blank"
+                rel="noreferrer"
+                className="line-clamp-2 text-sm text-foreground hover:underline"
+              >
+                <span className="font-medium">{pr.title || "Pull request"}</span>{" "}
+                <span className="text-muted-foreground">#{pr.number}</span>
+              </a>
+              {branchRow}
+            </div>
+          </div>
+          <div className="mt-1 flex min-w-0 items-center justify-between gap-2 pl-5">
+            {statusControl}
+            {mergeButton}
           </div>
         </div>
-
-        {isOpen || display === "draft" ? (
-          <button
-            type="button"
-            onClick={() => setExpanded((value) => !value)}
-            disabled={!hasCheckList}
-            aria-expanded={expanded}
-            className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors enabled:hover:bg-foreground/[0.06] enabled:hover:text-foreground"
-          >
-            <CheckStateIcon state={checks.state} />
-            <span>{checks.label}</span>
-            {hasCheckList && (
-              <ChevronDownIcon
-                className={`h-3 w-3 transition-transform ${expanded ? "rotate-180" : ""}`}
-              />
-            )}
-          </button>
-        ) : (
-          <span className="shrink-0 text-xs capitalize text-muted-foreground">{display}</span>
-        )}
-
-        {showMerge && (
-          <button
-            type="button"
-            onClick={() => setConfirming(true)}
-            disabled={mergeDisabled}
-            title={blockedReason ?? `Merge into ${pr.baseBranch}`}
-            className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-secondary disabled:text-muted-foreground"
-          >
-            {merge.kind === "merging" ? "Merging…" : "Merge"}
-          </button>
-        )}
-      </div>
+      ) : (
+        <div className="flex min-w-0 items-center gap-2.5 px-3 py-2">
+          {stateIcon}
+          <div className="min-w-0 flex-1">
+            <a
+              href={pr.url}
+              target="_blank"
+              rel="noreferrer"
+              className="flex min-w-0 items-baseline gap-1.5 text-sm text-foreground hover:underline"
+            >
+              <span className="truncate font-medium">{pr.title || "Pull request"}</span>
+              <span className="shrink-0 text-muted-foreground">#{pr.number}</span>
+            </a>
+            {branchRow}
+          </div>
+          {statusControl}
+          {mergeButton}
+        </div>
+      )}
 
       {expanded && hasCheckList && (
         <ul className="max-h-48 overflow-y-auto border-t border-border-muted px-1.5 py-1">
