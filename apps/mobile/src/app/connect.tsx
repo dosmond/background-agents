@@ -12,9 +12,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Button, ErrorBanner } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
-import { colors, fonts, radius, spacing } from "@/lib/theme";
+import { fonts, radius, spacing } from "@/lib/theme";
+import { makeStyles, useColors } from "@/lib/theme-context";
 
 export default function ConnectScreen() {
+  const colors = useColors();
+  const styles = useStyles();
   const { state, signInWithBrowser, signInWithToken } = useAuth();
   const [server, setServer] = useState("");
   const [token, setToken] = useState("");
@@ -131,34 +134,36 @@ export default function ConnectScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.background },
-  container: { padding: spacing.xl, paddingTop: 48, gap: spacing.sm },
-  hero: { alignItems: "center", gap: spacing.md, marginBottom: spacing.xl },
-  logo: {
-    width: 64,
-    height: 64,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  logoGlyph: { color: colors.accent, fontFamily: fonts.mono, fontSize: 22, fontWeight: "700" },
-  title: { color: colors.text, fontSize: 24, fontWeight: "700", textAlign: "center" },
-  subtitle: { color: colors.textMuted, fontSize: 15, textAlign: "center", lineHeight: 21 },
-  label: { color: colors.textMuted, fontSize: 13, fontWeight: "600", marginTop: spacing.md },
-  input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    color: colors.text,
-    fontSize: 16,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 13,
-  },
-  hint: { color: colors.textFaint, fontSize: 12, lineHeight: 17 },
-  error: { color: colors.diffRemoveText, fontSize: 14, marginTop: spacing.sm, lineHeight: 20 },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    safe: { flex: 1, backgroundColor: colors.background },
+    container: { padding: spacing.xl, paddingTop: 48, gap: spacing.sm },
+    hero: { alignItems: "center", gap: spacing.md, marginBottom: spacing.xl },
+    logo: {
+      width: 64,
+      height: 64,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    logoGlyph: { color: colors.accent, fontFamily: fonts.mono, fontSize: 22, fontWeight: "700" },
+    title: { color: colors.text, fontSize: 24, fontWeight: "700", textAlign: "center" },
+    subtitle: { color: colors.textMuted, fontSize: 15, textAlign: "center", lineHeight: 21 },
+    label: { color: colors.textMuted, fontSize: 13, fontWeight: "600", marginTop: spacing.md },
+    input: {
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: radius.md,
+      color: colors.text,
+      fontSize: 16,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 13,
+    },
+    hint: { color: colors.textFaint, fontSize: 12, lineHeight: 17 },
+    error: { color: colors.diffRemoveText, fontSize: 14, marginTop: spacing.sm, lineHeight: 20 },
+  })
+);

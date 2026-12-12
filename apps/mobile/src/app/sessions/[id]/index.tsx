@@ -49,7 +49,8 @@ import {
   useSessionSnapshot,
   useSubagents,
 } from "@/lib/hooks";
-import { colors, fonts, radius, spacing, type } from "@/lib/theme";
+import { fonts, radius, spacing, type, type Palette } from "@/lib/theme";
+import { makeStyles, useColors } from "@/lib/theme-context";
 import { buildThread, buildTimeline, type ThreadRow } from "@/lib/timeline";
 
 type Tab = "chat" | "changes";
@@ -71,6 +72,8 @@ function ChildResultBubble({
   outcome: keyof typeof CHILD_RESULT_OUTCOMES;
   content: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   return (
     <Pressable
@@ -104,6 +107,8 @@ function SessionMessageBubble({
   urgent: boolean;
   content: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   return (
     <Pressable
@@ -146,6 +151,8 @@ function TimelineRow({
   sessionId: string;
   onOpenMedia(item: MediaItem): void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   switch (item.kind) {
     case "media":
       return <MediaCard sessionId={sessionId} item={item} onPress={() => onOpenMedia(item)} />;
@@ -219,7 +226,10 @@ function TimelineRow({
   }
 }
 
-function fileStatusBadge(status: string): { label: string; color: string; background: string } {
+function fileStatusBadge(
+  status: string,
+  colors: Palette
+): { label: string; color: string; background: string } {
   if (status === "added")
     return { label: "A", color: colors.success, background: colors.successTint };
   if (status === "deleted")
@@ -230,6 +240,8 @@ function fileStatusBadge(status: string): { label: string; color: string; backgr
 
 /** A proportional add/remove bar, five cells wide, like a code host's diffstat. */
 function DiffBar({ additions, deletions }: { additions: number; deletions: number }) {
+  const colors = useColors();
+  const styles = useStyles();
   const total = additions + deletions;
   const cells = 5;
   const added = total ? Math.round((additions / total) * cells) : 0;
@@ -263,6 +275,8 @@ function ChangesTab({
   sessionId: string;
   diff: ReturnType<typeof useSessionDiff>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { rows, additions, deletions, multiRepo } = useMemo(
     () => diffSummary(diff.data),
     [diff.data]
@@ -340,7 +354,9 @@ function FileRow({
   repo: string | null;
   onPress(): void;
 }) {
-  const status = fileStatusBadge(file.status);
+  const colors = useColors();
+  const styles = useStyles();
+  const status = fileStatusBadge(file.status, colors);
   const slash = file.path.lastIndexOf("/");
   return (
     <Pressable
@@ -368,6 +384,8 @@ function FileRow({
 
 /** Where the session runs and with what, in two quiet lines under the title. */
 function SessionMeta({ snapshot, working }: { snapshot: SessionSnapshot; working: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { session } = snapshot;
   const starting = working && SANDBOX_STARTING.includes(session.sandboxStatus);
   const statusText = starting ? "Starting" : working ? "Working" : STATUS_LABELS[session.status];
@@ -411,6 +429,8 @@ function SessionMeta({ snapshot, working }: { snapshot: SessionSnapshot; working
 }
 
 export default function SessionScreen() {
+  const colors = useColors();
+  const styles = useStyles();
   // `?tab=changes` opens straight onto the changes, for links that point at them.
   const { id, tab: initialTab } = useLocalSearchParams<{ id: string; tab?: string }>();
   const navigation = useNavigation();
@@ -838,160 +858,162 @@ export default function SessionScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  header: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.md,
-    gap: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  metaBlock: { gap: 3 },
-  metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  metaStatus: { ...type.footnote, fontWeight: "600" },
-  metaSeparator: { ...type.footnote, color: colors.textFaint },
-  metaText: { ...type.footnote, color: colors.textMuted, flexShrink: 1 },
-  metaBranch: { flexShrink: 1, color: colors.textMuted },
-  metaDetails: { ...type.caption, color: colors.textFaint },
-  timeline: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.xl,
-    gap: spacing.lg,
-  },
-  olderHint: { ...type.caption, color: colors.textFaint, textAlign: "center" },
-  userTurn: { alignItems: "flex-end", gap: 4, marginTop: spacing.sm },
-  userBubble: {
-    maxWidth: "86%",
-    backgroundColor: colors.surfaceRaised,
-    borderRadius: radius.xl,
-    borderBottomRightRadius: radius.sm,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  queuedBubble: {
-    backgroundColor: "transparent",
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: colors.borderStrong,
-  },
-  author: { ...type.caption, color: colors.textFaint, fontWeight: "600", marginRight: 4 },
-  userText: { ...type.body, color: colors.text },
-  childResult: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    gap: spacing.sm,
-  },
-  childResultHeader: { flexDirection: "row", alignItems: "center", gap: 6 },
-  childResultTitle: { ...type.footnote, flex: 1, color: colors.text, fontWeight: "600" },
-  childResultOutcome: { ...type.caption, color: colors.textMuted },
-  sessionMessageLink: { ...type.caption, color: colors.accent, fontWeight: "600" },
-  ownedBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-  },
-  ownedBarText: { ...type.footnote, flex: 1, color: colors.textMuted },
-  errorRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-    backgroundColor: colors.dangerTint,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-  errorRowText: { ...type.subhead, flex: 1, color: colors.diffRemoveText },
-  notice: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingLeft: 2 },
-  noticeText: { ...type.footnote, color: colors.textMuted },
-  linkCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    minHeight: 48,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-  },
-  linkCardText: { ...type.subhead, flex: 1, color: colors.text, fontWeight: "500" },
-  working: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.md },
-  workingText: { ...type.footnote, color: colors.textMuted },
-  inlineError: { marginHorizontal: spacing.lg, marginTop: spacing.sm, marginBottom: 0 },
-  composerArea: { paddingTop: spacing.sm, gap: spacing.sm, backgroundColor: colors.background },
-  quickActions: { marginBottom: 2 },
-  composer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: spacing.sm,
-    marginHorizontal: spacing.md,
-    paddingLeft: spacing.lg,
-    paddingRight: 6,
-    paddingVertical: 6,
-    borderRadius: 24,
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-  },
-  composerInput: {
-    ...type.body,
-    flex: 1,
-    minHeight: 36,
-    maxHeight: 160,
-    color: colors.text,
-    paddingTop: Platform.OS === "ios" ? 8 : 6,
-    paddingBottom: Platform.OS === "ios" ? 8 : 6,
-    textAlignVertical: "center",
-  },
-  sendButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sendButtonDisabled: { backgroundColor: colors.surfacePressed },
-  stopButton: { backgroundColor: colors.text },
-  stopGlyph: { width: 12, height: 12, borderRadius: 3, backgroundColor: colors.background },
-  changesSummary: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.sm,
-  },
-  changesSummaryText: { ...type.label, flex: 1, color: colors.textMuted },
-  diffBar: { flexDirection: "row", gap: 2 },
-  diffBarCell: { width: 7, height: 7, borderRadius: 1.5 },
-  fileRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 10,
-    minHeight: 56,
-  },
-  fileStatus: {
-    width: 22,
-    height: 22,
-    borderRadius: radius.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  fileStatusText: { fontFamily: fonts.mono, fontSize: 12, fontWeight: "700" },
-  fileName: { ...type.callout, color: colors.text },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.border,
-    marginLeft: spacing.lg + 22 + spacing.md,
-  },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.background },
+    header: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.xs,
+      paddingBottom: spacing.md,
+      gap: spacing.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    metaBlock: { gap: 3 },
+    metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+    metaStatus: { ...type.footnote, fontWeight: "600" },
+    metaSeparator: { ...type.footnote, color: colors.textFaint },
+    metaText: { ...type.footnote, color: colors.textMuted, flexShrink: 1 },
+    metaBranch: { flexShrink: 1, color: colors.textMuted },
+    metaDetails: { ...type.caption, color: colors.textFaint },
+    timeline: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.xl,
+      gap: spacing.lg,
+    },
+    olderHint: { ...type.caption, color: colors.textFaint, textAlign: "center" },
+    userTurn: { alignItems: "flex-end", gap: 4, marginTop: spacing.sm },
+    userBubble: {
+      maxWidth: "86%",
+      backgroundColor: colors.surfaceRaised,
+      borderRadius: radius.xl,
+      borderBottomRightRadius: radius.sm,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    queuedBubble: {
+      backgroundColor: "transparent",
+      borderWidth: 1,
+      borderStyle: "dashed",
+      borderColor: colors.borderStrong,
+    },
+    author: { ...type.caption, color: colors.textFaint, fontWeight: "600", marginRight: 4 },
+    userText: { ...type.body, color: colors.text },
+    childResult: {
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 10,
+      gap: spacing.sm,
+    },
+    childResultHeader: { flexDirection: "row", alignItems: "center", gap: 6 },
+    childResultTitle: { ...type.footnote, flex: 1, color: colors.text, fontWeight: "600" },
+    childResultOutcome: { ...type.caption, color: colors.textMuted },
+    sessionMessageLink: { ...type.caption, color: colors.accent, fontWeight: "600" },
+    ownedBar: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
+    },
+    ownedBarText: { ...type.footnote, flex: 1, color: colors.textMuted },
+    errorRow: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      backgroundColor: colors.dangerTint,
+      borderRadius: radius.md,
+      padding: spacing.md,
+    },
+    errorRowText: { ...type.subhead, flex: 1, color: colors.diffRemoveText },
+    notice: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingLeft: 2 },
+    noticeText: { ...type.footnote, color: colors.textMuted },
+    linkCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      minHeight: 48,
+      paddingHorizontal: spacing.md,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+    },
+    linkCardText: { ...type.subhead, flex: 1, color: colors.text, fontWeight: "500" },
+    working: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.md },
+    workingText: { ...type.footnote, color: colors.textMuted },
+    inlineError: { marginHorizontal: spacing.lg, marginTop: spacing.sm, marginBottom: 0 },
+    composerArea: { paddingTop: spacing.sm, gap: spacing.sm, backgroundColor: colors.background },
+    quickActions: { marginBottom: 2 },
+    composer: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      gap: spacing.sm,
+      marginHorizontal: spacing.md,
+      paddingLeft: spacing.lg,
+      paddingRight: 6,
+      paddingVertical: 6,
+      borderRadius: 24,
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+    },
+    composerInput: {
+      ...type.body,
+      flex: 1,
+      minHeight: 36,
+      maxHeight: 160,
+      color: colors.text,
+      paddingTop: Platform.OS === "ios" ? 8 : 6,
+      paddingBottom: Platform.OS === "ios" ? 8 : 6,
+      textAlignVertical: "center",
+    },
+    sendButton: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.accent,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    sendButtonDisabled: { backgroundColor: colors.surfacePressed },
+    stopButton: { backgroundColor: colors.text },
+    stopGlyph: { width: 12, height: 12, borderRadius: 3, backgroundColor: colors.background },
+    changesSummary: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.sm,
+    },
+    changesSummaryText: { ...type.label, flex: 1, color: colors.textMuted },
+    diffBar: { flexDirection: "row", gap: 2 },
+    diffBarCell: { width: 7, height: 7, borderRadius: 1.5 },
+    fileRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: 10,
+      minHeight: 56,
+    },
+    fileStatus: {
+      width: 22,
+      height: 22,
+      borderRadius: radius.sm,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    fileStatusText: { fontFamily: fonts.mono, fontSize: 12, fontWeight: "700" },
+    fileName: { ...type.callout, color: colors.text },
+    separator: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+      marginLeft: spacing.lg + 22 + spacing.md,
+    },
+  })
+);

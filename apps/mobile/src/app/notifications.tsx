@@ -21,7 +21,8 @@ import {
   type NotificationPreferences,
 } from "@/lib/notifications";
 import { hasPushPermission, registerForPush } from "@/lib/push";
-import { colors, radius, spacing, type } from "@/lib/theme";
+import { radius, spacing, type } from "@/lib/theme";
+import { makeStyles, useColors } from "@/lib/theme-context";
 
 function ToggleRow({
   label,
@@ -36,6 +37,8 @@ function ToggleRow({
   disabled?: boolean;
   onChange(value: boolean): void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.row}>
       <View style={{ flex: 1 }}>
@@ -54,6 +57,8 @@ function ToggleRow({
 }
 
 export default function NotificationsScreen() {
+  const colors = useColors();
+  const styles = useStyles();
   const { api, signOut } = useApi();
   const [preferences, setPreferences] = useState<NotificationPreferences | null>(null);
   const [permitted, setPermitted] = useState<boolean | null>(null);
@@ -172,48 +177,50 @@ export default function NotificationsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  centered: { alignItems: "center", justifyContent: "center", padding: spacing.lg },
-  content: { padding: spacing.lg, paddingBottom: 64 },
-  section: {
-    ...type.label,
-    color: colors.textMuted,
-    marginTop: spacing.xl,
-    marginBottom: spacing.sm,
-    marginLeft: spacing.xs,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-    overflow: "hidden",
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  rowLabel: { ...type.callout, color: colors.text },
-  rowDetail: { ...type.caption, color: colors.textMuted, marginTop: 2 },
-  notice: {
-    backgroundColor: colors.surfaceRaised,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  noticeText: { color: colors.text, fontSize: 14, lineHeight: 19 },
-  footer: {
-    color: colors.textFaint,
-    fontSize: 12,
-    textAlign: "center",
-    marginTop: spacing.md,
-    lineHeight: 17,
-  },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.background },
+    centered: { alignItems: "center", justifyContent: "center", padding: spacing.lg },
+    content: { padding: spacing.lg, paddingBottom: 64 },
+    section: {
+      ...type.label,
+      color: colors.textMuted,
+      marginTop: spacing.xl,
+      marginBottom: spacing.sm,
+      marginLeft: spacing.xs,
+    },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+      overflow: "hidden",
+    },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    rowLabel: { ...type.callout, color: colors.text },
+    rowDetail: { ...type.caption, color: colors.textMuted, marginTop: 2 },
+    notice: {
+      backgroundColor: colors.surfaceRaised,
+      borderRadius: radius.md,
+      padding: spacing.md,
+      gap: spacing.md,
+      marginBottom: spacing.lg,
+    },
+    noticeText: { color: colors.text, fontSize: 14, lineHeight: 19 },
+    footer: {
+      color: colors.textFaint,
+      fontSize: 12,
+      textAlign: "center",
+      marginTop: spacing.md,
+      lineHeight: 17,
+    },
+  })
+);

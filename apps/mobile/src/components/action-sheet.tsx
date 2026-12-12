@@ -13,7 +13,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon, type IconName } from "@/components/icons";
 import { haptics } from "@/lib/haptics";
-import { MIN_TAP_TARGET, colors, radius, spacing, type } from "@/lib/theme";
+import { MIN_TAP_TARGET, radius, spacing, type } from "@/lib/theme";
+import { makeStyles, useColors } from "@/lib/theme-context";
 
 export interface SheetAction {
   label: string;
@@ -148,6 +149,8 @@ function Sheet({
   progress: Animated.Value;
   onClose(then?: () => void): void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const translateY = progress.interpolate({
     inputRange: [0, 1],
@@ -222,52 +225,57 @@ function Sheet({
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, justifyContent: "flex-end" },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
-  sheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    gap: spacing.md,
-  },
-  grabber: {
-    alignSelf: "center",
-    width: 36,
-    height: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.borderStrong,
-    marginBottom: spacing.xs,
-  },
-  header: { paddingHorizontal: spacing.xs, gap: spacing.xs },
-  title: { ...type.headline, color: colors.text },
-  message: { ...type.subhead, color: colors.textMuted },
-  group: {
-    backgroundColor: colors.surfaceRaised,
-    borderRadius: radius.lg,
-    overflow: "hidden",
-  },
-  action: {
-    minHeight: MIN_TAP_TARGET + 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-  },
-  actionDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderStrong },
-  actionPressed: { backgroundColor: colors.surfacePressed },
-  actionLabel: { ...type.body, color: colors.text, flex: 1 },
-  destructive: { color: colors.danger },
-  cancel: {
-    minHeight: MIN_TAP_TARGET + 8,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceRaised,
-  },
-  cancelLabel: { ...type.headline, color: colors.text },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    root: { flex: 1, justifyContent: "flex-end" },
+    backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
+    sheet: {
+      backgroundColor: colors.surface,
+      borderTopLeftRadius: radius.xl,
+      borderTopRightRadius: radius.xl,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
+      gap: spacing.md,
+    },
+    grabber: {
+      alignSelf: "center",
+      width: 36,
+      height: 4,
+      borderRadius: radius.pill,
+      backgroundColor: colors.borderStrong,
+      marginBottom: spacing.xs,
+    },
+    header: { paddingHorizontal: spacing.xs, gap: spacing.xs },
+    title: { ...type.headline, color: colors.text },
+    message: { ...type.subhead, color: colors.textMuted },
+    group: {
+      backgroundColor: colors.surfaceRaised,
+      borderRadius: radius.lg,
+      overflow: "hidden",
+    },
+    action: {
+      minHeight: MIN_TAP_TARGET + 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+    },
+    actionDivider: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.borderStrong,
+    },
+    actionPressed: { backgroundColor: colors.surfacePressed },
+    actionLabel: { ...type.body, color: colors.text, flex: 1 },
+    destructive: { color: colors.danger },
+    cancel: {
+      minHeight: MIN_TAP_TARGET + 8,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.lg,
+      backgroundColor: colors.surfaceRaised,
+    },
+    cancelLabel: { ...type.headline, color: colors.text },
+  })
+);

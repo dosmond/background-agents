@@ -1,9 +1,10 @@
 import { ActivityIndicator, View } from "react-native";
 
-import { colors } from "@/lib/theme";
+import { useColors } from "@/lib/theme-context";
 
 /** Shown for a moment while the saved connection loads; AuthGate then navigates away. */
 export default function Index() {
+  const colors = useColors();
   return (
     <View
       style={{

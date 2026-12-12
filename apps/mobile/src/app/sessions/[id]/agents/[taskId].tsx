@@ -12,7 +12,8 @@ import {
   subagentResult,
   SUBAGENT_STATUS_LABELS,
 } from "@/lib/subagents";
-import { colors, radius, spacing } from "@/lib/theme";
+import { radius, spacing } from "@/lib/theme";
+import { makeStyles, useColors } from "@/lib/theme-context";
 
 /**
  * One subagent of a session: what it is, how long it ran, the tool calls it made (the same rows
@@ -22,6 +23,8 @@ import { colors, radius, spacing } from "@/lib/theme";
  * under. Together they identify it.
  */
 export default function SubagentScreen() {
+  const colors = useColors();
+  const styles = useStyles();
   const { id, taskId, messageId } = useLocalSearchParams<{
     id: string;
     taskId: string;
@@ -113,31 +116,33 @@ export default function SubagentScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg, gap: 2, paddingBottom: spacing.xl * 2 },
-  header: { gap: spacing.sm, marginBottom: spacing.sm },
-  title: { color: colors.text, fontSize: 17, fontWeight: "600", lineHeight: 23 },
-  metaRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: spacing.sm },
-  status: { color: colors.text, fontSize: 13, fontWeight: "600" },
-  metaText: { color: colors.textMuted, fontSize: 12 },
-  sectionLabel: {
-    color: colors.textFaint,
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    marginTop: spacing.md,
-  },
-  working: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.md },
-  result: { gap: spacing.sm, marginTop: spacing.md },
-  resultText: {
-    color: colors.text,
-    fontSize: 14,
-    lineHeight: 21,
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.background },
+    content: { padding: spacing.lg, gap: 2, paddingBottom: spacing.xl * 2 },
+    header: { gap: spacing.sm, marginBottom: spacing.sm },
+    title: { color: colors.text, fontSize: 17, fontWeight: "600", lineHeight: 23 },
+    metaRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: spacing.sm },
+    status: { color: colors.text, fontSize: 13, fontWeight: "600" },
+    metaText: { color: colors.textMuted, fontSize: 12 },
+    sectionLabel: {
+      color: colors.textFaint,
+      fontSize: 12,
+      fontWeight: "700",
+      letterSpacing: 0.8,
+      marginTop: spacing.md,
+    },
+    working: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.md },
+    result: { gap: spacing.sm, marginTop: spacing.md },
+    resultText: {
+      color: colors.text,
+      fontSize: 14,
+      lineHeight: 21,
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: radius.md,
+      padding: spacing.md,
+    },
+  })
+);

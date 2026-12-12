@@ -6,7 +6,8 @@ import Svg, { Circle } from "react-native-svg";
 import { ApiError } from "@/lib/api";
 import type { ProviderUsageResponse, ProviderUsageWindow } from "@/lib/api-types";
 import { useApi } from "@/lib/auth";
-import { colors, radius, spacing } from "@/lib/theme";
+import { radius, spacing, type Palette } from "@/lib/theme";
+import { makeStyles, useColors } from "@/lib/theme-context";
 import {
   formatResetsIn,
   ringDashArray,
@@ -19,14 +20,14 @@ import {
   type UsageLevel,
 } from "@/lib/usage";
 
-const LEVEL_COLOR: Record<UsageLevel, string> = {
-  normal: colors.textMuted,
-  warning: colors.warning,
-  critical: colors.danger,
-};
-
-function levelColor(window: ProviderUsageWindow | null): string {
-  return window ? LEVEL_COLOR[usageLevel(window.percent)] : colors.textFaint;
+function levelColor(window: ProviderUsageWindow | null, colors: Palette): string {
+  if (!window) return colors.textFaint;
+  const level: Record<UsageLevel, string> = {
+    normal: colors.textMuted,
+    warning: colors.warning,
+    critical: colors.danger,
+  };
+  return level[usageLevel(window.percent)];
 }
 
 export interface ClaudeUsageState {
@@ -110,6 +111,7 @@ const OUTER_RADIUS = CENTER - STROKE / 2;
 const INNER_RADIUS = OUTER_RADIUS - STROKE - 2;
 
 function Ring({ r, window }: { r: number; window: ProviderUsageWindow | null }) {
+  const colors = useColors();
   return (
     <>
       <Circle
@@ -126,7 +128,7 @@ function Ring({ r, window }: { r: number; window: ProviderUsageWindow | null }) 
           cy={CENTER}
           r={r}
           fill="none"
-          stroke={levelColor(window)}
+          stroke={levelColor(window, colors)}
           strokeWidth={STROKE}
           strokeLinecap="round"
           strokeDasharray={ringDashArray(r, window.percent)}
@@ -171,12 +173,14 @@ function UsageRow({
   now: number;
   showWeekday: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const resetsAt = window?.resetsAt ?? null;
   return (
     <View style={{ gap: 6 }}>
       <View style={styles.rowTop}>
         <Text style={styles.rowLabel}>{label}</Text>
-        <Text style={[styles.rowPercent, { color: levelColor(window) }]}>
+        <Text style={[styles.rowPercent, { color: levelColor(window, colors) }]}>
           {usagePercentText(window)}
         </Text>
       </View>
@@ -185,7 +189,7 @@ function UsageRow({
           <View
             style={[
               styles.barFill,
-              { width: `${window.percent}%`, backgroundColor: levelColor(window) },
+              { width: `${window.percent}%`, backgroundColor: levelColor(window, colors) },
             ]}
           />
         ) : null}
@@ -209,6 +213,7 @@ export function ClaudeUsageIndicator({
 }: {
   usage: ClaudeUsageState;
 }) {
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -272,28 +277,30 @@ export function ClaudeUsageIndicator({
   );
 }
 
-const styles = StyleSheet.create({
-  trigger: { paddingHorizontal: 4, justifyContent: "center", alignItems: "center" },
-  backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    justifyContent: "flex-end",
-    padding: spacing.lg,
-  },
-  sheet: {
-    backgroundColor: colors.surfaceRaised,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.lg,
-    gap: spacing.lg,
-    marginBottom: spacing.xl,
-  },
-  title: { color: colors.text, fontSize: 16, fontWeight: "600" },
-  rowTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
-  rowLabel: { color: colors.text, fontSize: 14, fontWeight: "500" },
-  rowPercent: { fontSize: 14, fontVariant: ["tabular-nums"] },
-  bar: { height: 4, borderRadius: 2, backgroundColor: colors.border, overflow: "hidden" },
-  barFill: { height: "100%", borderRadius: 2 },
-  caption: { color: colors.textMuted, fontSize: 12 },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    trigger: { paddingHorizontal: 4, justifyContent: "center", alignItems: "center" },
+    backdrop: {
+      flex: 1,
+      backgroundColor: colors.overlay,
+      justifyContent: "flex-end",
+      padding: spacing.lg,
+    },
+    sheet: {
+      backgroundColor: colors.surfaceRaised,
+      borderRadius: radius.lg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      padding: spacing.lg,
+      gap: spacing.lg,
+      marginBottom: spacing.xl,
+    },
+    title: { color: colors.text, fontSize: 16, fontWeight: "600" },
+    rowTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
+    rowLabel: { color: colors.text, fontSize: 14, fontWeight: "500" },
+    rowPercent: { fontSize: 14, fontVariant: ["tabular-nums"] },
+    bar: { height: 4, borderRadius: 2, backgroundColor: colors.border, overflow: "hidden" },
+    barFill: { height: "100%", borderRadius: 2 },
+    caption: { color: colors.textMuted, fontSize: 12 },
+  })
+);

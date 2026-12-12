@@ -1,6 +1,5 @@
+import { useColors } from "@/lib/theme-context";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
-
-import { colors } from "@/lib/theme";
 
 /**
  * A small line-icon set drawn with react-native-svg, so icons look the same on Android and iOS
@@ -96,7 +95,7 @@ export type IconName = keyof typeof ICONS;
 export function Icon({
   name,
   size = 20,
-  color = colors.text,
+  color: colorProp,
   strokeWidth = 1.8,
 }: {
   name: IconName;
@@ -104,6 +103,8 @@ export function Icon({
   color?: string;
   strokeWidth?: number;
 }) {
+  const colors = useColors();
+  const color = colorProp ?? colors.text;
   return (
     <Svg
       width={size}

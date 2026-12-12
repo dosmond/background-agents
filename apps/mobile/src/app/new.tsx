@@ -24,7 +24,8 @@ import {
   useMacOnline,
   useSandboxBackendChoice,
 } from "@/lib/sandbox-backend";
-import { colors, radius, spacing, type } from "@/lib/theme";
+import { radius, spacing, type } from "@/lib/theme";
+import { makeStyles, useColors } from "@/lib/theme-context";
 
 /** Harnesses offered here; Codex is left to the web app until it has a model picker of its own. */
 const HARNESSES: HarnessId[] = ["claude", "opencode"];
@@ -41,10 +42,13 @@ function harnessRuns(harness: HarnessId, model: string): boolean {
 }
 
 function FieldLabel({ children }: { children: string }) {
+  const styles = useStyles();
   return <Text style={styles.label}>{children}</Text>;
 }
 
 export default function NewSessionScreen() {
+  const colors = useColors();
+  const styles = useStyles();
   const { api } = useApi();
   const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
@@ -299,74 +303,76 @@ export default function NewSessionScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg, gap: spacing.sm, paddingBottom: spacing.xl },
-  label: { ...type.label, color: colors.textMuted, marginTop: spacing.md },
-  taskCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-  },
-  prompt: {
-    ...type.body,
-    fontSize: 17,
-    lineHeight: 24,
-    minHeight: 132,
-    maxHeight: 260,
-    color: colors.text,
-    padding: spacing.lg,
-    paddingTop: spacing.lg,
-    textAlignVertical: "top",
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-    overflow: "hidden",
-  },
-  pressed: { backgroundColor: colors.surfacePressed },
-  repoSelected: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    minHeight: 60,
-  },
-  repoName: { ...type.callout, color: colors.text, fontWeight: "500" },
-  branchRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  search: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  searchInput: { ...type.callout, flex: 1, color: colors.text, paddingVertical: 12 },
-  repoRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    minHeight: 46,
-  },
-  repoRowName: { ...type.callout, flex: 1, color: colors.text },
-  muted: { ...type.subhead, color: colors.textMuted, padding: spacing.lg },
-  offline: { ...type.caption, color: colors.textFaint },
-  chipRow: { marginHorizontal: -spacing.lg },
-  footer: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    gap: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  error: { ...type.subhead, color: colors.diffRemoveText },
-  hint: { ...type.caption, color: colors.textFaint },
-});
+const useStyles = makeStyles((colors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.background },
+    content: { padding: spacing.lg, gap: spacing.sm, paddingBottom: spacing.xl },
+    label: { ...type.label, color: colors.textMuted, marginTop: spacing.md },
+    taskCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+    },
+    prompt: {
+      ...type.body,
+      fontSize: 17,
+      lineHeight: 24,
+      minHeight: 132,
+      maxHeight: 260,
+      color: colors.text,
+      padding: spacing.lg,
+      paddingTop: spacing.lg,
+      textAlignVertical: "top",
+    },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+      overflow: "hidden",
+    },
+    pressed: { backgroundColor: colors.surfacePressed },
+    repoSelected: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      minHeight: 60,
+    },
+    repoName: { ...type.callout, color: colors.text, fontWeight: "500" },
+    branchRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+    search: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    searchInput: { ...type.callout, flex: 1, color: colors.text, paddingVertical: 12 },
+    repoRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      minHeight: 46,
+    },
+    repoRowName: { ...type.callout, flex: 1, color: colors.text },
+    muted: { ...type.subhead, color: colors.textMuted, padding: spacing.lg },
+    offline: { ...type.caption, color: colors.textFaint },
+    chipRow: { marginHorizontal: -spacing.lg },
+    footer: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
+      gap: spacing.sm,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      backgroundColor: colors.background,
+    },
+    error: { ...type.subhead, color: colors.diffRemoveText },
+    hint: { ...type.caption, color: colors.textFaint },
+  })
+);

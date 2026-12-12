@@ -1,27 +1,15 @@
-import { DarkTheme, ThemeProvider, router, useSegments } from "expo-router";
+import { DarkTheme, DefaultTheme, ThemeProvider, router, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import Stack from "expo-router/stack";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
 import { ActionSheetProvider } from "@/components/action-sheet";
 import { PushNotifications } from "@/components/push-notifications";
 import { AuthProvider, useAuth } from "@/lib/auth";
-import { colors } from "@/lib/theme";
+import { AppThemeProvider, useColors } from "@/lib/theme-context";
 
 SplashScreen.preventAutoHideAsync();
-
-const theme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: colors.background,
-    card: colors.background,
-    border: colors.border,
-    text: colors.text,
-    primary: colors.accent,
-  },
-};
 
 /** Sends signed-out people to /connect and signed-in people away from it. */
 function AuthGate() {
@@ -42,9 +30,11 @@ function AuthGate() {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <RootStack />
-    </AuthProvider>
+    <AppThemeProvider>
+      <AuthProvider>
+        <RootStack />
+      </AuthProvider>
+    </AppThemeProvider>
   );
 }
 
@@ -53,13 +43,28 @@ export default function RootLayout() {
  * out instead of rendering once more without a token (AuthGate's redirect runs after render).
  */
 function RootStack() {
+  const colors = useColors();
   const { state } = useAuth();
   const signedIn = state.status === "signed-in";
+  const navigationTheme = useMemo(() => {
+    const base = colors.scheme === "dark" ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        background: colors.background,
+        card: colors.background,
+        border: colors.border,
+        text: colors.text,
+        primary: colors.accent,
+      },
+    };
+  }, [colors]);
   return (
     <>
-      <ThemeProvider value={theme}>
+      <ThemeProvider value={navigationTheme}>
         <ActionSheetProvider>
-          <StatusBar style="light" />
+          <StatusBar style={colors.scheme === "dark" ? "light" : "dark"} />
           <AuthGate />
           <PushNotifications />
           <Stack
