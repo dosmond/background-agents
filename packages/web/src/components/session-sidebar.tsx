@@ -8,6 +8,7 @@ import {
   useEffect,
   useState,
   useSyncExternalStore,
+  type DragEvent,
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
@@ -37,7 +38,7 @@ import { Button } from "@/components/ui/button";
 import { Collapse } from "@/components/ui/collapse";
 import { useEnvironments } from "@/hooks/use-environments";
 import { SessionWithChildren } from "@/components/session-with-children";
-import type { SessionFolderMenu } from "@/components/session-list-item";
+import { SESSION_DRAG_TYPE, type SessionFolderMenu } from "@/components/session-list-item";
 import { SessionFolderNameDialog } from "@/components/session-folder-name-dialog";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { useSessionFolders } from "@/hooks/use-session-folders";
@@ -304,6 +305,15 @@ export function SessionSidebar({
     [moveSession]
   );
 
+  // A row dragged onto a folder is filed there; onto "In progress", "Recent" or "Reviews" it
+  // leaves its folder; onto "New folder" it goes into a folder made for it.
+  const [draggedSessionId, setDraggedSessionId] = useState<string | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const endSessionDrag = useCallback(() => {
+    setDraggedSessionId(null);
+    setDropTargetId(null);
+  }, []);
+
   const folderMenu = useMemo<SessionFolderMenu>(
     () => ({
       folders,
@@ -311,9 +321,48 @@ export function SessionSidebar({
       onMove: handleMoveSession,
       onMoveToNewFolder: (sessionId) =>
         setFolderDialog({ mode: "create", fileSessionId: sessionId }),
+      onDragStart: setDraggedSessionId,
+      onDragEnd: endSessionDrag,
     }),
-    [folders, foldered.folderIdBySessionId, handleMoveSession]
+    [endSessionDrag, folders, foldered.folderIdBySessionId, handleMoveSession]
   );
+
+  /**
+   * Drop handling for one target. A target only takes the drag when dropping there would change
+   * something, so a row's own folder never lights up under it.
+   */
+  const sessionDropZone = (
+    targetId: string,
+    accepts: (sessionId: string) => boolean,
+    onDrop: (sessionId: string) => void
+  ) => {
+    if (draggedSessionId === null || !accepts(draggedSessionId)) {
+      return { active: false, handlers: {} };
+    }
+    return {
+      active: dropTargetId === targetId,
+      handlers: {
+        onDragOver: (event: DragEvent<HTMLElement>) => {
+          if (!event.dataTransfer.types.includes(SESSION_DRAG_TYPE)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          if (dropTargetId !== targetId) setDropTargetId(targetId);
+        },
+        onDragLeave: (event: DragEvent<HTMLElement>) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setDropTargetId((current) => (current === targetId ? null : current));
+        },
+        onDrop: (event: DragEvent<HTMLElement>) => {
+          event.preventDefault();
+          const sessionId = event.dataTransfer.getData(SESSION_DRAG_TYPE) || draggedSessionId;
+          endSessionDrag();
+          if (sessionId && accepts(sessionId)) onDrop(sessionId);
+        },
+      },
+    };
+  };
+  const filesInto = (folderId: string | null) => (sessionId: string) =>
+    (foldered.folderIdBySessionId.get(sessionId) ?? null) !== folderId;
 
   const handleFolderDialogSubmit = async (name: string) => {
     if (!folderDialog) return;
@@ -415,6 +464,18 @@ export function SessionSidebar({
   }, [isMobile, onSessionSelect]);
   const SettingsDestinationIcon = SETTINGS_DESTINATION.icon;
 
+  const setGroupExpanded = (groupId: string, nextExpanded: boolean) => {
+    setExpandedGroups((previous) => ({ ...previous, [groupId]: nextExpanded }));
+    try {
+      localStorage.setItem(
+        `${SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX}${groupId}`,
+        String(nextExpanded)
+      );
+    } catch {
+      // Continue with the in-memory preference when storage is unavailable.
+    }
+  };
+
   const renderSessionGroup = (
     groupId: SessionGroupId | `${typeof FOLDER_GROUP_ID_PREFIX}${string}`,
     title: string,
@@ -425,6 +486,7 @@ export function SessionSidebar({
       headerAction,
       icon,
       emptyLabel,
+      dropFolderId,
     }: {
       pagination?: SessionGroupPagination;
       emphasize?: boolean;
@@ -432,6 +494,8 @@ export function SessionSidebar({
       icon?: ReactNode;
       /** Shown when the group has no rows; without it an empty group is hidden. */
       emptyLabel?: string;
+      /** Rows dropped on the group are filed into this folder, or out of any with `null`. */
+      dropFolderId?: string | null;
     } = {}
   ) => {
     if (
@@ -446,9 +510,24 @@ export function SessionSidebar({
     const headingId = `session-group-${groupId.replace(":", "-")}`;
     const contentId = `${headingId}-content`;
     const expanded = expandedGroups[groupId] ?? true;
+    const dropZone =
+      dropFolderId === undefined
+        ? { active: false, handlers: {} }
+        : sessionDropZone(groupId, filesInto(dropFolderId), (sessionId) => {
+            handleMoveSession(sessionId, dropFolderId);
+            // Show where the row went.
+            if (dropFolderId !== null && !expanded) setGroupExpanded(groupId, true);
+          });
 
     return (
-      <section aria-labelledby={headingId}>
+      <section
+        aria-labelledby={headingId}
+        data-drop-target={dropZone.active ? "" : undefined}
+        className={`rounded-md transition-colors ${
+          dropZone.active ? "bg-accent/10 ring-1 ring-inset ring-accent/60" : ""
+        }`}
+        {...dropZone.handlers}
+      >
         <div className="group relative mt-1">
           <h2 id={headingId}>
             <button
@@ -458,21 +537,7 @@ export function SessionSidebar({
               className={`flex h-7 w-full items-center gap-1.5 pl-4 pr-2 text-left text-[10px] font-semibold uppercase tracking-[0.075em] transition-colors hover:text-foreground ${
                 emphasize ? "text-foreground" : "text-secondary-foreground"
               } ${headerAction ? "pr-12" : ""}`}
-              onClick={() => {
-                const nextExpanded = !expanded;
-                setExpandedGroups((previous) => ({
-                  ...previous,
-                  [groupId]: nextExpanded,
-                }));
-                try {
-                  localStorage.setItem(
-                    `${SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX}${groupId}`,
-                    String(nextExpanded)
-                  );
-                } catch {
-                  // Continue with the in-memory preference when storage is unavailable.
-                }
-              }}
+              onClick={() => setGroupExpanded(groupId, !expanded)}
             >
               <span aria-hidden="true">
                 <ChevronRightIcon
@@ -540,6 +605,12 @@ export function SessionSidebar({
       </section>
     );
   };
+
+  const newFolderDropZone = sessionDropZone(
+    "new-folder",
+    () => true,
+    (sessionId) => setFolderDialog({ mode: "create", fileSessionId: sessionId })
+  );
 
   return (
     <aside
@@ -708,6 +779,7 @@ export function SessionSidebar({
                           />
                         ),
                         emptyLabel: "No sessions",
+                        dropFolderId: folder.id,
                         headerAction: (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -737,13 +809,16 @@ export function SessionSidebar({
                 ))}
                 {renderSessionGroup("in-progress", "In progress", foldered.inProgress, {
                   pagination: sectionPagination.inProgress,
+                  dropFolderId: null,
                 })}
                 {renderSessionGroup("recent", "Recent", foldered.finished, {
                   pagination: sectionPagination.finished,
+                  dropFolderId: null,
                 })}
                 {/* GitHub PR reviews sit apart so their volume doesn't bury other work. */}
                 {renderSessionGroup("reviews", "Reviews", foldered.reviews, {
                   pagination: sectionPagination.reviews,
+                  dropFolderId: null,
                 })}
               </>
             )}
@@ -761,7 +836,13 @@ export function SessionSidebar({
             <button
               type="button"
               onClick={() => setFolderDialog({ mode: "create" })}
-              className="flex h-7 w-full items-center gap-1.5 pl-4 pr-2 text-left text-[10px] font-semibold uppercase tracking-[0.075em] text-secondary-foreground transition hover:text-foreground"
+              data-drop-target={newFolderDropZone.active ? "" : undefined}
+              className={`flex h-7 w-full items-center gap-1.5 rounded-md pl-4 pr-2 text-left text-[10px] font-semibold uppercase tracking-[0.075em] text-secondary-foreground transition hover:text-foreground ${
+                newFolderDropZone.active
+                  ? "bg-accent/10 text-foreground ring-1 ring-inset ring-accent/60"
+                  : ""
+              }`}
+              {...newFolderDropZone.handlers}
             >
               <PlusIcon className="h-3 w-3" />
               New folder

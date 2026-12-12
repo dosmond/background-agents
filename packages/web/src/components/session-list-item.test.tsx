@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SessionItem } from "@/hooks/use-sidebar-sessions";
-import { ChildSessionListItem, SessionListItem } from "./session-list-item";
+import { ChildSessionListItem, SESSION_DRAG_TYPE, SessionListItem } from "./session-list-item";
 
 expect.extend(matchers);
 
@@ -261,6 +261,55 @@ function renderWithFolders(menu: ReturnType<typeof folderMenu>) {
     ctrlKey: false,
   });
 }
+
+it("lets a row be dragged toward a folder, carrying its session", () => {
+  const menu = { ...folderMenu(), onDragStart: vi.fn(), onDragEnd: vi.fn() };
+  render(
+    <SessionListItem
+      session={session()}
+      isActive={false}
+      isMobile={false}
+      onArchive={vi.fn()}
+      onMarkLatestMessageRead={vi.fn()}
+      folderMenu={menu}
+    />
+  );
+
+  const link = screen.getByRole("link");
+  expect(link).toHaveAttribute("draggable", "true");
+  const setData = vi.fn();
+  fireEvent.dragStart(link, { dataTransfer: { setData, effectAllowed: "all" } });
+  expect(setData).toHaveBeenCalledWith(SESSION_DRAG_TYPE, "session-1");
+  expect(menu.onDragStart).toHaveBeenCalledWith("session-1");
+  fireEvent.dragEnd(link);
+  expect(menu.onDragEnd).toHaveBeenCalled();
+});
+
+it("leaves rows undraggable on mobile and without folders", () => {
+  const { unmount } = render(
+    <SessionListItem
+      session={session()}
+      isActive={false}
+      isMobile={true}
+      onArchive={vi.fn()}
+      onMarkLatestMessageRead={vi.fn()}
+      folderMenu={folderMenu()}
+    />
+  );
+  expect(screen.getByRole("link")).toHaveAttribute("draggable", "false");
+  unmount();
+
+  render(
+    <SessionListItem
+      session={session()}
+      isActive={false}
+      isMobile={false}
+      onArchive={vi.fn()}
+      onMarkLatestMessageRead={vi.fn()}
+    />
+  );
+  expect(screen.getByRole("link")).toHaveAttribute("draggable", "false");
+});
 
 it("offers folder moves to a reader without lifecycle access", async () => {
   const menu = folderMenu();

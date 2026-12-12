@@ -171,6 +171,36 @@ function withFolders() {
   return value;
 }
 
+/** A stand-in for the browser's DataTransfer, which jsdom does not provide. */
+function dataTransfer() {
+  const data = new Map<string, string>();
+  return {
+    data,
+    get types() {
+      return [...data.keys()];
+    },
+    setData: (type: string, value: string) => data.set(type, value),
+    getData: (type: string) => data.get(type) ?? "",
+    effectAllowed: "all",
+    dropEffect: "none",
+  };
+}
+
+function dragRow(title: string) {
+  const transfer = dataTransfer();
+  fireEvent.dragStart(screen.getByText(title).closest("a")!, { dataTransfer: transfer });
+  return transfer;
+}
+
+function dropOn(target: HTMLElement, transfer: ReturnType<typeof dataTransfer>) {
+  fireEvent.dragOver(target, { dataTransfer: transfer });
+  fireEvent.drop(target, { dataTransfer: transfer });
+}
+
+function groupSection(name: string) {
+  return screen.getByRole("heading", { name }).closest("section")!;
+}
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -537,6 +567,82 @@ describe("SessionSidebar", () => {
     // Needs attention and recent sessions are unaffected.
     expect(screen.getByText("Needs review")).toBeInTheDocument();
     expect(screen.getByText("Finished work")).toBeInTheDocument();
+  });
+
+  it("files a session into a folder dropped on, and lights the folder while over it", () => {
+    const { moveSession } = withFolders();
+    render(<SessionSidebar />);
+
+    const transfer = dragRow("Finished work");
+    fireEvent.dragOver(groupSection("Someday"), { dataTransfer: transfer });
+    expect(groupSection("Someday")).toHaveAttribute("data-drop-target");
+    fireEvent.drop(groupSection("Someday"), { dataTransfer: transfer });
+
+    expect(moveSession).toHaveBeenCalledWith("recent", "folder-2");
+    expect(groupSection("Someday")).not.toHaveAttribute("data-drop-target");
+  });
+
+  it("ignores a drop on the folder a session is already in", () => {
+    const { moveSession } = withFolders();
+    render(<SessionSidebar />);
+
+    const transfer = dragRow("Implementing inbox");
+    dropOn(groupSection("Backlog"), transfer);
+
+    expect(groupSection("Backlog")).not.toHaveAttribute("data-drop-target");
+    expect(moveSession).not.toHaveBeenCalled();
+  });
+
+  it("takes a session out of its folder when dropped on a status group", () => {
+    const { moveSession } = withFolders();
+    render(<SessionSidebar />);
+
+    dropOn(groupSection("Recent"), dragRow("Implementing inbox"));
+
+    expect(moveSession).toHaveBeenCalledWith("running", null);
+  });
+
+  it("opens a collapsed folder that a session is dropped into", async () => {
+    withFolders();
+    render(<SessionSidebar />);
+    fireEvent.click(screen.getByRole("button", { name: "Backlog" }));
+    await waitFor(() => expect(screen.queryByText("Implementing inbox")).not.toBeInTheDocument());
+
+    dropOn(groupSection("Backlog"), dragRow("Finished work"));
+
+    expect(screen.getByRole("button", { name: "Backlog" })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+  });
+
+  it("makes a folder for a session dropped on New folder", async () => {
+    const { createFolder, moveSession } = withFolders();
+    render(<SessionSidebar />);
+
+    dropOn(screen.getByRole("button", { name: "New folder" }), dragRow("Finished work"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/move this session into it/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Folder name" }), {
+      target: { value: "Ideas" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(createFolder).toHaveBeenCalledWith("Ideas"));
+    await waitFor(() => expect(moveSession).toHaveBeenCalledWith("recent", "new-folder"));
+  });
+
+  it("clears the drop highlight when a drag is abandoned", () => {
+    withFolders();
+    render(<SessionSidebar />);
+
+    const row = screen.getByText("Finished work").closest("a")!;
+    const transfer = dataTransfer();
+    fireEvent.dragStart(row, { dataTransfer: transfer });
+    fireEvent.dragOver(groupSection("Someday"), { dataTransfer: transfer });
+    fireEvent.dragEnd(row, { dataTransfer: transfer });
+
+    expect(groupSection("Someday")).not.toHaveAttribute("data-drop-target");
   });
 
   it("collapses a folder and remembers it", async () => {
