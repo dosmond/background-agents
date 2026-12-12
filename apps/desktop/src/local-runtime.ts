@@ -12,6 +12,7 @@ import { createServer } from "node:net";
 import { promisify } from "node:util";
 
 import type { RunningRuntime, RuntimeRecord } from "./local-host";
+import { installOpenCode, type OpenCodePackage } from "./local-opencode";
 import {
   loginShellProbe,
   parseLoginShellOutput,
@@ -119,7 +120,8 @@ export async function ensureRuntimeInstalled(
   runtimesDir: string,
   sourceDir: string,
   stamp: string,
-  log: (message: string) => void
+  log: (message: string) => void,
+  openCode: OpenCodePackage | null = null
 ): Promise<string> {
   // One virtualenv per build, so updating the app never replaces one a running session uses.
   const venvDir = path.join(runtimesDir, stamp.slice(0, 16));
@@ -148,6 +150,12 @@ export async function ensureRuntimeInstalled(
     );
   } finally {
     await rm(buildDir, { recursive: true, force: true });
+  }
+  if (openCode) {
+    // Without it the runtime falls back to an OpenCode on your PATH, which may be too old.
+    await installOpenCode(openCode, bin).catch((error: unknown) =>
+      log(`could not install OpenCode: ${error instanceof Error ? error.message : String(error)}`)
+    );
   }
   await writeFile(stampFile, stamp);
   log("session runtime installed");

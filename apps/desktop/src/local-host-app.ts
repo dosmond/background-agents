@@ -4,11 +4,14 @@
  */
 
 import { app, BrowserWindow, ipcMain, safeStorage } from "electron";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { LocalHost, type HostStatus } from "./local-host";
+import { openCodePackage, type OpenCodePackage } from "./local-opencode";
 import { isSafeControlPlaneUrl, type UserEnvironment } from "./local-protocol";
 import {
   allocatePorts,
@@ -51,6 +54,30 @@ function runtimeSource(): string {
   return app.isPackaged
     ? path.join(process.resourcesPath, "sandbox-runtime")
     : path.join(app.getAppPath(), "..", "..", "packages", "sandbox-runtime");
+}
+
+/** The sandbox images' tools lock, which pins the OpenCode a session runs (see local-opencode). */
+function toolsLockPath(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "tools-lock.json")
+    : path.join(
+        app.getAppPath(),
+        "..",
+        "..",
+        "packages",
+        "sandbox-images",
+        "locks",
+        "tools",
+        "package-lock.json"
+      );
+}
+
+async function pinnedOpenCode(): Promise<OpenCodePackage | null> {
+  try {
+    return openCodePackage(JSON.parse(await readFile(toolsLockPath(), "utf8")), process.arch);
+  } catch {
+    return null;
+  }
 }
 
 function statusText(host: LocalHost, enabled: boolean, hasToken: boolean): string {
@@ -143,8 +170,14 @@ export function setUpLocalHost(options: {
   const runtimesDir = path.join(dataDir, "runtime");
   let installing: Promise<string> | undefined;
   const ensureRuntime = () =>
-    (installing ??= runtimeSourceStamp(runtimeSource())
-      .then((stamp) => ensureRuntimeInstalled(runtimesDir, runtimeSource(), stamp, log))
+    (installing ??= Promise.all([runtimeSourceStamp(runtimeSource()), pinnedOpenCode()])
+      .then(([sourceStamp, openCode]) => {
+        // A new OpenCode pin installs a new runtime too.
+        const stamp = createHash("sha256")
+          .update(`${sourceStamp}\0${openCode?.integrity ?? ""}`)
+          .digest("hex");
+        return ensureRuntimeInstalled(runtimesDir, runtimeSource(), stamp, log, openCode);
+      })
       .then(async (bin) => {
         // Older builds go once no session runs from them.
         await pruneRuntimes(runtimesDir, [bin, ...host.runtimesInUse]).catch(() => {});
