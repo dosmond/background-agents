@@ -14,7 +14,7 @@ from .native import build_image
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("plan", "hash", "pack", "lock", "build"))
-    parser.add_argument("--provider", choices=(*PROVIDERS, "all"), default="all")
+    parser.add_argument("--provider", choices=PROVIDERS, default="modal")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[4])
     parser.add_argument("--output", type=Path)
     parser.add_argument("--check", action="store_true")
@@ -23,11 +23,8 @@ def main() -> None:
         update_locks(args.root, check=args.check)
         return
     if args.command == "plan":
-        providers = PROVIDERS if args.provider == "all" else (args.provider,)
-        print(json.dumps([plan_image(args.root, provider) for provider in providers], indent=2))
+        print(json.dumps([plan_image(args.root, args.provider)], indent=2))
         return
-    if args.provider == "all":
-        parser.error(f"{args.command} requires one provider")
     if args.command == "hash":
         print(json.dumps({"hash": plan_image(args.root, args.provider)["buildHash"]}))
     elif args.command == "pack":

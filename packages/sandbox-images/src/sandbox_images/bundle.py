@@ -16,7 +16,7 @@ from .configuration import IMAGE_PACKAGE, RUNTIME_PACKAGE, read_json, runtime_en
 from .locks import export_requirements, update_locks
 
 DOCKER_PACKAGES = ("engine", "cli", "containerd", "buildx", "compose")
-PROVIDERS = ("modal", "daytona", "e2b", "vercel", "boat", "ec2")
+PROVIDERS = ("modal",)
 EXCLUDED = {
     ".terraform",
     ".git",
@@ -38,16 +38,6 @@ PAYLOAD_ROOTS = (
     RUNTIME_PACKAGE / "uv.lock",
     *(IMAGE_PACKAGE / part for part in ("install", "verify", "locks", "toolchain.json")),
 )
-INFRA_MODULES = {
-    "modal": "modal-app",
-    "daytona": "daytona-infra",
-    "e2b": "e2b-infra",
-    "vercel": "vercel-sandbox-infra",
-    "boat": "boat-infra",
-    # The AMI is built by hand and selected with a Terraform variable, so no
-    # module's inputs feed its build.
-    "ec2": None,
-}
 
 
 class ImageTarget(TypedDict):
@@ -164,18 +154,8 @@ def plan_image(root: Path, provider: str) -> ImagePlan:
         IMAGE_PACKAGE / "uv.lock",
         IMAGE_PACKAGE / "targets.json",
         Path(f"packages/{provider}-infra"),
+        Path("terraform/modules/modal-app"),
     )
-    if INFRA_MODULES[provider] is not None:
-        paths += (Path(f"terraform/modules/{INFRA_MODULES[provider]}"),)
-    if provider == "vercel":
-        paths += (
-            Path("package-lock.json"),
-            Path("packages/control-plane/src"),
-            Path("packages/shared/src"),
-            Path("packages/control-plane/scripts/build-vercel-base-snapshot.ts"),
-            Path("packages/shared/package.json"),
-            Path("packages/shared/tsconfig.json"),
-        )
     digest = hashlib.sha256(provider.encode())
     for path in source_files(root, paths):
         # Boundaries, executable bits and link destinations also affect the build.

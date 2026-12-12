@@ -23,8 +23,8 @@ download_checked "https://github.com/vercel-labs/agent-browser/releases/download
 install -m 0755 "$download_dir/agent-browser" /usr/local/bin/agent-browser
 # Pinned tools are linked into the image's own bin directory, which heads the
 # launch PATH, as well as /usr/local/bin for interactive shells: a substrate
-# that re-links its own copies under /usr/local/bin at boot (Boat does, for its
-# coding agents) must not shadow the versions the image verified.
+# that re-links its own copies under /usr/local/bin at boot must not shadow the
+# versions the image verified.
 ln -sf /usr/local/bin/agent-browser /opt/openinspect/bin/agent-browser
 download_checked "https://github.com/coder/code-server/releases/download/v$CODE_SERVER_VERSION/code-server-$CODE_SERVER_VERSION-linux-amd64.tar.gz" "$CODE_SERVER_SHA256" "$download_dir/code-server.tar.gz"
 tar -xzf "$download_dir/code-server.tar.gz" -C /opt/openinspect/code-server --strip-components=1

@@ -225,7 +225,7 @@ def compose_image_build_environment(
 
     The one key a scope may still supply is the clone token, which the
     brokered one overwrites when there is one. That is the shared build
-    environment's rule, not a Daytona exception.
+    environment's rule.
     """
     for key in RESERVED_CONTEXT_ENV_KEYS:
         environment.pop(key, None)

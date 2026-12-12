@@ -1,4 +1,4 @@
-"""Run a provider builder and return its verified native artifact reference."""
+"""Run the Modal image builder and return its verified native artifact reference."""
 
 from __future__ import annotations
 
@@ -18,40 +18,16 @@ def build_image(root: Path, provider: str) -> dict[str, Any]:
         raise ValueError("Unknown image provider")
     update_locks(root, check=True)
     environment = dict(os.environ)
-    commands = {
-        "modal": (
-            root / "packages/modal-infra",
-            ["uv", "run", "--frozen", "python", "deploy.py", "--build-sandbox-image"],
-        ),
-        "daytona": (
-            root / "packages/daytona-infra",
-            ["uv", "run", "--frozen", "python", "-m", "src.bootstrap"],
-        ),
-        "e2b": (
-            root / "packages/e2b-infra",
-            ["uv", "run", "--frozen", "python", "build-template.py"],
-        ),
-        "vercel": (root, ["node", "packages/vercel-infra/dist/build-base-snapshot.js"]),
-        "boat": (
-            root / "packages/boat-infra",
-            ["uv", "run", "--frozen", "python", "build-template.py"],
-        ),
-        "ec2": (
-            root / "packages/ec2-infra",
-            ["uv", "run", "--frozen", "python", "build-ami.py"],
-        ),
-    }
-    if provider == "vercel":
-        subprocess.run(["npm", "run", "build", "-w", "@open-inspect/shared"], cwd=root, check=True)
-        subprocess.run(
-            ["npm", "run", "build", "-w", f"@open-inspect/{provider}-infra"], cwd=root, check=True
-        )
     with tempfile.TemporaryDirectory(prefix="openinspect-image-") as directory:
         output = Path(directory) / "result.json"
         environment["OPENINSPECT_IMAGE_RESULT"] = str(output)
         environment["OPENINSPECT_REPO_ROOT"] = str(root)
-        cwd, command = commands[provider]
-        subprocess.run(command, cwd=cwd, env=environment, check=True)
+        subprocess.run(
+            ["uv", "run", "--frozen", "python", "deploy.py", "--build-sandbox-image"],
+            cwd=root / "packages/modal-infra",
+            env=environment,
+            check=True,
+        )
         result = json.loads(output.read_text())
         if not isinstance(result.get("reference"), str) or not result["reference"].strip():
             raise ValueError("Build did not return an artifact reference")
