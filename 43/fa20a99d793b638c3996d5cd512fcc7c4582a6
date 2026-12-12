@@ -1,0 +1,90 @@
+packages/control-plane/src/db/session-folders.ts
+  s_3e245be56df099::t_1b33a98cf13820 1-216
+packages/web/src/components/session-list-item.test.tsx
+  s_3e245be56df099::t_d5581840f8b570 177-225
+packages/shared/src/types/session-folders.ts
+  s_3e245be56df099::t_801699016bf468 1-46
+packages/web/src/lib/session-folders.ts
+  s_3e245be56df099::t_854d9ee8e2fe76 1-71
+packages/web/src/components/session-sidebar.test.tsx
+  s_3e245be56df099::t_7f88782ec1e81e 11,13,19,127-131,138-141,144-156,384-462
+  s_3e245be56df099::t_8c6fc1de8dbeeb 132-137
+packages/web/src/app/api/session-folders/[folderId]/route.ts
+  s_3e245be56df099::t_061ff96408ea94 1-6
+packages/control-plane/src/routes/catalog.ts
+  s_3e245be56df099::t_dc3b23ddaf6847 45,137-138
+  s_3e245be56df099::t_d4362e38eb612a 139
+packages/web/src/components/session-list-item.tsx
+  s_3e245be56df099::t_90ac754533ed2b 10-18,25-28,33-43,61,74,82-85,401-432,434
+  s_3e245be56df099::t_ada019466711c6 433
+packages/web/src/components/session-with-children.tsx
+  s_3e245be56df099::t_90ac754533ed2b 4-8,22,34,48
+packages/shared/src/rbac.ts
+  s_3e245be56df099::t_dc3b23ddaf6847 384-386
+packages/web/src/components/settings/member-merge-summary.ts
+  s_3e245be56df099::t_dc3b23ddaf6847 64-65,70
+packages/control-plane/test/integration/session-folders.test.ts
+  s_3e245be56df099::t_5cb4577af69ae3 1-7,9-11,13-22,24-33,39-58,60-176,179-184,192,201-226
+  s_3e245be56df099::t_7d9a93a4c64b9b 59
+  s_3e245be56df099::t_16d84395ee0dae 23,34-38
+  s_3e245be56df099::t_1ad99bac8ff979 12,178,185-191,200
+  s_3e245be56df099::t_f619748993da58 8,177,193-199
+packages/shared/package.json
+  s_3e245be56df099::t_b63f1ea8c3cfa1 241-244
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_3e245be56df099::t_1d51813bb5ae8c 50
+packages/control-plane/test/integration/user-merge.test.ts
+  s_3e245be56df099::t_72407c54c77af2 359-405
+packages/control-plane/src/routes/session-folders.ts
+  s_3e245be56df099::t_cb281c01e351db 1-120,122-200
+  s_3e245be56df099::t_8c6fc1de8dbeeb 121
+packages/web/src/app/api/session-folders/route.ts
+  s_3e245be56df099::t_3367cc9f44cc6b 1-5
+packages/web/src/app/api/sessions/[id]/folder/route.ts
+  s_3e245be56df099::t_b884f733741a08 1-7
+packages/web/src/components/session-sidebar.tsx
+  s_3e245be56df099::t_727c97c62aac77 6-7,20-21,23-28,33-37,55-58,60-77,81-85,182-184,215-251,254-277,320,323-336,338-345,347,349,385-386,413,416-418,555-557,560,566-614,628-635,643-670
+  s_3e245be56df099::t_955e5dcbe38eb8 187-192
+  s_3e245be56df099::t_8c6fc1de8dbeeb 59,78-80,213-214,252-253
+terraform/d1/migrations/0115_create_session_folders.sql
+  s_3e245be56df099::t_b63f1ea8c3cfa1 1-24
+packages/control-plane/src/db/session-folders.test.ts
+  s_3e245be56df099::t_8c6fc1de8dbeeb 124-135
+  s_3e245be56df099::t_e84727a2c676e0 1-123,136-157
+packages/web/src/hooks/use-session-folders.ts
+  s_3e245be56df099::t_8c6fc1de8dbeeb 109
+  s_3e245be56df099::t_d2df56084f8699 125-136
+  s_3e245be56df099::t_0a83f3fca04b7a 1-108,110-124,137-150
+packages/control-plane/src/db/user-merge.ts
+  s_3e245be56df099::t_dc3b23ddaf6847 158-160,373-383
+  s_3e245be56df099::t_e73d49ed20c0b1 384
+packages/web/src/components/session-folder-name-dialog.tsx
+  s_3e245be56df099::t_1daa45754d4d3a 1-91
+packages/web/src/lib/session-folders.test.ts
+  s_3e245be56df099::t_abd98f2456fabc 1-60
+packages/control-plane/src/router.policy.test.ts
+  s_3e245be56df099::t_fd4a4a329aaaf1 66,69-70
+  s_3e245be56df099::t_0b0cc377de3c82 497-509
+packages/control-plane/test/integration/cleanup.ts
+  s_3e245be56df099::t_df92ae68d9d8b0 41-42
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_3e245be56df099::t_8480b75bc24c22 240-244,251-257,260,262-263,266-271,282,286-287
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_3e245be56df099::t_ea9434617b3d0a 256-260,537-541,706,750
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "43fa20a99d793b638c3996d5cd512fcc7c4582a6",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+apps/mobile/src/app/settings.tsx
+  s_3e245be56df099::t_6b50860c6613f2 6,9,11-22,38-42,55,61,66,68-78,112-114,116,120-122,129-130,134-135
+apps/mobile/src/app/notifications.tsx
+  s_3e245be56df099::t_6b50860c6613f2 24,155,180-182,184,188-190,197-198,202-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3c80017511dde53a931e2e33fa31128eb618747f",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
