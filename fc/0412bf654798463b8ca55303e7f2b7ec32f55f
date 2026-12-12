@@ -1,0 +1,36 @@
+packages/web/src/lib/archive-session.test.ts
+  s_96f50e80391fa6::t_62652a5a2cb724 2,85-103
+  s_96f50e80391fa6::t_be5d65e74ab748 104
+packages/web/src/components/session-list-item.test.tsx
+  s_96f50e80391fa6::t_62652a5a2cb724 21-23,35,103-179
+  s_96f50e80391fa6::t_7a48272424f627 180
+packages/web/src/components/session-list-item.tsx
+  s_96f50e80391fa6::t_cd2933b25c45c3 240-258,260-262,265-363,366-374,377,379-390,392-398,400-406,408-435,437-440,442-446,448-450,452
+  s_96f50e80391fa6::t_5db743e42015f1 375
+  s_96f50e80391fa6::t_1337f6569ad186 85,142-144,146-155,364-365,376,378
+packages/web/src/lib/archive-session.ts
+  s_96f50e80391fa6::t_764b019985ae63 80-101
+packages/web/src/components/session-sidebar.tsx
+  s_96f50e80391fa6::t_9f86c672d24974 335-337,341-342,345-359,361
+  s_96f50e80391fa6::t_d5c614ca2203bd 50
+  s_96f50e80391fa6::t_c7f4c310aed99c 66-67
+packages/web/src/components/session-sidebar.test.tsx
+  s_96f50e80391fa6::t_5d4e397693eb1a 18-27,292-312
+  s_96f50e80391fa6::t_e36c2a34f08eaf 313-314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fc0412bf654798463b8ca55303e7f2b7ec32f55f",
+  "prompts": {},
+  "sessions": {
+    "s_96f50e80391fa6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "89fec058-1c6d-4edf-87f6-34ac69977a0e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}
