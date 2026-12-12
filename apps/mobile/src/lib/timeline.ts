@@ -15,6 +15,8 @@ export type TimelineItem =
       messageId: string;
       content: string;
       author?: string;
+      /** Images the person attached, which the control plane serves by id. */
+      attachments?: { attachmentId: string; name: string }[];
       /** Set when the message is a child session's result rather than a person's prompt. */
       childResult?: { childName: string; outcome: "completed" | "failed" | "stopped" };
       /**
@@ -89,6 +91,17 @@ export function toolItem(event: Record<string, unknown>, previous?: ToolItem): T
   };
 }
 
+/** The attachments an event names. An entry without an id is skipped; one without a name is "Image". */
+function messageAttachments(value: unknown): { attachmentId: string; name: string }[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    const { attachmentId, name } = (entry ?? {}) as { attachmentId?: unknown; name?: unknown };
+    return typeof attachmentId === "string" && attachmentId
+      ? [{ attachmentId, name: typeof name === "string" && name ? name : "Image" }]
+      : [];
+  });
+}
+
 /**
  * Fold a session's timeline into display rows.
  *
@@ -121,12 +134,14 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
         const author = (e.author as { name?: string } | undefined)?.name;
         const origin = e.childResult as ChildResultOrigin | undefined;
         const message = e.sessionMessage as SessionMessageOrigin | undefined;
+        const attachments = messageAttachments(e.attachments);
         upsert({
           kind: "user",
           key: `user:${String(e.messageId)}`,
           messageId: String(e.messageId),
           content: String(e.content ?? ""),
           author,
+          ...(attachments.length ? { attachments } : {}),
           ...(origin?.kind === "child_result"
             ? {
                 childResult: {

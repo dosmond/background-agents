@@ -286,6 +286,13 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
         headers: { Authorization: `Bearer ${connection.token}` },
       };
     },
+    /** Where to load an image attached to a prompt from. The request needs the token as a header. */
+    attachmentSource(sessionId: string, attachmentId: string) {
+      return {
+        uri: `${connection.controlPlaneUrl}/sessions/${id(sessionId)}/attachments/${id(attachmentId)}`,
+        headers: { Authorization: `Bearer ${connection.token}` },
+      };
+    },
     /** Whether the signed-in person's Mac is ready to run a session. */
     getLocalHostStatus() {
       return json<{ online: boolean }>(connection, "GET", "/local-host/status");

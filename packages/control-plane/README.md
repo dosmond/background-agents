@@ -885,7 +885,8 @@ Routes that accept tokens today are the ones the MCP server's tools and the nati
 
 - reading sessions: `GET /sessions` and `/sessions/:id{,/events,/messages,/diff}`
 - creating a session (`POST /sessions`) and prompting one (`POST /sessions/:id/prompt`), with images
-  uploaded through `POST /sessions/:id/attachments`
+  uploaded through `POST /sessions/:id/attachments` and read back through
+  `GET /sessions/:id/attachments/:attachmentId`
 - a session's lifecycle: `POST /sessions/:id/{stop,archive,unarchive}` and
   `PATCH /sessions/:id/title`
 - reading child sessions: `GET /sessions/:id/children` and `/sessions/:id/children/:childId`

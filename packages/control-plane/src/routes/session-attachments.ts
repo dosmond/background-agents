@@ -252,6 +252,11 @@ sessionAttachmentRoutes.post(
 
 sessionAttachmentRoutes.get(
   "/sessions/:id/attachments/:attachmentId",
-  admit({ ...GITHUB_SANDBOX_FALLBACK_ROUTE, authorization: requireSession("read") }),
+  admit({
+    ...GITHUB_SANDBOX_FALLBACK_ROUTE,
+    authorization: requireSession("read"),
+    // The mobile app shows the images a prompt carries, as the web app does.
+    personalAccessTokens: "accept",
+  }),
   (c) => dispatchSession(c, handleAttachmentGet)
 );

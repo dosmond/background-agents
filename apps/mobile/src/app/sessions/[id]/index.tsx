@@ -17,9 +17,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useActionSheet, type SheetAction } from "@/components/action-sheet";
 import { Icon } from "@/components/icons";
-import { AttachmentStrip, useImageAttachments } from "@/components/image-attachments";
+import { AttachmentStrip, SentImage, useImageAttachments } from "@/components/image-attachments";
 import { Markdown } from "@/components/markdown";
-import { MediaCard, MediaViewer, type MediaItem } from "@/components/media";
+import { ImageViewer, MediaCard, MediaViewer, type MediaItem } from "@/components/media";
 import { SubagentStrip } from "@/components/subagents";
 import { QuestionCard } from "@/components/question-card";
 import { WorkRowView } from "@/components/thread";
@@ -57,6 +57,9 @@ import { makeStyles, useColors } from "@/lib/theme-context";
 import { buildThread, buildTimeline, latestUserMessageId, type ThreadRow } from "@/lib/timeline";
 
 type Tab = "chat" | "changes";
+
+/** An image sent with a prompt. */
+type SentAttachment = { attachmentId: string; name: string };
 
 /** How close to the end of the thread counts as "at the bottom", where new activity follows. */
 const STICK_TO_BOTTOM_THRESHOLD = 120;
@@ -149,12 +152,14 @@ function TimelineRow({
   item,
   sessionId,
   onOpenMedia,
+  onOpenAttachment,
   latestMessageId,
   onAnswer,
 }: {
   item: ThreadRow;
   sessionId: string;
   onOpenMedia(item: MediaItem): void;
+  onOpenAttachment(attachment: SentAttachment): void;
   /** The turn of the newest message; a question from an earlier turn has been answered. */
   latestMessageId: string | null;
   onAnswer: ((text: string) => Promise<string | null>) | null;
@@ -195,6 +200,18 @@ function TimelineRow({
       return (
         <View style={styles.userTurn}>
           {item.author ? <Text style={styles.author}>{item.author}</Text> : null}
+          {item.attachments?.length ? (
+            <View style={styles.sentImages}>
+              {item.attachments.map((attachment) => (
+                <SentImage
+                  key={attachment.attachmentId}
+                  sessionId={sessionId}
+                  attachment={attachment}
+                  onPress={() => onOpenAttachment(attachment)}
+                />
+              ))}
+            </View>
+          ) : null}
           <View style={styles.userBubble}>
             <Text style={styles.userText} selectable>
               {item.content}
@@ -462,6 +479,7 @@ export default function SessionScreen() {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<MediaItem | null>(null);
+  const [viewingAttachment, setViewingAttachment] = useState<SentAttachment | null>(null);
   const listRef = useRef<FlatList<ThreadRow>>(null);
   const atBottom = useRef(true);
   const scrolledOnce = useRef(false);
@@ -720,6 +738,7 @@ export default function SessionScreen() {
               item={item}
               sessionId={session.id}
               onOpenMedia={openMedia}
+              onOpenAttachment={setViewingAttachment}
               latestMessageId={latestMessageId}
               onAnswer={showComposer ? answerQuestion : null}
             />
@@ -916,6 +935,14 @@ export default function SessionScreen() {
       {viewing ? (
         <MediaViewer sessionId={session.id} item={viewing} onClose={() => setViewing(null)} />
       ) : null}
+
+      {viewingAttachment ? (
+        <ImageViewer
+          source={api.attachmentSource(session.id, viewingAttachment.attachmentId)}
+          caption={viewingAttachment.name}
+          onClose={() => setViewingAttachment(null)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -945,6 +972,13 @@ const useStyles = makeStyles((colors) =>
       gap: spacing.lg,
     },
     olderHint: { ...type.caption, color: colors.textFaint, textAlign: "center" },
+    sentImages: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "flex-end",
+      gap: spacing.xs,
+      maxWidth: "86%",
+    },
     userTurn: { alignItems: "flex-end", gap: 4, marginTop: spacing.sm },
     userBubble: {
       maxWidth: "86%",
