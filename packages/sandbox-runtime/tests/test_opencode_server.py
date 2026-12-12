@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import TYPE_CHECKING
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -15,9 +15,6 @@ from sandbox_runtime.opencode_auth import OPENCODE_PASSWORD_ENV_VAR, ensure_serv
 from sandbox_runtime.opencode_server import OpenCodeServer
 from sandbox_runtime.runtime_config import OpenCodeConfig
 from tests.noop_models import NOOP_MODEL, NOOP_MODEL_REF, NOOP_PROVIDER
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def test_password_is_generated_once_and_shared_through_the_environment():
@@ -92,7 +89,7 @@ def launch(tmp_path, monkeypatch):
         await server.start([], workdir)
         seed.assert_awaited_once()
         args, kwargs = spawn.call_args
-        assert args[:2] == ("opencode", "serve")
+        assert Path(args[0]).name == "opencode" and args[1] == "serve"
         return server, kwargs["env"]
 
     return workdir, run
@@ -375,3 +372,22 @@ def test_a_session_server_named_oi_is_skipped_for_the_builtin_tools(tmp_path):
     )
     assert config == {}
     assert server.record_boot_warning.call_args.kwargs["scope"] == "mcp"
+
+
+def test_a_full_access_local_session_finds_opencode_on_the_persons_path(tmp_path):
+    bin_dir = tmp_path / "home" / ".opencode" / "bin"
+    bin_dir.mkdir(parents=True)
+    environ = {
+        "PATH": "/runtime/bin",
+        "OPENINSPECT_LOCAL_SANDBOX": "true",
+        "OPENINSPECT_LOCAL_FULL_ACCESS": "1",
+        "OPENINSPECT_USER_HOME": str(tmp_path / "home"),
+        "OPENINSPECT_USER_PATH": f"{bin_dir}:/usr/bin",
+    }
+    assert opencode_server.opencode_search_path(environ) == f"/runtime/bin:{bin_dir}:/usr/bin"
+
+
+def test_other_sessions_keep_the_runtime_path():
+    assert opencode_server.opencode_search_path({"PATH": "/runtime/bin"}) == "/runtime/bin"
+    sandboxed = {"PATH": "/runtime/bin", "OPENINSPECT_LOCAL_SANDBOX": "true"}
+    assert opencode_server.opencode_search_path(sandboxed) == "/runtime/bin"

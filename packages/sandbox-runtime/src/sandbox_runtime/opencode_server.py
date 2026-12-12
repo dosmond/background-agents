@@ -22,6 +22,7 @@ from .bedrock_provider import (
 )
 from .constants import NOOP_LLM_PORT, OPENCODE_PORT, REPO_MANIFEST_FILE_PATH
 from .git_excludes import install_runtime_git_excludes
+from .harness.claude_env import user_environment_from
 from .harness.tools import OI_TOOL_SERVER_NAME as OI_MCP_SERVER_NAME
 from .managed_mcp import managed_marker
 from .mcp_packages import McpPackageInstaller
@@ -92,6 +93,20 @@ def resolve_opencode_global_config_dir() -> Path:
 def _is_managed_placeholder(entry: Mapping[str, Any]) -> bool:
     value = entry.get("value")
     return isinstance(value, dict) and value.get("refresh") == MANAGED_REFRESH_PLACEHOLDER
+
+
+def opencode_search_path(environ: Mapping[str, str]) -> str:
+    """Where to find ``opencode`` and the tools it runs.
+
+    A local session with full access adds the person's own PATH after the runtime's: an app starts
+    with a bare PATH, so ``opencode`` installed under their home (``~/.opencode/bin``) is otherwise
+    not found. The runtime's own entries stay first so its helper scripts win.
+    """
+    path = environ.get("PATH", "")
+    user = user_environment_from(environ)
+    if user is None:
+        return path
+    return os.pathsep.join(part for part in (path, user.path) if part)
 
 
 class OpenCodeServer:
@@ -522,8 +537,9 @@ class OpenCodeServer:
             "OPENCODE_CONFIG_CONTENT": json.dumps(self.build_config(mcp_config)),
             "OPENCODE_DISABLE_AUTOUPDATE": "1",
         }
+        env["PATH"] = opencode_search_path(env)
         self._opencode_process = await asyncio.create_subprocess_exec(
-            "opencode",
+            shutil.which("opencode", path=env["PATH"]) or "opencode",
             "serve",
             "--port",
             str(OPENCODE_PORT),
