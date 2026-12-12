@@ -51,6 +51,22 @@ describe("POST /local-host/check-in", () => {
     await expect(new LocalSandboxHostStore(env.DB).isOnline(OWNER)).resolves.toBe(true);
   });
 
+  it("points a launch's bootstrap URL at the address the computer called", async () => {
+    const token = await issueToken(OWNER, ["sessions.sandbox_access"]);
+    // Queued on another of the control plane's addresses (e.g. its custom domain).
+    await new LocalSandboxHostStore(env.DB).enqueue(OWNER, {
+      ...launch("a"),
+      bootstrapUrl: "https://api.example.com/sessions/session-1/sandbox-bootstrap",
+    });
+
+    const response = await withToken(token, "/local-host/check-in", {
+      method: "POST",
+      body: HOST,
+    });
+
+    await expect(response.json()).resolves.toEqual({ commands: [launch("a")] });
+  });
+
   it("audits a refused check-in but not an allowed one, which the computer repeats every few seconds", async () => {
     const audited = async () =>
       (
