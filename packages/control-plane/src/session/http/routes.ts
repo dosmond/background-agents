@@ -29,6 +29,7 @@ export interface SessionInternalRouteHandlers {
   promptRequest: SessionInternalRouteHandler;
   autofix: SessionInternalRouteHandler;
   stop: SessionInternalRouteHandler;
+  retrySandboxStart: SessionInternalRouteHandler;
   sandboxEvent: SessionInternalRouteHandler;
   sandboxError: SessionInternalRouteHandler;
   createMediaArtifact: SessionInternalRouteHandler;
@@ -92,6 +93,11 @@ export function createSessionInternalRoutes(
     { method: "GET", path: SessionInternalPaths.promptRequest, handler: handlers.promptRequest },
     { method: "POST", path: SessionInternalPaths.autofix, handler: handlers.autofix },
     { method: "POST", path: SessionInternalPaths.stop, handler: handlers.stop },
+    {
+      method: "POST",
+      path: SessionInternalPaths.retrySandboxStart,
+      handler: handlers.retrySandboxStart,
+    },
     { method: "POST", path: SessionInternalPaths.sandboxEvent, handler: handlers.sandboxEvent },
     { method: "POST", path: SessionInternalPaths.sandboxError, handler: handlers.sandboxError },
     {

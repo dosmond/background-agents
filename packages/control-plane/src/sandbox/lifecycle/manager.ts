@@ -440,6 +440,12 @@ export type UnresponsiveSandboxTrigger =
  * Uses dependency injection for all external interactions, enabling unit testing
  * with mocked dependencies.
  */
+/** What a retry of a failed start did, and the sandbox's status afterwards. */
+export interface RetryFailedStartResult {
+  retried: boolean;
+  sandboxStatus: string | null;
+}
+
 export class SandboxLifecycleManager
   implements
     SandboxLifecycle,
@@ -2138,6 +2144,35 @@ export class SandboxLifecycleManager
         createdAt: row.created_at,
       });
     return this.shutdown.handleAlarm(allowCaptureRetry);
+  }
+
+  /**
+   * A person's retry after the sandbox failed to start, or sat starting past the connect watchdog. The failure streak is theirs to clear:
+   * the circuit breaker stops automatic re-drives, not a deliberate retry. Starts a sandbox the
+   * usual way, so queued prompts run once it connects. Only a failed sandbox is retried; a held
+   * recovery (a saved sandbox that could not be restored) stays held.
+   */
+  async retryFailedStart(): Promise<RetryFailedStartResult> {
+    const sandbox = this.storage.getSandbox();
+    const before = sandbox?.status ?? null;
+    // A start that never connected and outlived the connect watchdog is as dead as a failed one.
+    const stuck =
+      (before === "spawning" || before === "connecting") &&
+      sandbox?.last_heartbeat == null &&
+      !this.wsManager.getSandboxWebSocket() &&
+      Date.now() - (sandbox?.created_at ?? 0) >= this.config.spawn.spawningTimeoutMs;
+    if ((before !== "failed" && !stuck) || this.isTerminatingSandbox)
+      return { retried: false, sandboxStatus: before };
+    if (this.isSpawningSandbox && !stuck) return { retried: false, sandboxStatus: before };
+    this.log.info("Retrying a failed sandbox start", { event: "sandbox.retry_failed_start" });
+    const previousGeneration = sandbox?.created_at;
+    this.storage.resetCircuitBreaker();
+    await this.spawnSandbox("spawn");
+    const after = this.storage.getSandbox();
+    return {
+      retried: after?.created_at !== previousGeneration,
+      sandboxStatus: after?.status ?? null,
+    };
   }
 
   recoverShutdown(action: ShutdownRecoveryAction): Promise<void> {

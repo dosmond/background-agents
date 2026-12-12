@@ -59,6 +59,7 @@ import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { useSessionSnapshot, useRefreshSessionSnapshot } from "./session-snapshot-provider";
 import { useSessionRename } from "@/hooks/use-session-rename";
 import { SandboxShutdownBanner } from "@/components/sandbox-shutdown-banner";
+import { SandboxStartFailedBanner } from "@/components/sandbox-start-failed-banner";
 import { sandboxPromptBlockReason } from "@open-inspect/shared/types/sandbox-shutdown";
 
 type SessionState = ReturnType<typeof useSessionSocket>["sessionState"];
@@ -532,6 +533,16 @@ function SessionContent({
           </button>
         </div>
       )}
+
+      {capabilities.read &&
+        sessionState?.sandboxStatus === "failed" &&
+        !sessionState?.sandboxPreservation && (
+          <SandboxStartFailedBanner
+            sessionId={sessionId}
+            error={sandboxError}
+            canRetry={capabilities.lifecycle}
+          />
+        )}
 
       {capabilities.read && (
         <SandboxShutdownBanner

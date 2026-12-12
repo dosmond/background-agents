@@ -406,6 +406,20 @@ sessionRuntimeProxyRoutes.post(
       simpleProxy({ internalPath: SessionInternalPaths.stop, runtimeMethod: "POST" })
     )
 );
+/** Start a fresh sandbox for a session whose sandbox failed to start; queued prompts then run. */
+sessionRuntimeProxyRoutes.post(
+  "/sessions/:id/sandbox/retry",
+  admit({
+    ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
+    authorization: requireSession("lifecycle"),
+    personalAccessTokens: "accept",
+  }),
+  (c) =>
+    dispatchSession(
+      c,
+      simpleProxy({ internalPath: SessionInternalPaths.retrySandboxStart, runtimeMethod: "POST" })
+    )
+);
 sessionRuntimeProxyRoutes.post(
   "/sessions/:id/sandbox-error",
   admit({ ...SCM_AGNOSTIC_HANDLER_AUTHENTICATED_ROUTE, authorization: NO_AUTHORIZATION }),
