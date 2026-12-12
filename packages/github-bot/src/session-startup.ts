@@ -305,7 +305,9 @@ export async function startSession(
           return { outcome: "skipped", skip_reason: code };
         }
         if (
-          (code === "provider_not_connected" || code === "provider_selection_unavailable") &&
+          (code === "provider_not_connected" ||
+            code === "provider_selection_unavailable" ||
+            code === "harness_disabled") &&
           creation.message
         ) {
           // The control plane names the provider or connection and where to fix it.

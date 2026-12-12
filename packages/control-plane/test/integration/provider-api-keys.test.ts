@@ -2,13 +2,17 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ModelProviderConnectionStatus } from "@open-inspect/shared/model-providers";
 import {
+  apiKeyExists,
   createProviderApiKey,
   deleteProviderApiKey,
+  hasActiveApiKey,
   listConfiguredApiKeyProviders,
   listProviderApiKeys,
   mergeProviderApiKey,
   readProviderApiKey,
+  readSessionTitleApiKey,
 } from "../../src/db/provider-api-keys";
+import { getProviderConnections } from "../../src/model-providers/connection-status";
 import { ProviderDefaultStore } from "../../src/db/provider-account-defaults";
 import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { serviceFetch, serviceFetchWithBindings, sqlDatabase } from "./helpers";
@@ -781,5 +785,114 @@ describe("amazon-bedrock API key routes", () => {
       fields: { apiKey: KEY, region: "evil.com/x" },
     });
     expect(badRegion.status).toBe(400);
+  });
+});
+
+describe("API keys restricted to session titles", () => {
+  beforeEach(cleanD1TablesWithoutProviders);
+
+  const SUBSCRIPTION = "d".repeat(32);
+
+  /** An Anthropic subscription (the default connection) plus an API key restricted to titles. */
+  async function subscriptionWithTitlesOnlyKey() {
+    await insertSubscriptionAccount(SUBSCRIPTION, "anthropic");
+    await new ProviderDefaultStore(db()).set("anthropic", SUBSCRIPTION, null);
+    const keyId = await createProviderApiKey(
+      db(),
+      env,
+      "anthropic",
+      { ANTHROPIC_API_KEY: SECRET },
+      actor
+    );
+    const response = await api(`/model-providers/anthropic/api-keys/${keyId}`, "PATCH", {
+      titlesOnly: true,
+    });
+    expect(response.status).toBe(200);
+    return { keyId, body: await response.text() };
+  }
+
+  it("hides the key from agents but keeps it for titles and Settings", async () => {
+    const { keyId, body } = await subscriptionWithTitlesOnlyKey();
+    expect(body).not.toContain(SECRET);
+    expect(JSON.parse(body).provider.apiKey).toMatchObject({
+      configured: false,
+      keys: [{ id: keyId, titlesOnly: true }],
+    });
+
+    // Agents: no key, no API-key connection, so OpenCode cannot reach Anthropic.
+    expect(await readProviderApiKey(db(), env, "anthropic")).toBeNull();
+    expect(await readProviderApiKey(db(), env, "anthropic", keyId)).toBeNull();
+    expect(await apiKeyExists(db(), "anthropic", keyId)).toBe(false);
+    expect(await hasActiveApiKey(db(), "anthropic")).toBe(false);
+    expect(await listConfiguredApiKeyProviders(db())).toEqual([]);
+    expect(await getProviderConnections(db(), env)).toEqual([
+      { id: "anthropic", apiKey: false, subscription: true },
+    ]);
+    const preferences = await (
+      await api("/model-preferences", "GET")
+    ).json<{
+      providerConnections: unknown;
+    }>();
+    expect(preferences.providerConnections).toEqual([
+      { id: "anthropic", apiKey: false, subscription: true },
+    ]);
+
+    // Titles and Settings still see it.
+    expect((await readSessionTitleApiKey(db(), env, "anthropic"))?.fields).toEqual({
+      ANTHROPIC_API_KEY: SECRET,
+    });
+    expect(await listConfiguredApiKeyProviders(db(), { includeTitlesOnly: true })).toEqual([
+      "anthropic",
+    ]);
+  });
+
+  it("prefers a titles-only key for titles and lifts the restriction on request", async () => {
+    const { keyId } = await subscriptionWithTitlesOnlyKey();
+    await tick();
+    const agentKey = await createProviderApiKey(
+      db(),
+      env,
+      "anthropic",
+      { ANTHROPIC_API_KEY: "sk-agent-key-value" },
+      actor
+    );
+    expect((await readProviderApiKey(db(), env, "anthropic"))?.id).toBe(agentKey);
+    expect((await readSessionTitleApiKey(db(), env, "anthropic"))?.id).toBe(keyId);
+
+    const lifted = await api(`/model-providers/anthropic/api-keys/${keyId}`, "PATCH", {
+      titlesOnly: false,
+    });
+    expect(lifted.status).toBe(200);
+    expect(await apiKeyExists(db(), "anthropic", keyId)).toBe(true);
+    // With no titles-only key left, titles use the key agents use.
+    expect((await readSessionTitleApiKey(db(), env, "anthropic"))?.id).toBe(keyId);
+  });
+
+  it("refuses to restrict the default connection or a provider without session titles", async () => {
+    const keyId = await createProviderApiKey(
+      db(),
+      env,
+      "anthropic",
+      { ANTHROPIC_API_KEY: SECRET },
+      actor
+    );
+    // The first key with no other connection is the default connection.
+    const refused = await api(`/model-providers/anthropic/api-keys/${keyId}`, "PATCH", {
+      titlesOnly: true,
+    });
+    expect(refused.status).toBe(409);
+    expect(await apiKeyExists(db(), "anthropic", keyId)).toBe(true);
+
+    const deepseek = await createProviderApiKey(
+      db(),
+      env,
+      "deepseek",
+      { DEEPSEEK_API_KEY: SECRET },
+      actor
+    );
+    expect(
+      (await api(`/model-providers/deepseek/api-keys/${deepseek}`, "PATCH", { titlesOnly: true }))
+        .status
+    ).toBe(400);
   });
 });

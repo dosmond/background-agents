@@ -143,6 +143,20 @@ export async function renameProviderApiKey(
   ).provider;
 }
 
+/** Restricts one key to naming sessions (no agent can use it), or lifts the restriction. */
+export async function setProviderApiKeyTitlesOnly(
+  provider: ModelProviderId,
+  keyId: string,
+  titlesOnly: boolean
+) {
+  return (
+    await requestJson(apiKeyPath(provider, keyId), providerResponseSchema, {
+      method: "PATCH",
+      body: { titlesOnly },
+    })
+  ).provider;
+}
+
 export async function removeProviderApiKey(
   provider: ModelProviderId,
   keyId: string

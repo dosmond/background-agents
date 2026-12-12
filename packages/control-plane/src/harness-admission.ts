@@ -5,6 +5,7 @@ import {
   getHarnessReasoningConfig,
   getHarnessCapabilities,
   getHarnessLabel,
+  harnessDisabledMessage,
   isProviderConnectedForHarness,
   isValidHarnessReasoningEffort,
   resolveHarnessModel,
@@ -37,8 +38,8 @@ export class HarnessAdmissionError extends Error {
   constructor(
     message: string,
     readonly status: 400 | 409 = 400,
-    /** Set for errors a client should recognize; today only `provider_not_connected`. */
-    readonly code?: "provider_not_connected",
+    /** Set for errors a client should recognize. */
+    readonly code?: "provider_not_connected" | "harness_disabled",
     readonly provider?: ModelProviderId
   ) {
     super(message);
@@ -59,7 +60,8 @@ export class HarnessAdmissionError extends Error {
 /**
  * The JSON error envelope for a compatibility or admission error. A provider that is not connected
  * also carries `code: "provider_not_connected"` and the catalog `provider` id, so bots can tell it
- * apart from other rejections; the message already names the provider and where to connect it.
+ * apart from other rejections; the message already names the provider and where to connect it. A
+ * harness turned off for the deployment carries `code: "harness_disabled"`.
  */
 export function harnessErrorResponse(
   cause: HarnessAdmissionError | HarnessCompatibilityError
@@ -70,10 +72,26 @@ export function harnessErrorResponse(
       error: cause.message,
       ...(cause.code === "provider_not_connected"
         ? { code: cause.code, ...(cause.provider ? { provider: cause.provider } : {}) }
-        : {}),
+        : cause.code === "harness_disabled"
+          ? { code: cause.code }
+          : {}),
     },
     status
   );
+}
+
+/**
+ * Throw when the deployment has turned the harness off (Settings › Models). Applied wherever a
+ * session is created or a prompt is admitted; it never switches to another harness, so an
+ * automation or integration default naming a disabled harness fails with this message.
+ */
+export function assertHarnessEnabled(
+  harness: HarnessId,
+  enabledHarnesses: readonly HarnessId[]
+): void {
+  if (!enabledHarnesses.includes(harness)) {
+    throw new HarnessAdmissionError(harnessDisabledMessage(harness), 400, "harness_disabled");
+  }
 }
 
 /**
@@ -230,18 +248,29 @@ async function resolveLegacyModel(
 
 /**
  * Recheck mutable deployment policy before execution, without changing legacy dispatch semantics.
- * With `providerConnections`, every harness also requires the model's provider to be connected: a
- * provider disconnected after a session or automation was created fails here, before a sandbox.
+ * The harness must be enabled for the deployment: `enabledHarnesses` when the caller already has
+ * them (a cached read), else read here. With `providerConnections`, every harness also requires
+ * the model's provider to be connected: a provider disconnected after a session or automation was
+ * created fails here, before a sandbox.
  */
 export async function validateHarnessExecution(
   db: SqlDatabase,
   input: { harness: HarnessId; model: string; reasoningEffort?: string | null },
   providerAuthModes?: Readonly<Partial<Record<string, ProviderAuthMode>>>,
-  providerConnections?: readonly ProviderConnection[]
+  providerConnections?: readonly ProviderConnection[],
+  enabledHarnesses?: readonly HarnessId[]
 ): Promise<void> {
+  let enabledModels: readonly ValidModel[] | undefined;
+  if (enabledHarnesses) {
+    assertHarnessEnabled(input.harness, enabledHarnesses);
+  } else {
+    const snapshot = await new ModelPreferencesStore(db).getSnapshot();
+    assertHarnessEnabled(input.harness, snapshot.enabledHarnesses);
+    enabledModels = snapshot.enabledModels;
+  }
   assertModelProviderConnected(input.harness, input.model, providerConnections);
   if (getHarnessCapabilities(input.harness).selectionPolicy === "legacy_fallback") return;
-  await resolveHarnessSelection(db, input);
+  await resolveHarnessSelection(db, input, enabledModels);
   const incompatible = checkHarnessCompatibility(
     input.harness,
     input.model,

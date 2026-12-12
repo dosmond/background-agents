@@ -3,7 +3,7 @@
 import { toast } from "sonner";
 import { MODEL_OPTIONS, type ValidModel } from "@open-inspect/shared/models";
 import { useEnabledModels } from "@/hooks/use-enabled-models";
-import { getHarnessLabel } from "@open-inspect/shared/harnesses";
+import { HARNESS_IDS, getHarnessLabel, type HarnessId } from "@open-inspect/shared/harnesses";
 import { subscriptionNoun } from "@/lib/credential-copy";
 import { apiKeyCredentialName } from "@open-inspect/shared/model-providers";
 import {
@@ -18,10 +18,12 @@ export function ModelsSettings() {
   const {
     enabledModels: storedEnabledModels,
     providerConnections,
+    enabledHarnesses,
     loading,
     error,
     saving,
     updateModels,
+    updateHarnesses,
   } = useEnabledModels();
   const enabledModels = new Set(storedEnabledModels);
   // This tab has no harness: a model counts as connected when some harness that runs it can use
@@ -61,6 +63,18 @@ export function ModelsSettings() {
     }
   };
 
+  // Unknown (an older control plane) reads as every agent enabled.
+  const enabledAgents = new Set<HarnessId>(enabledHarnesses ?? HARNESS_IDS);
+  const toggleHarness = async (harness: HarnessId) => {
+    const enabled = !enabledAgents.has(harness);
+    if (!enabled && enabledAgents.size <= 1) return;
+    try {
+      await updateHarnesses([{ harness, enabled }]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to save preferences");
+    }
+  };
+
   if (loading) {
     return <ModelsSettingsSkeleton />;
   }
@@ -75,6 +89,42 @@ export function ModelsSettings() {
 
   return (
     <div>
+      <h2 className="text-xl font-semibold text-foreground mb-1">Agents</h2>
+      <p className="text-sm text-muted-foreground mb-4">
+        Choose which agents new sessions can run on, here and in Slack, GitHub, Linear and
+        automations. An agent that is turned off is not offered and its sessions are refused.
+      </p>
+      <div className="space-y-2 mb-10">
+        {HARNESS_IDS.map((harness) => {
+          const isEnabled = enabledAgents.has(harness);
+          const isLast = isEnabled && enabledAgents.size <= 1;
+          return (
+            <div
+              key={harness}
+              className="flex items-center justify-between gap-3 px-4 py-3 border border-border hover:bg-muted/50 transition"
+            >
+              <label
+                htmlFor={`harness-toggle-${harness}`}
+                className="min-w-0 flex-1 cursor-pointer text-sm font-medium text-foreground"
+              >
+                {getHarnessLabel(harness)}
+              </label>
+              {isLast && (
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  At least one agent stays on
+                </span>
+              )}
+              <Switch
+                id={`harness-toggle-${harness}`}
+                checked={isEnabled}
+                disabled={isLast || enabledHarnesses === undefined}
+                onCheckedChange={() => void toggleHarness(harness)}
+              />
+            </div>
+          );
+        })}
+      </div>
+
       <h2 className="text-xl font-semibold text-foreground mb-1">Enabled Models</h2>
       <p className="text-sm text-muted-foreground mb-6">
         Choose which models appear in the model selector across the web UI and Slack bot. Only

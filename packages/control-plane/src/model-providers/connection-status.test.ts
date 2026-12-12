@@ -11,6 +11,8 @@ import {
 function database(input: {
   accounts?: Array<{ provider: string; accounts: number }>;
   apiKeys?: string[];
+  /** Providers whose every stored key is restricted to session titles. */
+  titlesOnlyApiKeys?: string[];
   fail?: boolean;
 }): SqlDatabase {
   return {
@@ -23,7 +25,13 @@ function database(input: {
         async all<T = Record<string, unknown>>(): Promise<SqlResult<T>> {
           if (input.fail) throw new Error("d1 unavailable");
           const rows = sql.includes("auth_kind = 'api_key'")
-            ? (input.apiKeys ?? []).map((provider) => ({ provider }))
+            ? [
+                ...(input.apiKeys ?? []).map((provider) => ({ provider, titles_only: 0 })),
+                ...(input.titlesOnlyApiKeys ?? []).map((provider) => ({
+                  provider,
+                  titles_only: 1,
+                })),
+              ]
             : (input.accounts ?? []);
           return { results: rows as T[], meta: { changes: 0 } };
         },
@@ -74,6 +82,13 @@ describe("getModelProviderConnectionStatuses", () => {
     expect(await getProviderConnections(database({ apiKeys: ["deepseek"] }), {})).toEqual([
       { id: "deepseek", apiKey: true, subscription: false },
     ]);
+  });
+
+  it("does not count a key restricted to session titles as configured for agents", async () => {
+    const db = database({ titlesOnlyApiKeys: ["anthropic"] });
+    const statuses = await getModelProviderConnectionStatuses(db, {});
+    expect(statuses.find((s) => s.id === "anthropic")?.apiKey).toEqual({ configured: false });
+    expect(await getProviderConnections(db, {})).toEqual([]);
   });
 
   it("includes noop only when enabled", async () => {

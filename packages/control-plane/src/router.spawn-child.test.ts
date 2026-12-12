@@ -33,7 +33,10 @@ vi.mock("./model-providers/connection-status", async (importOriginal) => ({
   getProviderConnections: connectionStatusMocks.getProviderConnections,
 }));
 
-const modelPreferenceMocks = vi.hoisted(() => ({ getEnabledModels: vi.fn() }));
+const modelPreferenceMocks = vi.hoisted(() => ({
+  getEnabledModels: vi.fn(),
+  getEnabledHarnesses: vi.fn((): HarnessId[] => ["opencode", "claude", "codex"]),
+}));
 
 const environmentMocks = vi.hoisted(() => ({ getById: vi.fn() }));
 
@@ -57,6 +60,11 @@ vi.mock("./db/model-preferences", () => ({
   getEffectiveEnabledModels: modelPreferenceMocks.getEnabledModels,
   ModelPreferencesStore: class {
     getEnabledModels = modelPreferenceMocks.getEnabledModels;
+    getSnapshot = async () => ({
+      enabledModels: await modelPreferenceMocks.getEnabledModels(),
+      enabledHarnesses: modelPreferenceMocks.getEnabledHarnesses(),
+      revision: 1,
+    });
   },
 }));
 

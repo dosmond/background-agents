@@ -4,7 +4,7 @@ description: Compare the three agent harnesses, choose one when you create a ses
 audience: team-owner
 owner: platform
 status: published
-lastReviewed: "2026-10-31"
+lastReviewed: "2026-12-11"
 relatedCode:
   - packages/shared/src/harnesses.ts
   - packages/shared/src/models.ts
@@ -64,10 +64,14 @@ All three harnesses emit the same session events (tokens, tool calls, steps, war
   the connected Anthropic API key, so setting a default never breaks a session that cannot use it.
 </Callout>
 
+## Turn agents on or off
+
+Settings › Models has an **Agents** section with a switch per harness. All three are on until you change it, and at least one stays on. A harness that is off is not offered in the composer (web or mobile), and the control plane refuses any session or prompt on it, including automation runs and Slack, GitHub, and Linear sessions whose settings name it: they fail with an error that names the agent (code `harness_disabled`) rather than switching to another harness.
+
 ## Choose a harness in the composer
 
 1. Open the model control in the new-session composer. It reads `<harness>: <model> <effort>`.
-2. Choose **Agent**, then **OpenCode**, **Claude Agent**, or **Codex**. Your last choice is remembered for the next new session.
+2. Choose **Agent**, then **OpenCode**, **Claude Agent**, or **Codex**. Only agents that are turned on and have a connected credential are listed. Your last choice is remembered for the next new session; if it is no longer offered, the first offered agent is used.
 3. Choose **Model**. The list is filtered to enabled models the chosen harness can run. If none of the enabled models can run on the harness, the composer says so, for example `No enabled models can run on Codex.`, and blocks submission until you enable one or switch harness.
 4. Choose **Effort** if the model supports it, then send your prompt. The efforts listed are the ones the model offers on the chosen harness.
 

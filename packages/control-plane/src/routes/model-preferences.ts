@@ -17,6 +17,11 @@ import {
   type ModelPreferenceChange,
 } from "@open-inspect/shared/models";
 import {
+  HARNESS_IDS,
+  isValidHarness,
+  type HarnessPreferenceChange,
+} from "@open-inspect/shared/harnesses";
+import {
   ModelPreferencesConflictError,
   ModelPreferencesStore,
   ModelPreferencesValidationError,
@@ -54,6 +59,7 @@ async function getModelPreferences(
     const snapshot = await store.getSnapshot();
     return json({
       enabledModels: snapshot.enabledModels,
+      enabledHarnesses: snapshot.enabledHarnesses,
       revision: snapshot.revision,
       ...(await connectionsOrEmpty(env, ctx)),
     });
@@ -67,6 +73,7 @@ async function getModelPreferences(
       ? error("Model preferences storage unavailable", 503)
       : json({
           enabledModels: DEFAULT_ENABLED_MODELS,
+          enabledHarnesses: HARNESS_IDS,
           revision: 0,
           ...(await connectionsOrEmpty(env, ctx)),
         });
@@ -117,14 +124,43 @@ async function setModelPreferences(
   return error("PUT model preferences updates are no longer supported; use PATCH", 405);
 }
 
-function parseModelPreferenceChanges(body: unknown): ModelPreferenceChange[] | Response {
-  if (!isRecord(body) || !Array.isArray(body.changes) || body.changes.length === 0) {
-    return error("Request body must include a non-empty changes array", 400);
+interface PreferenceChanges {
+  changes: ModelPreferenceChange[];
+  harnessChanges: HarnessPreferenceChange[];
+}
+
+/**
+ * `changes` toggles models and `harnessChanges` toggles harnesses (agents); either may be omitted,
+ * but together they must change something.
+ */
+function parseModelPreferenceChanges(body: unknown): PreferenceChanges | Response {
+  const optionalArray = (value: unknown): unknown[] | null =>
+    value === undefined ? [] : Array.isArray(value) ? value : null;
+  const rawChanges = isRecord(body) ? optionalArray(body.changes) : null;
+  const rawHarnessChanges = isRecord(body) ? optionalArray(body.harnessChanges) : null;
+  if (!rawChanges || !rawHarnessChanges || rawChanges.length + rawHarnessChanges.length === 0) {
+    return error("Request body must include a non-empty changes or harnessChanges array", 400);
+  }
+
+  const harnessChanges: HarnessPreferenceChange[] = [];
+  const seenHarnesses = new Set<string>();
+  for (const value of rawHarnessChanges) {
+    if (!isRecord(value) || !isValidHarness(value.harness) || typeof value.enabled !== "boolean") {
+      return error(
+        `Each harness change must include a harness (${HARNESS_IDS.join(", ")}) and enabled boolean`,
+        400
+      );
+    }
+    if (seenHarnesses.has(value.harness)) {
+      return error(`Duplicate agent preference: ${value.harness}`, 400);
+    }
+    seenHarnesses.add(value.harness);
+    harnessChanges.push({ harness: value.harness, enabled: value.enabled });
   }
 
   const changes: ModelPreferenceChange[] = [];
   const seen = new Set<string>();
-  for (const value of body.changes) {
+  for (const value of rawChanges) {
     if (
       !isRecord(value) ||
       typeof value.modelId !== "string" ||
@@ -141,7 +177,7 @@ function parseModelPreferenceChanges(body: unknown): ModelPreferenceChange[] | R
     seen.add(value.modelId);
     changes.push({ modelId: value.modelId, enabled: value.enabled });
   }
-  return changes;
+  return { changes, harnessChanges };
 }
 
 async function patchModelPreferences(
@@ -154,19 +190,26 @@ async function patchModelPreferences(
 
   const body = await parseJsonBody(request);
   if (body instanceof Response) return body;
-  const changes = parseModelPreferenceChanges(body);
-  if (changes instanceof Response) return changes;
+  const parsed = parseModelPreferenceChanges(body);
+  if (parsed instanceof Response) return parsed;
+  const { changes, harnessChanges } = parsed;
 
   try {
-    const snapshot = await new ModelPreferencesStore(ctx.db).applyChanges(changes);
+    const snapshot = await new ModelPreferencesStore(ctx.db).applyChanges(changes, harnessChanges);
     logger.info("model_preferences.updated", {
       event: "model_preferences.updated",
       enabled_count: snapshot.enabledModels.length,
       changed_count: changes.length,
+      enabled_harnesses: snapshot.enabledHarnesses,
+      harness_changed_count: harnessChanges.length,
       request_id: ctx.request_id,
       trace_id: ctx.trace_id,
     });
-    return json({ enabledModels: snapshot.enabledModels, revision: snapshot.revision });
+    return json({
+      enabledModels: snapshot.enabledModels,
+      enabledHarnesses: snapshot.enabledHarnesses,
+      revision: snapshot.revision,
+    });
   } catch (e) {
     if (e instanceof ModelPreferencesValidationError) return error(e.message, 400);
     if (e instanceof ModelPreferencesConflictError) return error(e.message, 409);

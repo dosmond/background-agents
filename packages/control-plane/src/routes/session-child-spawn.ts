@@ -1,10 +1,11 @@
 import {
   HarnessAdmissionError,
   harnessErrorResponse,
+  assertHarnessEnabled,
   resolveChildHarnessSelection,
 } from "../harness-admission";
 import { getProviderConnections } from "../model-providers/connection-status";
-import { checkHarnessCompatibility } from "@open-inspect/shared/harnesses";
+import { checkHarnessCompatibility, type HarnessId } from "@open-inspect/shared/harnesses";
 import { parseBody } from "./body";
 import { Hono } from "hono";
 import { admit } from "../routing/admit";
@@ -23,7 +24,7 @@ import {
   VALID_MODELS,
 } from "@open-inspect/shared/models";
 import { generateId } from "../auth/crypto";
-import { getEffectiveEnabledModels } from "../db/model-preferences";
+import { ModelPreferencesStore } from "../db/model-preferences";
 import { SessionIndexStore } from "../db/session-index";
 import { SessionMemorySelectionStore } from "../db/session-memory-selections";
 import { TeamMembershipStore } from "../db/team-memberships";
@@ -221,8 +222,9 @@ export async function handleSpawnChild(
   if (resolvedTargetAuthorizationError) return resolvedTargetAuthorizationError;
 
   let enabledModels: ValidModel[];
+  let enabledHarnesses: HarnessId[];
   try {
-    enabledModels = await getEffectiveEnabledModels(ctx.db);
+    ({ enabledModels, enabledHarnesses } = await new ModelPreferencesStore(ctx.db).getSnapshot());
   } catch (e) {
     logger.error("Failed to resolve enabled models for child session", {
       event: "session.spawn_child_model_preferences_failed",
@@ -245,6 +247,7 @@ export async function handleSpawnChild(
   try {
     // A child runs on the deployment's connections as they are now: a provider disconnected
     // since the parent started cannot be inherited.
+    assertHarnessEnabled(harness, enabledHarnesses);
     selection = await resolveChildHarnessSelection(
       ctx.db,
       spawnContext,

@@ -46,12 +46,12 @@ export function usableCredentialCount(
   const accountCount = getHarnessesForProviderAuth(provider, "provider_account").includes(harness)
     ? activeAccountCount(accounts, provider)
     : 0;
-  // Each readable stored key counts; a status without a key list (a caller that may not read keys)
-  // counts one.
+  // Each readable stored key counts, except keys restricted to session titles; a status without a
+  // key list (a caller that may not read keys) counts one.
   const keyCount =
     status?.apiKey?.configured && getHarnessesForProviderAuth(provider, "api_key").includes(harness)
       ? status.apiKey.keys
-        ? status.apiKey.keys.filter((key) => !key.unreadable).length
+        ? status.apiKey.keys.filter((key) => !key.unreadable && !key.titlesOnly).length
         : 1
       : 0;
   return accountCount + keyCount;

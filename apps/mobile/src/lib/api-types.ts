@@ -231,6 +231,8 @@ export interface InstallationRepository {
 
 export interface ModelPreferences {
   enabledModels: string[];
+  /** Agents enabled for the deployment; absent from older control planes (every agent). */
+  enabledHarnesses?: HarnessId[];
 }
 
 export type SubagentStatus = "running" | "completed" | "failed" | "stopped";

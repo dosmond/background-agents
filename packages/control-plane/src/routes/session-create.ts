@@ -10,6 +10,7 @@ import {
 import {
   HarnessAdmissionError,
   harnessErrorResponse,
+  assertHarnessEnabled,
   resolveHarnessSelection,
 } from "../harness-admission";
 import { getProviderConnections } from "../model-providers/connection-status";
@@ -27,6 +28,7 @@ import {
 import { resolveEnvironmentTarget, resolveSessionRepositories } from "../repos/resolve";
 import { resolveScmProviderFromEnv } from "../source-control";
 import { EnvironmentStore } from "../db/environments";
+import { ModelPreferencesStore } from "../db/model-preferences";
 import { UserStore } from "../db/user-store";
 import { TeamMembershipStore } from "../db/team-memberships";
 import { createLogger } from "../logger";
@@ -305,15 +307,24 @@ export async function handleCreateSession(
 
   // Validate harness, model and reasoning effort once for both DO init and D1 index
   const harness = getValidHarnessOrDefault(body.harness);
-  const providerConnections = await getProviderConnections(ctx.db, env);
+  const [providerConnections, preferences] = await Promise.all([
+    getProviderConnections(ctx.db, env),
+    new ModelPreferencesStore(ctx.db).getSnapshot(),
+  ]);
   let selection;
   try {
-    selection = await resolveHarnessSelection(ctx.db, {
-      harness,
-      model: body.model,
-      reasoningEffort: body.reasoningEffort,
-      providerConnections,
-    });
+    // A harness turned off for the deployment is refused, never swapped for another one.
+    assertHarnessEnabled(harness, preferences.enabledHarnesses);
+    selection = await resolveHarnessSelection(
+      ctx.db,
+      {
+        harness,
+        model: body.model,
+        reasoningEffort: body.reasoningEffort,
+        providerConnections,
+      },
+      preferences.enabledModels
+    );
   } catch (cause) {
     if (cause instanceof HarnessAdmissionError) return harnessErrorResponse(cause);
     throw cause;

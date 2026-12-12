@@ -80,8 +80,10 @@ export interface LaunchPreferencesInput {
   /** GET /model-providers statuses; empty while unknown. Pins to deleted API keys are dropped. */
   modelProviders?: readonly ModelProviderConnectionStatus[];
   /**
-   * Harnesses a connected credential can serve; undefined while that is unknown. A selected
-   * harness outside it falls back to the first one (the stored choice is left untouched).
+   * Harnesses a new session may use: enabled for the deployment and served by a connected
+   * credential (`selectableHarnesses`); undefined while that is unknown. A selected harness
+   * outside it, stored or default, falls back to the first one (the stored choice is left
+   * untouched). Empty means none can run, and the launch is not ready.
    */
   availableHarnesses?: readonly HarnessId[];
 }
@@ -208,6 +210,7 @@ export function useLaunchPreferences(
   const { model: selectedModel, reasoningEffort } = modelSelection;
   const harnessHasModels = modelSelection.availability.status !== "unavailable";
   const providerReady = providerSelectionsHydrated && !providerAccounts.loading;
+  const noHarnessAvailable = availableHarnesses?.length === 0;
 
   function saveModelPreferenceDraft(preference: ModelPreference) {
     setModelPreferenceDraft(preference);
@@ -248,14 +251,14 @@ export function useLaunchPreferences(
     selectedModel,
     reasoningEffort,
     harness,
-    noHarnessAvailable: availableHarnesses?.length === 0,
+    noHarnessAvailable,
     providerSelections: availableProviderSelections,
     modelOptions: modelSelection.options,
     modelAvailability: modelSelection.availability,
     // Send uses this rather than `ready`, so it stays enabled when the harness can run none of
     // the enabled models and a click can say why. Home waits for model loading separately.
     providerReady,
-    ready: providerReady && !loadingEnabledModels && harnessHasModels,
+    ready: providerReady && !loadingEnabledModels && harnessHasModels && !noHarnessAvailable,
     handleModelChange,
     handleReasoningEffortChange,
     handleHarnessChange,

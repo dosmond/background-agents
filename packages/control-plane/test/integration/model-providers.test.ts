@@ -2,6 +2,7 @@ import { SELF, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_ENABLED_MODELS } from "@open-inspect/shared/models";
 import { MODEL_PROVIDERS } from "@open-inspect/shared/model-providers";
+import { HARNESS_IDS } from "@open-inspect/shared/harnesses";
 import { createProviderApiKey } from "../../src/db/provider-api-keys";
 import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { serviceFetch, serviceFetchWithBindings, sqlDatabase } from "./helpers";
@@ -133,6 +134,7 @@ describe("GET /model-preferences connectedProviders", () => {
     const response = await serviceFetch("https://test.local/model-preferences");
     expect(await response.json()).toEqual({
       enabledModels: DEFAULT_ENABLED_MODELS,
+      enabledHarnesses: [...HARNESS_IDS],
       revision: 0,
       connectedProviders: [],
       providerConnections: [],

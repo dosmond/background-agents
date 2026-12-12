@@ -1,4 +1,8 @@
-import type { HarnessCompatibilityError, HarnessId } from "@open-inspect/shared/harnesses";
+import {
+  HARNESS_IDS,
+  type HarnessCompatibilityError,
+  type HarnessId,
+} from "@open-inspect/shared/harnesses";
 import type { ModelProviderId, ProviderConnection } from "@open-inspect/shared/model-providers";
 import { HarnessAdmissionError, validateHarnessExecution } from "../harness-admission";
 import type { SqlDatabase } from "../db/sql-database";
@@ -34,6 +38,8 @@ export interface PromptModelCheckDeps {
   getHarness: () => HarnessId;
   /** Usually cached (`createProviderConnectionsCache`): this runs on every enqueue and dispatch. */
   readProviderConnections: () => Promise<ProviderConnection[]>;
+  /** The deployment's enabled harnesses; usually cached like the connections. */
+  readEnabledHarnesses: () => Promise<readonly HarnessId[]>;
   providerAuthenticationError: (model: string) => Promise<string | null>;
   log: Pick<Logger, "warn">;
 }
@@ -48,6 +54,9 @@ export interface PromptModelCheckDeps {
  * model override) was accepted, and credentials are resolved fresh when the sandbox starts, so a
  * provider that really is gone still fails there. A transient D1 error therefore neither fails
  * the prompt nor throws out of the queue and strands it.
+ *
+ * A harness the deployment has turned off refuses the prompt. When the enabled harnesses cannot
+ * be read the check is skipped for the same reason: session creation already checked them.
  */
 export function createPromptModelCheck(
   deps: PromptModelCheckDeps
@@ -63,17 +72,29 @@ export function createPromptModelCheck(
         error: error instanceof Error ? error.message : String(error),
       });
     }
+    let enabledHarnesses: readonly HarnessId[];
+    try {
+      enabledHarnesses = await deps.readEnabledHarnesses();
+    } catch (error) {
+      deps.log.warn("enabled_harnesses.unavailable", {
+        event: "enabled_harnesses.unavailable",
+        error: error instanceof Error ? error.message : String(error),
+      });
+      enabledHarnesses = HARNESS_IDS;
+    }
     try {
       await validateHarnessExecution(
         deps.db,
         { harness: deps.getHarness(), model },
         undefined,
-        providerConnections
+        providerConnections,
+        enabledHarnesses
       );
     } catch (error) {
       if (error instanceof HarnessAdmissionError) {
         return promptModelRefusal({
-          code: error.code ?? "model",
+          // A disabled harness reports as incompatible; its message says the agent is turned off.
+          code: error.code === "provider_not_connected" ? error.code : "model",
           message: error.message,
           provider: error.provider,
         });
