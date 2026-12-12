@@ -1,21 +1,28 @@
 """Shared sandbox tool definitions and vendor-neutral handlers."""
 
 import json
+import re
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import httpx
 import pytest
+from jsonschema import ValidationError, validate
 
 from sandbox_runtime.event_size import MAX_EVENT_BYTES, event_size_bytes
 from sandbox_runtime.harness.tool_results import ToolResult
 from sandbox_runtime.harness.tools import (
+    CANVAS_BOARD_HTML_MAX_BYTES,
+    GET_CANVAS_TOOL_NAME,
     PULL_REQUEST_TIMEOUT_SECONDS,
+    REMOVE_CANVAS_BOARD_TOOL_NAME,
+    SAVE_CANVAS_BOARD_TOOL_NAME,
     ControlPlaneToolClient,
     OpenInspectTools,
     ToolServerConfig,
     build_tools,
 )
+from sandbox_runtime.paths import LOCAL_SANDBOX_ENV_VAR, STATE_DIR_ENV_VAR
 from tests.event_forwarder_fakes import make_forwarder, open_ws, sent_events
 from tests.noop_models import NOOP_MODEL_REF
 
@@ -519,6 +526,412 @@ async def test_upload_media_rejects_unsupported_files(tmp_path: Path) -> None:
     assert seen == []
 
 
+_BOARD = {
+    "id": "b1",
+    "name": "Settings · Empty state",
+    "x": 0,
+    "y": 0,
+    "width": 1440,
+    "height": 900,
+    "version": 1,
+    "hasPrevious": False,
+    "starts": [],
+    "createdAt": 1_700_000_000_000,
+    "updatedAt": 1_700_000_000_000,
+}
+_BOARD_HTML = "<main>Réglages</main>"
+_SHARED_CANVAS_DIR = Path(__file__).parents[2] / "shared" / "src" / "canvas"
+
+
+def _saved_board_line() -> re.Pattern[str]:
+    """The pattern the session's cards read a saved board with (``parseSavedCanvasBoard``)."""
+    source = (_SHARED_CANVAS_DIR / "tools.ts").read_text()
+    pattern = re.search(r"const SAVED_BOARD_LINE = /(.+)/;", source)
+    assert pattern, f"no SAVED_BOARD_LINE in {_SHARED_CANVAS_DIR / 'tools.ts'}"
+    return re.compile(pattern.group(1))
+
+
+def test_canvas_contracts_match_the_shared_package() -> None:
+    limit = re.search(
+        r"export const CANVAS_BOARD_HTML_MAX_BYTES = ([\d_]+);",
+        (_SHARED_CANVAS_DIR / "schema.ts").read_text(),
+    )
+    assert limit, f"no CANVAS_BOARD_HTML_MAX_BYTES in {_SHARED_CANVAS_DIR / 'schema.ts'}"
+    assert int(limit.group(1).replace("_", "")) == CANVAS_BOARD_HTML_MAX_BYTES
+    names = re.findall(
+        r'export const (\w+_TOOL_NAME) = "([^"]+)";', (_SHARED_CANVAS_DIR / "tools.ts").read_text()
+    )
+    assert dict(names) == {
+        "SAVE_CANVAS_BOARD_TOOL_NAME": SAVE_CANVAS_BOARD_TOOL_NAME,
+        "GET_CANVAS_TOOL_NAME": GET_CANVAS_TOOL_NAME,
+        "REMOVE_CANVAS_BOARD_TOOL_NAME": REMOVE_CANVAS_BOARD_TOOL_NAME,
+    }
+
+
+def _board_file(tmp_path: Path, content: bytes = _BOARD_HTML.encode()) -> Path:
+    path = tmp_path / "settings.html"
+    path.write_bytes(content)
+    return path
+
+
+@pytest.mark.asyncio
+async def test_save_canvas_board_creates_a_board_from_the_file(tmp_path: Path) -> None:
+    tools, seen = _tools(
+        tmp_path, lambda _r: httpx.Response(201, json={**_BOARD, "html": _BOARD_HTML})
+    )
+    starts = [{"name": "Signed out", "hash": "#signed-out"}, {"name": "Home"}]
+    result = await tools.save_canvas_board(
+        {
+            "path": str(_board_file(tmp_path)),
+            "name": " Settings · Empty state ",
+            "width": 390,
+            "height": 844,
+            "starts": starts,
+        }
+    )
+
+    request = seen[0]
+    assert request.method == "POST"
+    assert str(request.url) == "https://cp.example/sessions/s1/canvas/boards"
+    assert request.headers["Authorization"] == "Bearer tok"
+    # Absent optionals are absent: the route takes a strict object.
+    assert json.loads(request.content) == {
+        "name": "Settings · Empty state",
+        "html": _BOARD_HTML,
+        "width": 390,
+        "height": 844,
+        "starts": starts,
+    }
+    assert result.is_error is False
+    first_line = result.text.split("\n", 1)[0]
+    assert first_line == "Saved board b1 (version 1): Settings · Empty state"
+    assert _saved_board_line().fullmatch(first_line)
+    # The HTML stays out of the result, which is stored with the session's events.
+    assert "Réglages" not in result.text
+
+
+@pytest.mark.asyncio
+async def test_save_canvas_board_changes_a_board_by_its_id(tmp_path: Path) -> None:
+    saved = {**_BOARD, "id": "b/1", "version": 3, "name": "Settings\nFilled", "x": 1520}
+    # A board under ``board`` reads the same as a bare one.
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(200, json={"board": saved}))
+    result = await tools.save_canvas_board(
+        {"path": str(_board_file(tmp_path)), "board": "b/1", "x": 1520, "y": 0}
+    )
+
+    assert seen[0].method == "PUT"
+    assert seen[0].url.raw_path == b"/sessions/s1/canvas/boards/b%2F1"
+    assert json.loads(seen[0].content) == {"html": _BOARD_HTML, "x": 1520, "y": 0}
+    assert result.is_error is False
+    lines = result.text.split("\n")
+    # The cards read only the first line, so the whole name is on it.
+    assert lines[0] == "Saved board b/1 (version 3): Settings Filled"
+    assert _saved_board_line().fullmatch(lines[0])
+    assert lines[1] == "Shown 1440x900 at (1520, 0) on the canvas."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content,problem",
+    [
+        (None, "No board file at"),
+        (b"\xff\xfe<main>", "is not UTF-8"),
+        (b"x" * (CANVAS_BOARD_HTML_MAX_BYTES + 1), "Split the screen into more boards"),
+        (b" \n", "is empty"),
+    ],
+)
+async def test_save_canvas_board_refuses_a_file_it_cannot_send(
+    tmp_path: Path, content, problem
+) -> None:
+    path = tmp_path / "settings.html"
+    if content is not None:
+        path.write_bytes(content)
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(201, json=_BOARD))
+    result = await tools.save_canvas_board({"path": str(path), "name": "Settings"})
+    assert result.is_error is True
+    assert problem in result.text
+    assert str(path) in result.text
+    assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_save_canvas_board_sends_a_file_at_the_limit(tmp_path: Path) -> None:
+    path = _board_file(tmp_path, b"x" * CANVAS_BOARD_HTML_MAX_BYTES)
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(201, json=_BOARD))
+    result = await tools.save_canvas_board({"path": str(path), "name": "Settings"})
+    assert result.is_error is False
+    assert len(seen) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "args,problem",
+    [
+        ({}, "requires name"),
+        ({"name": "  "}, "requires name"),
+        ({"name": "Settings", "path": ""}, "requires path"),
+        ({"name": "Settings", "path": None}, "requires path"),
+    ],
+)
+async def test_save_canvas_board_requires_a_name_for_a_new_board_and_a_path(
+    tmp_path: Path, args, problem
+) -> None:
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(201, json=_BOARD))
+    result = await tools.save_canvas_board({"path": str(_board_file(tmp_path)), **args})
+    assert result.is_error is True
+    assert problem in result.text
+    assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_save_canvas_board_explains_an_unknown_board_and_a_full_canvas(
+    tmp_path: Path,
+) -> None:
+    path = str(_board_file(tmp_path))
+    tools, _ = _tools(tmp_path, lambda _r: httpx.Response(404, json={"error": "Board not found"}))
+    unknown = await tools.save_canvas_board({"path": path, "board": "gone"})
+    assert unknown.is_error is True
+    assert 'Board "gone" is not on this canvas' in unknown.text
+    assert "get-canvas" in unknown.text
+
+    tools, _ = _tools(
+        tmp_path, lambda _r: httpx.Response(409, json={"error": "A canvas holds at most 2 boards"})
+    )
+    full = await tools.save_canvas_board({"path": path, "name": "One more"})
+    assert full.is_error is True
+    assert "at most 2 boards" in full.text
+    assert "remove-canvas-board" in full.text
+
+    tools, _ = _tools(tmp_path, lambda _r: httpx.Response(400, json={"error": "width: Too big"}))
+    invalid = await tools.save_canvas_board({"path": path, "name": "Wide", "width": 99_999})
+    assert invalid.is_error is True
+    assert "width: Too big (HTTP 400)" in invalid.text
+
+
+@pytest.mark.asyncio
+async def test_save_canvas_board_does_not_invent_a_board_it_cannot_read(tmp_path: Path) -> None:
+    tools, _ = _tools(tmp_path, lambda _r: httpx.Response(201, json={"ok": True}))
+    result = await tools.save_canvas_board({"path": str(_board_file(tmp_path)), "name": "Settings"})
+    assert result.is_error is True
+    assert not result.text.startswith("Saved board")
+    assert "get-canvas" in result.text
+
+
+@pytest.mark.asyncio
+async def test_canvas_board_files_live_in_the_runtime_scratch_directory(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # A person's computer keeps scratch files in the session's state folder, not /tmp.
+    monkeypatch.setenv(LOCAL_SANDBOX_ENV_VAR, "true")
+    monkeypatch.setenv(STATE_DIR_ENV_VAR, str(tmp_path / "state"))
+    canvas_dir = tmp_path / "state" / "canvas"
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(201, json=_BOARD))
+    save = {tool.name: tool for tool in build_tools(tools.client)}["save-canvas-board"]
+    assert str(canvas_dir) in save.description
+    assert str(canvas_dir) in save.input_schema["properties"]["path"]["description"]
+
+    # A relative path means the same file to every harness, whatever its working directory.
+    canvas_dir.mkdir(parents=True)
+    (canvas_dir / "settings.html").write_text(_BOARD_HTML, encoding="utf-8")
+    result = await save.handler({"path": "settings.html", "name": "Settings"})
+    assert result.is_error is False
+    assert json.loads(seen[0].content)["html"] == _BOARD_HTML
+
+    missing = await save.handler({"path": "missing.html", "name": "Settings"})
+    assert str(canvas_dir / "missing.html") in missing.text
+
+
+def test_canvas_tool_schemas_take_whole_pixels(tmp_path: Path) -> None:
+    tools, _ = _tools(tmp_path, lambda _r: httpx.Response(200))
+    schemas = {tool.name: tool.input_schema for tool in build_tools(tools.client)}
+    save = schemas["save-canvas-board"]
+    args = {
+        "path": "/tmp/canvas/settings.html",
+        "name": "Settings",
+        "width": 390,
+        "height": 844,
+        "x": -80,
+        "y": 0,
+        "starts": [{"name": "Signed out", "hash": "#signed-out"}, {"name": "Home"}],
+    }
+    # The Codex harness checks a call against the schema before the handler runs.
+    validate(args, save)
+    validate({"path": "settings.html", "board": "b1"}, save)
+    for invalid in (
+        {**args, "width": 390.5},
+        {**args, "x": "0"},
+        {**args, "starts": [{"hash": "#signed-out"}]},
+        {"name": "Settings"},
+    ):
+        with pytest.raises(ValidationError):
+            validate(invalid, save)
+    validate({}, schemas["get-canvas"])
+    validate({"board": "b1", "include_html": True}, schemas["get-canvas"])
+    validate({"board": "b1"}, schemas["remove-canvas-board"])
+    with pytest.raises(ValidationError):
+        validate({}, schemas["remove-canvas-board"])
+
+
+_CANVAS = {
+    "boards": [
+        {**_BOARD, "id": "b3", "name": "Billing", "y": 1020},
+        {
+            **_BOARD,
+            "id": "b2",
+            "name": "Settings · Filled",
+            "x": 1520,
+            "y": -40,
+            "version": 2,
+            "hasPrevious": True,
+            "starts": [{"name": "Signed out", "hash": "#signed-out"}, {"name": "Home"}],
+        },
+        _BOARD,
+    ],
+    "comments": [
+        {
+            "id": "c1",
+            "boardId": "b2",
+            "boardVersion": 2,
+            "anchor": {
+                "selector": "main:nth-of-type(1) > button:nth-of-type(2)",
+                "area": {"x": 10, "y": 20, "w": 120, "h": 40},
+            },
+            "body": "Make this the primary action.\nIt is too quiet.",
+            "authorId": "p1",
+            "messageId": "m1",
+            "createdAt": 1_700_000_001_000,
+        },
+        {
+            "id": "c2",
+            "boardId": "b1",
+            "boardVersion": 1,
+            "anchor": {"area": {"x": 5, "y": 6, "w": 0, "h": 0}},
+            "body": "What goes here?",
+            "authorId": "p1",
+            "messageId": "m2",
+            "createdAt": 1_700_000_002_000,
+        },
+        {
+            "id": "c3",
+            "boardId": "b3",
+            "boardVersion": 1,
+            "anchor": {"area": {"x": 0, "y": 100, "w": 300, "h": 200}},
+            "body": "Too dense.",
+            "authorId": "p2",
+            "messageId": "m3",
+            "createdAt": 1_700_000_003_000,
+        },
+        {
+            "id": "c4",
+            "boardId": "b3",
+            "boardVersion": 1,
+            "anchor": {},
+            "body": "Looks right otherwise.",
+            "authorId": "p2",
+            "messageId": "m4",
+            "createdAt": 1_700_000_004_000,
+        },
+    ],
+}
+
+
+@pytest.mark.asyncio
+async def test_get_canvas_lists_boards_in_reading_order_with_their_comments(
+    tmp_path: Path,
+) -> None:
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(200, json=_CANVAS))
+    result = await tools.get_canvas({})
+    text = _text(result)
+
+    assert seen[0].method == "GET"
+    assert str(seen[0].url) == "https://cp.example/sessions/s1/canvas"
+    assert result.is_error is False
+    assert text.startswith("3 board(s) on the canvas, in reading order")
+    # b2 sits a little higher than b1 but in its row, to its right; b3 starts the next row.
+    assert text.index("[b1]") < text.index("[b2]") < text.index("[b3]")
+    assert "  [b2] Settings · Filled" in text
+    assert "    Size: 1440x900 at (1520, -40)" in text
+    assert "    Version: 2" in text
+    assert "    Start points: Signed out (#signed-out); Home" in text
+    assert "4 comment(s) on the boards' current versions:" in text
+    assert (
+        "On board b2 (version 2), the element at main:nth-of-type(1) > button:nth-of-type(2), "
+        "x 10, y 20, 120 by 40 px:" in text
+    )
+    assert "      Make this the primary action.\n      It is too quiet." in text
+    assert "On board b1 (version 1), the point at x 5, y 6:" in text
+    assert "On board b3 (version 1), the area at x 0, y 100, 300 by 200 px:" in text
+    assert "On board b3 (version 1), the whole board:" in text
+
+
+@pytest.mark.asyncio
+async def test_get_canvas_reports_an_empty_canvas(tmp_path: Path) -> None:
+    tools, _ = _tools(tmp_path, lambda _r: httpx.Response(200, json={"boards": [], "comments": []}))
+    result = await tools.get_canvas({})
+    assert result.is_error is False
+    assert "The canvas has no boards" in result.text
+
+    # An answer without a board list is not an empty canvas.
+    tools, _ = _tools(tmp_path, lambda _r: httpx.Response(200, text="ok"))
+    assert (await tools.get_canvas({})).is_error is True
+
+
+@pytest.mark.asyncio
+async def test_get_canvas_returns_html_only_for_one_board_and_only_when_asked(
+    tmp_path: Path,
+) -> None:
+    tools, seen = _tools(
+        tmp_path, lambda _r: httpx.Response(200, json={**_BOARD, "html": _BOARD_HTML})
+    )
+    plain = _text(await tools.get_canvas({"board": "b/1"}))
+    assert seen[0].method == "GET"
+    assert seen[0].url.raw_path == b"/sessions/s1/canvas/boards/b%2F1"
+    assert plain.startswith("[b1] Settings · Empty state\n  Size: 1440x900 at (0, 0)\n  Version: 1")
+    assert _BOARD_HTML not in plain
+
+    with_html = _text(await tools.get_canvas({"board": "b1", "include_html": True}))
+    assert with_html.startswith("[b1] Settings · Empty state")
+    assert with_html.endswith(f"HTML:\n{_BOARD_HTML}")
+
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(200, json=_CANVAS))
+    listed = _text(await tools.get_canvas({"include_html": True}))
+    assert [request.url.path for request in seen] == ["/sessions/s1/canvas"]
+    assert "one board at a time" in listed
+
+
+@pytest.mark.asyncio
+async def test_get_canvas_explains_an_unknown_board(tmp_path: Path) -> None:
+    tools, _ = _tools(tmp_path, lambda _r: httpx.Response(404, json={"error": "Board not found"}))
+    result = await tools.get_canvas({"board": "gone"})
+    assert result.is_error is True
+    assert 'Board "gone" is not on this canvas' in result.text
+
+
+@pytest.mark.asyncio
+async def test_remove_canvas_board_deletes_the_board(tmp_path: Path) -> None:
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(204))
+    result = await tools.remove_canvas_board({"board": "b/1"})
+    assert seen[0].method == "DELETE"
+    assert seen[0].url.raw_path == b"/sessions/s1/canvas/boards/b%2F1"
+    assert seen[0].headers["Authorization"] == "Bearer tok"
+    assert result.is_error is False
+    assert 'Removed board "b/1"' in result.text
+
+    tools, _ = _tools(tmp_path, lambda _r: httpx.Response(404, json={"error": "Board not found"}))
+    unknown = await tools.remove_canvas_board({"board": "gone"})
+    assert unknown.is_error is True
+    assert 'Board "gone" is not on this canvas' in unknown.text
+
+
+@pytest.mark.asyncio
+async def test_remove_canvas_board_requires_a_board(tmp_path: Path) -> None:
+    tools, seen = _tools(tmp_path, lambda _r: httpx.Response(204))
+    result = await tools.remove_canvas_board({"board": " "})
+    assert result.is_error is True
+    assert "requires board" in result.text
+    assert seen == []
+
+
 def test_build_tools_registers_the_gated_tools(tmp_path: Path) -> None:
     def names(**overrides) -> set[str]:
         tools, _ = _tools(tmp_path, lambda _r: httpx.Response(200), **overrides)
@@ -535,7 +948,10 @@ def test_build_tools_registers_the_gated_tools(tmp_path: Path) -> None:
         "ask-user",
     } <= everything
     assert {"create-pull-request", "slack-notify", "upload-media"} <= everything
+    canvas = {"save-canvas-board", "get-canvas", "remove-canvas-board"}
+    assert canvas <= everything
     minimal = names(has_repository=False, slack_notify_enabled=False)
+    assert canvas <= minimal
     assert "create-pull-request" not in minimal
     assert "slack-notify" not in minimal
     assert "ask-user" in minimal
@@ -600,6 +1016,11 @@ async def test_ask_user_explains_questions_the_card_cannot_show(
         ("create-pull-request", {"title": "T", "body": "B"}),
         ("slack-notify", {"channel": "ops", "text": "hi"}),
         ("upload-media", {"filePath": "shot.png"}),
+        ("save-canvas-board", {"path": "board.html", "name": "Settings"}),
+        ("save-canvas-board", {"path": "board.html", "board": "b1"}),
+        ("get-canvas", {}),
+        ("get-canvas", {"board": "b1", "include_html": True}),
+        ("remove-canvas-board", {"board": "b1"}),
         ("memory_read", {"memoryId": "mem"}),
         ("memory_search", {"query": "deploy"}),
         (
@@ -624,6 +1045,9 @@ async def test_shared_handlers_flag_http_and_transport_failures(tmp_path, name, 
     (tmp_path / "shot.png").write_bytes(b"\x89PNG")
     if name == "upload-media":
         args = {"filePath": str(tmp_path / "shot.png")}
+    (tmp_path / "board.html").write_text("<main>Settings</main>")
+    if name == "save-canvas-board":
+        args = {**args, "path": str(tmp_path / "board.html")}
     handlers, seen = _tools(tmp_path, handle, slack_notify_enabled=True)
     try:
         tools = {tool.name: tool for tool in build_tools(handlers.client)}
