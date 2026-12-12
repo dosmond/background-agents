@@ -1,8 +1,9 @@
 import * as WebBrowser from "expo-web-browser";
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { parseMarkdown, type Block, type Inline } from "@/lib/markdown";
+import { inlineText, parseMarkdown, type Block, type Inline } from "@/lib/markdown";
+import { fitColumns, measureColumns, TABLE_CELL_PADDING } from "@/lib/table-layout";
 import { fonts, radius, spacing, type } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-context";
 
@@ -50,6 +51,61 @@ function Inlines({ inlines }: { inlines: Inline[] }) {
         }
       })}
     </>
+  );
+}
+
+type TableBlock = Extract<Block, { kind: "table" }>;
+
+/**
+ * A table sized to the space it has: columns share the width, long cells wrap, and it scrolls
+ * sideways only when the longest words still do not fit.
+ */
+function TableView({ block }: { block: TableBlock }) {
+  const styles = useStyles();
+  const [available, setAvailable] = useState<number | null>(null);
+  const sizes = useMemo(
+    () =>
+      measureColumns(
+        block.header.map((header, column) => [
+          inlineText(header),
+          ...block.rows.map((row) => inlineText(row[column])),
+        ])
+      ),
+    [block]
+  );
+  const widths = fitColumns(sizes, available);
+  const rows = [block.header, ...block.rows];
+  return (
+    <View style={styles.table} onLayout={(event) => setAvailable(event.nativeEvent.layout.width)}>
+      <ScrollView horizontal>
+        <View>
+          {rows.map((row, rowIndex) => (
+            <View
+              key={rowIndex}
+              style={[
+                styles.tableRow,
+                rowIndex === 0 ? styles.tableHeaderRow : styles.tableRowBorder,
+              ]}
+            >
+              {widths.map((width, column) => (
+                <View key={column} style={[styles.tableCell, { width }]}>
+                  <Text
+                    style={[
+                      styles.tableText,
+                      rowIndex === 0 && styles.tableHeaderText,
+                      { textAlign: block.align[column] },
+                    ]}
+                    selectable
+                  >
+                    <Inlines inlines={row[column] ?? []} />
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -103,6 +159,8 @@ function BlockView({ block }: { block: Block }) {
           </Text>
         </View>
       );
+    case "table":
+      return <TableView block={block} />;
     case "rule":
       return <View style={styles.rule} />;
   }
@@ -152,5 +210,17 @@ const useStyles = makeStyles((colors) =>
     code: { ...type.code, color: colors.text },
     quote: { borderLeftWidth: 2, borderLeftColor: colors.borderStrong, paddingLeft: spacing.md },
     rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+    table: {
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+      overflow: "hidden",
+    },
+    tableRow: { flexDirection: "row", alignItems: "stretch" },
+    tableHeaderRow: { backgroundColor: colors.surfaceRaised },
+    tableRowBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+    tableCell: { paddingHorizontal: TABLE_CELL_PADDING, paddingVertical: 8 },
+    tableText: { ...type.subhead, color: colors.text },
+    tableHeaderText: { fontWeight: "600" },
   })
 );
