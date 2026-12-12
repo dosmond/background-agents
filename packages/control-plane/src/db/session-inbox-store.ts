@@ -1,5 +1,6 @@
 import {
   SESSION_INBOX_CATEGORIES,
+  SESSION_INBOX_REVIEWS_CATEGORY,
   sessionInboxCategorySchema,
   type SessionInboxCategory,
   type SessionInboxSession,
@@ -21,6 +22,11 @@ export interface ListSessionInboxOptions extends Pick<
 > {
   category: SessionInboxCategory;
   excludeAutomatedSessions?: boolean;
+  /**
+   * List GitHub PR review hierarchies (root `github_review = 1`) only under
+   * `reviews` instead of the other categories. Requesting `reviews` implies it.
+   */
+  separateReviews?: boolean;
   viewerUserId: string;
   limit: number;
   cursor: SessionInboxCursor | null;
@@ -45,7 +51,10 @@ export type ScopedInboxSession = SessionInboxSession & {
   visibility: SessionVisibility;
 };
 
-export type ListSessionInboxSnapshotResult = Record<SessionInboxCategory, ListSessionInboxResult>;
+export type ListSessionInboxSnapshotResult = Record<
+  (typeof SESSION_INBOX_CATEGORIES)[number],
+  ListSessionInboxResult
+> & { reviews?: ListSessionInboxResult };
 
 const inboxSessionRowSchema = z.intersection(
   z.intersection(sessionRowSchema, viewerReadStateRowSchema),
@@ -110,7 +119,10 @@ export class SessionInboxStore {
   ): Promise<ListSessionInboxSnapshotResult> {
     const result = await this.bindInboxSnapshotQuery(options).all<unknown>();
     const rows = z.array(inboxSessionRowSchema).parse(result.results ?? []);
-    const pages = SESSION_INBOX_CATEGORIES.map((category) =>
+    const categories: SessionInboxCategory[] = options.separateReviews
+      ? [...SESSION_INBOX_CATEGORIES, SESSION_INBOX_REVIEWS_CATEGORY]
+      : [...SESSION_INBOX_CATEGORIES];
+    const pages = categories.map((category) =>
       this.buildPageData(
         options.limit,
         rows.filter((row) => row.category === category)
@@ -122,16 +134,17 @@ export class SessionInboxStore {
     );
     const sessionsById = new Map(sessionsWithMetadata.map((session) => [session.id, session]));
     return Object.fromEntries(
-      SESSION_INBOX_CATEGORIES.map((category, index) => [
-        category,
-        this.assemblePage(pages[index], sessionsById),
-      ])
+      categories.map((category, index) => [category, this.assemblePage(pages[index], sessionsById)])
     ) as ListSessionInboxSnapshotResult;
   }
 
   /** Select one ordered category page plus one extra root for cursor metadata. */
   private bindInboxQuery(options: ListSessionInboxOptions): SqlStatement {
-    const { sql, params } = this.inboxCtes(options);
+    const { sql, params } = this.inboxCtes({
+      ...options,
+      separateReviews:
+        options.separateReviews || options.category === SESSION_INBOX_REVIEWS_CATEGORY,
+    });
     const binds = [
       ...params,
       options.category,
@@ -333,6 +346,13 @@ export class SessionInboxStore {
               SELECT effective_root_session_id,
                      MAX(updated_at) AS latest_updated_at,
                      CASE
+                       ${
+                         options.separateReviews
+                           ? // The root decides: a review's own children list under it.
+                             `WHEN MAX(id = effective_root_session_id AND github_review = 1) = 1
+                       THEN '${SESSION_INBOX_REVIEWS_CATEGORY}'`
+                           : ""
+                       }
                        WHEN MAX(unread) = 1 THEN 'needs_attention'
                        WHEN MAX(status = 'active') = 1 THEN 'in_progress'
                        ELSE 'finished'

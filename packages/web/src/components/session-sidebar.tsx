@@ -52,12 +52,13 @@ import { TeamSwitcher } from "./team-switcher";
 
 export type { SessionItem } from "@/hooks/use-sidebar-sessions";
 /** Archived work is discovered on the Sessions page; unarchiving stays in Settings. */
-type SessionGroupId = "needs-attention" | "in-progress" | "recent";
+type SessionGroupId = "needs-attention" | "in-progress" | "recent" | "reviews";
 
 const DEFAULT_SESSION_GROUP_EXPANDED_STATE: Record<SessionGroupId, boolean> = {
   "needs-attention": true,
   "in-progress": true,
   recent: true,
+  reviews: true,
 };
 const SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX = "open-inspect-session-sidebar-expanded:";
 /** Folder sections share the expanded-state storage, keyed by folder ID. */
@@ -233,6 +234,7 @@ export function SessionSidebar({
       "needs-attention": readStoredExpanded("needs-attention"),
       "in-progress": readStoredExpanded("in-progress"),
       recent: readStoredExpanded("recent"),
+      reviews: readStoredExpanded("reviews"),
     }));
   }, []);
 
@@ -241,6 +243,7 @@ export function SessionSidebar({
     attentionUnreadCount,
     inProgress,
     finished,
+    reviews,
     childrenMap,
     unreadDescendantRootIds,
     loading,
@@ -259,8 +262,16 @@ export function SessionSidebar({
   const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
   const [folderPendingDelete, setFolderPendingDelete] = useState<SessionFolder | null>(null);
   const foldered = useMemo(
-    () => arrangeSessionsInFolders({ folders, assignments, needsAttention, inProgress, finished }),
-    [folders, assignments, needsAttention, inProgress, finished]
+    () =>
+      arrangeSessionsInFolders({
+        folders,
+        assignments,
+        needsAttention,
+        inProgress,
+        finished,
+        reviews,
+      }),
+    [folders, assignments, needsAttention, inProgress, finished, reviews]
   );
 
   // Folders appear after mount, so their stored expanded state is read once each arrives.
@@ -608,7 +619,10 @@ export function SessionSidebar({
           <SessionListSkeleton />
         ) : (
           <>
-            {needsAttention.length === 0 && inProgress.length === 0 && finished.length === 0 ? (
+            {needsAttention.length === 0 &&
+            inProgress.length === 0 &&
+            finished.length === 0 &&
+            reviews.length === 0 ? (
               hasSessionListError ? (
                 <div className="flex items-center justify-between gap-2 px-4 py-8 text-sm text-destructive">
                   <span>Unable to load sessions</span>
@@ -682,6 +696,10 @@ export function SessionSidebar({
                 })}
                 {renderSessionGroup("recent", "Recent", foldered.finished, {
                   pagination: sectionPagination.finished,
+                })}
+                {/* GitHub PR reviews sit apart so their volume doesn't bury other work. */}
+                {renderSessionGroup("reviews", "Reviews", foldered.reviews, {
+                  pagination: sectionPagination.reviews,
                 })}
               </>
             )}

@@ -317,7 +317,17 @@ export function useSidebarSessions() {
     refreshSnapshot,
     nextPageSequence
   );
-  const categoryResults = [attention, inProgress, finished];
+  const reviews = useCategoryPagination(
+    "reviews",
+    snapshot,
+    paginationFilterIdentity,
+    canonicalRootIds,
+    mine,
+    filters ?? EMPTY_INBOX_FILTERS,
+    refreshSnapshot,
+    nextPageSequence
+  );
+  const categoryResults = [attention, inProgress, finished, reviews];
 
   const categoryItems = useMemo(() => {
     const results = [
@@ -332,6 +342,10 @@ export function useSidebarSessions() {
       {
         firstPageItems: finished.firstPageItems,
         additionalPages: finished.additionalPages,
+      },
+      {
+        firstPageItems: reviews.firstPageItems,
+        additionalPages: reviews.additionalPages,
       },
     ];
     const latestTailSequence = new Map<string, number>();
@@ -368,12 +382,14 @@ export function useSidebarSessions() {
     finished.firstPageItems,
     inProgress.additionalPages,
     inProgress.firstPageItems,
+    reviews.additionalPages,
+    reviews.firstPageItems,
   ]);
-  const [attentionItems, inProgressItems, finishedItems] = categoryItems;
+  const [attentionItems, inProgressItems, finishedItems, reviewItems] = categoryItems;
 
   const inboxItems = useMemo(
-    () => [...attentionItems, ...inProgressItems, ...finishedItems],
-    [attentionItems, finishedItems, inProgressItems]
+    () => [...attentionItems, ...inProgressItems, ...finishedItems, ...reviewItems],
+    [attentionItems, finishedItems, inProgressItems, reviewItems]
   );
   const childrenMap = useMemo(() => {
     const result = new Map<string, SessionItem[]>();
@@ -394,15 +410,23 @@ export function useSidebarSessions() {
   const updateAttentionRetained = attention.updateRetainedItems;
   const updateInProgressRetained = inProgress.updateRetainedItems;
   const updateFinishedRetained = finished.updateRetainedItems;
+  const updateReviewsRetained = reviews.updateRetainedItems;
   const resetInProgressRetained = inProgress.resetRetainedPages;
   const resetFinishedRetained = finished.resetRetainedPages;
+  const resetReviewsRetained = reviews.resetRetainedPages;
   const updateAllRetainedItems = useCallback(
     (update: (item: SessionInboxItem) => SessionInboxItem | null) => {
       updateAttentionRetained(update);
       updateInProgressRetained(update);
       updateFinishedRetained(update);
+      updateReviewsRetained(update);
     },
-    [updateAttentionRetained, updateFinishedRetained, updateInProgressRetained]
+    [
+      updateAttentionRetained,
+      updateFinishedRetained,
+      updateInProgressRetained,
+      updateReviewsRetained,
+    ]
   );
 
   useEffect(
@@ -438,6 +462,8 @@ export function useSidebarSessions() {
       });
       updateInProgressRetained(applyReadState);
       updateFinishedRetained(applyReadState);
+      // Reviews stay in their section whatever their read state.
+      updateReviewsRetained(applyReadState);
 
       // The destination chain was paged without the arriving hierarchy, so a
       // rank between its head and retained tail would never render. Restart
@@ -492,6 +518,7 @@ export function useSidebarSessions() {
       updateAttentionRetained,
       updateFinishedRetained,
       updateInProgressRetained,
+      updateReviewsRetained,
     ]
   );
 
@@ -534,6 +561,7 @@ export function useSidebarSessions() {
         resetAttentionRetained();
         resetInProgressRetained();
         resetFinishedRetained();
+        resetReviewsRetained();
         return Promise.all([
           mutateCache<SessionInboxPage | undefined>(isSessionInboxPaginationKey, () => undefined, {
             populateCache: true,
@@ -542,7 +570,13 @@ export function useSidebarSessions() {
           mutateCache(isSessionInboxKey),
         ]);
       }),
-    [mutateCache, resetAttentionRetained, resetFinishedRetained, resetInProgressRetained]
+    [
+      mutateCache,
+      resetAttentionRetained,
+      resetFinishedRetained,
+      resetInProgressRetained,
+      resetReviewsRetained,
+    ]
   );
 
   const handleMarkAllAttentionRead = useCallback(
@@ -610,6 +644,7 @@ export function useSidebarSessions() {
     attentionUnreadCount: countUnreadSessions(attentionItems),
     inProgress: inProgressItems.map((item) => item.rootSession),
     finished: finishedItems.map((item) => item.rootSession),
+    reviews: reviewItems.map((item) => item.rootSession),
     childrenMap,
     unreadDescendantRootIds,
     loading: sessionCreatorFilter === null || filters === null || isLoading,
@@ -624,6 +659,7 @@ export function useSidebarSessions() {
       needsAttention: attention,
       inProgress,
       finished,
+      reviews,
     },
     sessionCreatorFilter,
     setSessionCreatorFilter,

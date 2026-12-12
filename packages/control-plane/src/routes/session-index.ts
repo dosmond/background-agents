@@ -10,7 +10,6 @@ import {
   SESSION_LIST_CURRENT_USER,
 } from "@open-inspect/shared/session-list-query";
 import {
-  SESSION_INBOX_CATEGORIES,
   sessionInboxCategorySchema,
   sessionInboxMarkReadRequestSchema,
   sessionInboxMarkReadResponseSchema,
@@ -67,6 +66,7 @@ const sessionInboxQuerySchema = z.object({
     }),
   cursor: z.string().min(1, { error: "Invalid cursor" }).optional(),
   mine: z.literal("true", { error: "Invalid mine" }).optional(),
+  separateReviews: z.literal("true", { error: "Invalid separateReviews" }).optional(),
   ownerFilter: z
     .enum(["started", "participating", "anyone"], { error: "Invalid ownerFilter" })
     .optional(),
@@ -291,7 +291,11 @@ export async function handleListSessionInbox(
 
   const startedAt = Date.now();
   const store = new SessionIndexStore(ctx.db);
-  const commonOptions = { ...filterOptions, limit: SESSION_INBOX_LIMIT };
+  const commonOptions = {
+    ...filterOptions,
+    separateReviews: query.separateReviews === "true",
+    limit: SESSION_INBOX_LIMIT,
+  };
 
   if (category === null) {
     const snapshot = await readSessionList(() => store.listInboxSnapshot(commonOptions));
@@ -299,9 +303,9 @@ export async function handleListSessionInbox(
     const body = {
       categories: Object.fromEntries(
         await Promise.all(
-          SESSION_INBOX_CATEGORIES.map(async (inboxCategory) => [
+          Object.entries(snapshot).map(async ([inboxCategory, page]) => [
             inboxCategory,
-            await encodeInboxPage(snapshot[inboxCategory], ctx, viewer, mode),
+            await encodeInboxPage(page, ctx, viewer, mode),
           ])
         )
       ),

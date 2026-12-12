@@ -159,6 +159,25 @@ describe("boundary schemas", () => {
       ).toBe(false);
     });
 
+    it("accepts the opt-in reviews category and ignores categories it does not know", () => {
+      const emptyPage = { items: [], hasMore: false, nextCursor: null };
+      const parsed = sessionInboxSnapshotSchema.parse({
+        categories: {
+          needs_attention: emptyPage,
+          in_progress: emptyPage,
+          finished: emptyPage,
+          reviews: emptyPage,
+          later_category: emptyPage,
+        },
+      });
+      expect(Object.keys(parsed.categories).sort()).toEqual([
+        "finished",
+        "in_progress",
+        "needs_attention",
+        "reviews",
+      ]);
+    });
+
     it("requires a non-empty inbox cursor exactly when another page exists", () => {
       expect(
         sessionInboxPageSchema.safeParse({ items: [], hasMore: true, nextCursor: null }).success
