@@ -6,7 +6,7 @@ import { TEST_MODELS } from "@open-inspect/shared/models";
  * lifecycle and reading its children have their own files.
  */
 
-import { env } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PermissionId } from "@open-inspect/shared/rbac";
 import { AutomationStore } from "../../src/db/automation-store";
@@ -31,6 +31,19 @@ import {
 import { runInSessionDO } from "./session-do-access";
 import { fetchRuns } from "./run-helpers";
 import { seedEnvironment } from "./ownership-test-helpers";
+
+const PNG_SIGNATURE = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** Upload a PNG to a session's attachments as the bearer of `token`. */
+function uploadWithToken(token: string, sessionId: string) {
+  const form = new FormData();
+  form.append("file", new File([PNG_SIGNATURE], "screenshot.png", { type: "image/png" }));
+  return SELF.fetch(`${BASE}/sessions/${sessionId}/attachments`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+}
 
 const SUBSCRIPTION_ACCOUNT_ID = "a".repeat(32);
 const API_KEY_ACCOUNT_ID = "b".repeat(32);
@@ -507,33 +520,40 @@ describe("prompting a session with a token", () => {
     }
   );
 
-  it("refuses attachment references, which a token has no route to upload", async () => {
+  it("uploads an image and sends it with a prompt, as the mobile app does", async () => {
     const { stub, sessionName } = await initSession({ userId: OWNER });
     const token = await issueToken(OWNER, ["sessions.read", "sessions.collaborate"]);
-    // An upload recorded on the session, as a browser upload would be, so the reference is one
-    // the prompt route would otherwise accept.
-    const attachmentId = "someone-elses-upload";
-    const recorded = await stub.fetch("http://internal/internal/attachments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "record",
-        attachmentId,
-        mimeType: "image/png",
-        sizeBytes: 1024,
-      }),
-    });
-    expect(recorded.status).toBe(200);
+
+    const uploaded = await uploadWithToken(token, sessionName);
+    expect(uploaded.status).toBe(201);
+    const { attachmentId } = await uploaded.json<{ attachmentId: string }>();
 
     const response = await withToken(token, `/sessions/${sessionName}/prompt`, {
       method: "POST",
       body: { content: "See attached", attachments: [{ attachmentId, name: "screenshot.png" }] },
     });
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(200);
+    const { messageId } = await response.json<{ messageId: string }>();
+    const [message] = await queryDO<{ attachments: string }>(
+      stub,
+      "SELECT attachments FROM messages WHERE id = ?",
+      messageId
+    );
+    expect(JSON.parse(message.attachments)).toEqual([
+      { attachmentId, name: "screenshot.png", mimeType: "image/png" },
+    ]);
+  });
+
+  it("needs sessions.collaborate to upload an image", async () => {
+    const { sessionName } = await initSession({ userId: OWNER });
+    const reader = await issueToken(OWNER, ["sessions.read"]);
+
+    const response = await uploadWithToken(reader, sessionName);
+    expect(response.status).toBe(403);
     await expect(response.json()).resolves.toMatchObject({
-      error: "Attachments are not accepted from personal access tokens",
+      code: "permission_required",
+      permission: "sessions.collaborate",
     });
-    expect(await queryDO(stub, "SELECT id FROM messages")).toEqual([]);
   });
 
   it("needs sessions.collaborate: sessions.read alone cannot prompt", async () => {
