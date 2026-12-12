@@ -27,6 +27,33 @@ npx expo install --fix      # fix incompatible package versions
 
 Run lint and typecheck before declaring any task done.
 
+## Test changes in a simulator
+
+If a simulator or emulator is available (`xcrun simctl list devices` on macOS), check every change
+that affects what the user sees in the running app before you call it done. Passing unit tests and
+typecheck are not enough. If no simulator is available, say so and list what you didn't check.
+
+1. Start the [authenticated local preview](../../docs/verification/authenticated-preview.md) from
+   the repo root (`npm run preview`). Issue a token under Settings → Access tokens. Include
+   `repositories.use` if the check needs to create sessions.
+2. Make a debug build on a simulator you booted yourself:
+   `EXPO_PUBLIC_DEV_SERVER=http://127.0.0.1:<web port> EXPO_PUBLIC_DEV_TOKEN=oi_pat_… npx expo run:ios --device <udid> --port <free port>`.
+   With these variables set, the app signs in on its own. Use the native build, not Expo Go: Expo
+   Go's onboarding sheet needs a tap, and it can't load native modules the app adds.
+3. Take a screenshot with `xcrun simctl io <udid> screenshot <file>.png` and look at it. To relaunch
+   without tapping, use `xcrun simctl launch <udid> <bundle id>`. Don't use custom-scheme deep
+   links, because they open a system "Open in" dialog that needs a tap.
+4. To reach a particular screen or state, a temporary dev-only change is fine (for example, pushing
+   a route at launch). Revert it before you commit.
+5. Clean up afterwards:
+   - Stop Metro and the preview.
+   - Shut down the simulator you booted, and leave other people's simulators and Metro servers
+     alone.
+   - Delete the generated `ios/` directory.
+   - Revert the `ios`/`android` scripts in `package.json`, which `expo run:*` rewrites.
+
+If a flow needs taps you can't automate (pickers, system dialogs), say that you didn't verify it.
+
 ## Navigation & Routing
 
 - Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen,
