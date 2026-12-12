@@ -1,0 +1,22 @@
+packages/preview/src/github-fixture.ts
+  s_3e245be56df099::t_b6784fd1bdfe53 3-5,101-113
+  s_3e245be56df099::t_ab20465043c380 114
+packages/preview/src/scenarios.ts
+  s_3e245be56df099::t_b6784fd1bdfe53 2,24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "00cc9c2764d68b0aff9a8d02eaf64999c0b57288",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
