@@ -18,6 +18,9 @@ vi.mock("next/link", () => ({
   default: ({ children, ...props }: React.ComponentProps<"a">) => <a {...props}>{children}</a>,
 }));
 
+const archive = vi.hoisted(() => ({ archiveSession: vi.fn(async (_sessionId: string) => true) }));
+vi.mock("@/lib/archive-session", () => archive);
+
 vi.mock("@/hooks/use-session-rename", () => ({
   useSessionRename: () => ({ optimisticTitle: null, renameSession: vi.fn() }),
 }));
@@ -29,6 +32,7 @@ vi.mock("@/hooks/use-current-user-authorization", () => ({
 }));
 
 beforeEach(() => {
+  archive.archiveSession.mockClear();
   mocks.allowedPermissions = new Set();
   mocks.canManageLifecycle = false;
 });
@@ -94,6 +98,84 @@ it("shows rename and archive actions when the server allows lifecycle management
 
   expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
   expect(screen.getByRole("menuitem", { name: "Archive" })).toBeInTheDocument();
+});
+
+it("archives in one click from the row's hover button, without a confirmation dialog", async () => {
+  mocks.canManageLifecycle = true;
+  const onArchive = vi.fn(async () => undefined);
+  render(
+    <SessionListItem
+      session={session()}
+      isActive={false}
+      isMobile={false}
+      onArchive={onArchive}
+      onMarkLatestMessageRead={vi.fn()}
+    />
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Archive session" }));
+
+  await waitFor(() => expect(onArchive).toHaveBeenCalledWith("session-1"));
+  expect(archive.archiveSession).toHaveBeenCalledWith("session-1");
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+it("archives immediately from the actions menu", async () => {
+  mocks.canManageLifecycle = true;
+  const onArchive = vi.fn(async () => undefined);
+  render(
+    <SessionListItem
+      session={session()}
+      isActive={false}
+      isMobile={false}
+      onArchive={onArchive}
+      onMarkLatestMessageRead={vi.fn()}
+    />
+  );
+
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Session actions" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Archive" }));
+
+  await waitFor(() => expect(onArchive).toHaveBeenCalledWith("session-1"));
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+it("leaves the list alone when the archive request fails", async () => {
+  mocks.canManageLifecycle = true;
+  archive.archiveSession.mockResolvedValueOnce(false);
+  const onArchive = vi.fn(async () => undefined);
+  render(
+    <SessionListItem
+      session={session()}
+      isActive={false}
+      isMobile={false}
+      onArchive={onArchive}
+      onMarkLatestMessageRead={vi.fn()}
+    />
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Archive session" }));
+
+  await waitFor(() => expect(archive.archiveSession).toHaveBeenCalled());
+  expect(onArchive).not.toHaveBeenCalled();
+});
+
+it("leaves the hover archive button off mobile, where rows have no hover", () => {
+  mocks.canManageLifecycle = true;
+  render(
+    <SessionListItem
+      session={session()}
+      isActive={false}
+      isMobile
+      onArchive={vi.fn()}
+      onMarkLatestMessageRead={vi.fn()}
+    />
+  );
+
+  expect(screen.queryByRole("button", { name: "Archive session" })).not.toBeInTheDocument();
 });
 
 it("keeps mark-as-read available without sessions.lifecycle", async () => {

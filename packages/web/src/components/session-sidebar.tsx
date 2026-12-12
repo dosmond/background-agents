@@ -47,6 +47,7 @@ import { UserMenu } from "@/components/sidebar-user-menu";
 import { ClaudeUsageIndicator } from "@/components/usage-rings";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
 import { buildSessionsHref } from "@/lib/session-discovery";
+import { unarchiveSession } from "@/lib/archive-session";
 import { useActiveTeam } from "@/hooks/use-active-team";
 import { TeamSwitcher } from "./team-switcher";
 
@@ -62,6 +63,8 @@ const DEFAULT_SESSION_GROUP_EXPANDED_STATE: Record<SessionGroupId, boolean> = {
 const SESSION_GROUP_EXPANDED_STORAGE_KEY_PREFIX = "open-inspect-session-sidebar-expanded:";
 /** Folder sections share the expanded-state storage, keyed by folder ID. */
 const FOLDER_GROUP_ID_PREFIX = "folder:";
+/** How long the "Session archived" toast offers to undo. */
+const ARCHIVE_UNDO_WINDOW_MS = 6000;
 
 type FolderDialogState =
   { mode: "create"; fileSessionId?: string } | { mode: "rename"; folder: SessionFolder };
@@ -329,15 +332,33 @@ export function SessionSidebar({
       .filter(Boolean)
       .join(" · ") || undefined;
 
-  // Archiving the session on screen leaves nothing to show, so fall back to the home page.
+  // Archiving is one click, so it is offered back for a few seconds instead of confirmed first.
+  // Archiving the session on screen leaves nothing to show, so fall back to the home page, and
+  // return to it on undo if nothing else has been opened since.
   const handleArchivedSession = useCallback(
     async (sessionId: string) => {
       await handleSessionArchived(sessionId);
-      if (currentSessionId === sessionId) {
+      const wasOnScreen = currentSessionId === sessionId;
+      if (wasOnScreen) {
         router.push("/");
       }
+      toast("Session archived", {
+        duration: ARCHIVE_UNDO_WINDOW_MS,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            void unarchiveSession(sessionId).then((didUnarchive) => {
+              if (!didUnarchive) return;
+              void refreshSnapshot();
+              if (wasOnScreen && window.location.pathname === "/") {
+                router.push(`/session/${sessionId}`);
+              }
+            });
+          },
+        },
+      });
     },
-    [currentSessionId, handleSessionArchived, router]
+    [currentSessionId, handleSessionArchived, refreshSnapshot, router]
   );
 
   // Environment provenance for the cards, resolved once for the whole list.

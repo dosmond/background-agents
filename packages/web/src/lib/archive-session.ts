@@ -77,3 +77,25 @@ export async function archiveSession(
     return false;
   }
 }
+
+/**
+ * Restores an archived session via the API, reporting failure in a toast.
+ *
+ * Returns `true` when the request succeeds. Callers are responsible for
+ * updating any client-side caches or navigation state.
+ */
+export async function unarchiveSession(sessionId: string): Promise<boolean> {
+  try {
+    const response = await browserApiFetch(`/api/sessions/${sessionId}/unarchive`, {
+      method: "POST",
+    });
+    if (!response.ok) {
+      toast.error(await sessionActionErrorMessage(response, "Failed to unarchive session"));
+      return false;
+    }
+    return true;
+  } catch {
+    toast.error("Failed to unarchive session");
+    return false;
+  }
+}

@@ -15,6 +15,16 @@ const { mockHook, mockFoldersHook, authorization, teamContext } = vi.hoisted(() 
   teamContext: { loading: false },
 }));
 
+const { toastMock, archiveMock } = vi.hoisted(() => ({
+  toastMock: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
+  archiveMock: {
+    archiveSession: vi.fn(async (_sessionId: string) => true),
+    unarchiveSession: vi.fn(async (_sessionId: string) => true),
+  },
+}));
+
+vi.mock("sonner", () => ({ toast: toastMock }));
+vi.mock("@/lib/archive-session", () => archiveMock);
 vi.mock("@/hooks/use-sidebar-sessions", () => ({ useSidebarSessions: mockHook }));
 vi.mock("@/hooks/use-session-folders", () => ({ useSessionFolders: mockFoldersHook }));
 vi.mock("@/hooks/use-active-team", () => ({
@@ -277,6 +287,29 @@ describe("SessionSidebar", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Load more in progress" }));
     expect(loadMoreRunning).toHaveBeenCalledOnce();
+  });
+
+  it("archives a row in one click and offers to undo it", async () => {
+    toastMock.mockClear();
+    archiveMock.unarchiveSession.mockClear();
+    const value = mockHook();
+    render(<SessionSidebar />);
+
+    const row = screen.getByText("Finished work").closest(".group") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Archive session" }));
+
+    await waitFor(() => expect(value.handleSessionArchived).toHaveBeenCalledWith("recent"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(toastMock).toHaveBeenCalledWith(
+      "Session archived",
+      expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) })
+    );
+
+    const [, options] = toastMock.mock.calls[0] as [string, { action: { onClick: () => void } }];
+    options.action.onClick();
+
+    await waitFor(() => expect(value.refreshSnapshot).toHaveBeenCalled());
+    expect(archiveMock.unarchiveSession).toHaveBeenCalledWith("recent");
   });
 
   it("routes the archived shortcut to the archived Sessions view", () => {

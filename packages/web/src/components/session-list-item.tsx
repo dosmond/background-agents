@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useState, useCallback, useEffect, useRef, type TouchEvent } from "react";
-import { ArchiveSessionDialog } from "@/components/archive-session-dialog";
 import { archiveSession } from "@/lib/archive-session";
 import { pullRequestSummaryDisplay } from "@/lib/pr-summary";
 import { PullRequestStateIcon } from "@/components/pr-state-icon";
@@ -83,6 +82,7 @@ export function SessionListItem({
   const canFile = canRead && folderMenu !== undefined;
   const currentFolderId = folderMenu?.folderIdBySessionId.get(session.id) ?? null;
   const hasActions = canManageLifecycle || canMarkRead || canMarkHierarchyRead || canFile;
+  const showHoverArchive = canManageLifecycle && !isMobile;
   const timestamp = session.updatedAt || session.createdAt;
   const relativeTime = formatRelativeTime(timestamp);
   const repoInfo = formatSessionRepositoriesLabel(
@@ -101,7 +101,6 @@ export function SessionListItem({
   const [isRenaming, setIsRenaming] = useState(false);
   const [isActionsOpen, setIsActionsOpen] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
-  const [showArchiveDialog, setShowArchiveDialog] = useState(false);
   const [isMarkingRead, setIsMarkingRead] = useState(false);
   const [title, setTitle] = useState(displayTitle);
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -140,10 +139,20 @@ export function SessionListItem({
     setIsRenaming(false);
   };
 
-  const handleStartArchive = () => {
-    if (!canManageLifecycle) return;
+  // One click: the sidebar offers an undo toast instead of asking first.
+  const handleArchive = async () => {
+    if (!canManageLifecycle || isArchiving) return;
     setIsActionsOpen(false);
-    setShowArchiveDialog(true);
+    setIsArchiving(true);
+
+    try {
+      const didArchive = await archiveSession(session.id);
+      if (didArchive) {
+        await onArchive(session.id);
+      }
+    } finally {
+      setIsArchiving(false);
+    }
   };
 
   const handleMarkRead = async (markRead: (sessionId: string) => Promise<void>) => {
@@ -156,20 +165,6 @@ export function SessionListItem({
       console.error("Failed to mark session read", error);
     } finally {
       setIsMarkingRead(false);
-    }
-  };
-
-  const handleConfirmArchive = async () => {
-    setShowArchiveDialog(false);
-    setIsArchiving(true);
-
-    try {
-      const didArchive = await archiveSession(session.id);
-      if (didArchive) {
-        await onArchive(session.id);
-      }
-    } finally {
-      setIsArchiving(false);
     }
   };
 
@@ -242,214 +237,219 @@ export function SessionListItem({
   }, [clearLongPressTimer]);
 
   return (
-    <>
-      <div
-        className={`group relative mx-2 block rounded-md px-2 py-1.5 transition ${
-          isActive ? "bg-accent-muted" : "hover:bg-muted"
-        }`}
-      >
-        {isRenaming ? (
-          <>
-            <input
-              ref={renameInputRef}
-              autoFocus
-              aria-label="Session title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              onFocus={(e) => e.currentTarget.select()}
-              onBlur={handleRenameSubmit}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  e.currentTarget.blur();
-                }
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  handleCancelRename();
+    <div
+      className={`group relative mx-2 block rounded-md px-2 py-1.5 transition ${
+        isActive ? "bg-accent-muted" : "hover:bg-muted"
+      }`}
+    >
+      {isRenaming ? (
+        <>
+          <input
+            ref={renameInputRef}
+            autoFocus
+            aria-label="Session title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={handleRenameSubmit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                handleCancelRename();
+              }
+            }}
+            className="w-full text-[13px] leading-tight bg-transparent text-foreground outline-hidden focus:ring-inset focus:ring-ring pr-8"
+          />
+          <div className="flex items-center gap-1 mt-0.5 text-[11px] text-muted-foreground">
+            <span>{relativeTime}</span>
+            <span>·</span>
+            <span className="truncate">{repoInfo}</span>
+          </div>
+        </>
+      ) : (
+        <Link
+          href={buildSessionHref(session)}
+          onClick={(event) => {
+            if (longPressTriggeredRef.current) {
+              event.preventDefault();
+              longPressTriggeredRef.current = false;
+              return;
+            }
+            if (isMobile) {
+              onSessionSelect?.();
+            }
+          }}
+          onContextMenu={(event) => {
+            if (isMobile) {
+              event.preventDefault();
+            }
+          }}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
+          className={`block ${
+            !showHoverArchive
+              ? "pr-8"
+              : isActionsOpen
+                ? "pr-14"
+                : "pr-8 group-hover:pr-14 group-focus-within:pr-14"
+          }`}
+        >
+          <div className="flex items-center gap-1.5 text-[13px] leading-tight text-foreground">
+            {session.readState.unread && (
+              <>
+                <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                <span className="sr-only">Unread</span>
+              </>
+            )}
+            {prDisplay && <PullRequestStateIcon state={prDisplay.state} label={prDisplay.label} />}
+            <span className={`truncate ${session.readState.unread ? "font-semibold" : ""}`}>
+              {displayTitle}
+            </span>
+            {session.status === "failed" && (
+              <span className="shrink-0 text-xs font-medium text-destructive">Failed</span>
+            )}
+          </div>
+          <div className="flex items-center gap-1 mt-0.5 text-[11px] text-muted-foreground">
+            <span>{relativeTime}</span>
+            <span>·</span>
+            <span className="truncate">{repoInfo}</span>
+            {environmentName && (
+              <>
+                <span>·</span>
+                <BoxIcon className="w-3 h-3 shrink-0" />
+                <span className="truncate">{environmentName}</span>
+              </>
+            )}
+            {isOrphanChild && (
+              <>
+                <span>·</span>
+                <span className="text-accent">sub-task</span>
+              </>
+            )}
+            {session.baseBranch && session.baseBranch !== "main" && (
+              <>
+                <span>·</span>
+                <BranchIcon className="w-3 h-3 shrink-0" />
+                <span className="truncate">{session.baseBranch}</span>
+              </>
+            )}
+          </div>
+        </Link>
+      )}
+
+      {hasActions && (
+        <div className="absolute inset-y-0 right-2 flex items-center">
+          {showHoverArchive && !isRenaming && (
+            <button
+              type="button"
+              aria-label="Archive session"
+              title="Archive"
+              onClick={() => void handleArchive()}
+              disabled={isArchiving}
+              className={`h-6 w-6 items-center justify-center text-muted-foreground transition hover:bg-muted hover:text-foreground ${
+                isActionsOpen ? "flex" : "hidden group-hover:flex group-focus-within:flex"
+              }`}
+            >
+              <ArchiveIcon className="w-4 h-4" />
+            </button>
+          )}
+          <DropdownMenu open={isActionsOpen} onOpenChange={setIsActionsOpen}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="Session actions"
+                aria-hidden={isMobile && !hasUnread ? "true" : undefined}
+                tabIndex={isMobile && !hasUnread ? -1 : undefined}
+                className={`items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition data-[state=open]:opacity-100 ${
+                  isMobile
+                    ? hasUnread
+                      ? "flex h-10 w-10"
+                      : "pointer-events-none flex h-6 w-6 opacity-0"
+                    : "flex h-6 w-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                }`}
+              >
+                <MoreIcon className="w-4 h-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              onCloseAutoFocus={(event) => {
+                if (isStartingRenameRef.current) {
+                  event.preventDefault();
+                  isStartingRenameRef.current = false;
                 }
               }}
-              className="w-full text-[13px] leading-tight bg-transparent text-foreground outline-hidden focus:ring-inset focus:ring-ring pr-8"
-            />
-            <div className="flex items-center gap-1 mt-0.5 text-[11px] text-muted-foreground">
-              <span>{relativeTime}</span>
-              <span>·</span>
-              <span className="truncate">{repoInfo}</span>
-            </div>
-          </>
-        ) : (
-          <Link
-            href={buildSessionHref(session)}
-            onClick={(event) => {
-              if (longPressTriggeredRef.current) {
-                event.preventDefault();
-                longPressTriggeredRef.current = false;
-                return;
-              }
-              if (isMobile) {
-                onSessionSelect?.();
-              }
-            }}
-            onContextMenu={(event) => {
-              if (isMobile) {
-                event.preventDefault();
-              }
-            }}
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
-            onTouchCancel={handleTouchEnd}
-            className="block pr-8"
-          >
-            <div className="flex items-center gap-1.5 text-[13px] leading-tight text-foreground">
-              {session.readState.unread && (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
-                  />
-                  <span className="sr-only">Unread</span>
-                </>
+            >
+              {canManageLifecycle && (
+                <DropdownMenuItem onSelect={handleStartRename}>Rename</DropdownMenuItem>
               )}
-              {prDisplay && (
-                <PullRequestStateIcon state={prDisplay.state} label={prDisplay.label} />
-              )}
-              <span className={`truncate ${session.readState.unread ? "font-semibold" : ""}`}>
-                {displayTitle}
-              </span>
-              {session.status === "failed" && (
-                <span className="shrink-0 text-xs font-medium text-destructive">Failed</span>
-              )}
-            </div>
-            <div className="flex items-center gap-1 mt-0.5 text-[11px] text-muted-foreground">
-              <span>{relativeTime}</span>
-              <span>·</span>
-              <span className="truncate">{repoInfo}</span>
-              {environmentName && (
-                <>
-                  <span>·</span>
-                  <BoxIcon className="w-3 h-3 shrink-0" />
-                  <span className="truncate">{environmentName}</span>
-                </>
-              )}
-              {isOrphanChild && (
-                <>
-                  <span>·</span>
-                  <span className="text-accent">sub-task</span>
-                </>
-              )}
-              {session.baseBranch && session.baseBranch !== "main" && (
-                <>
-                  <span>·</span>
-                  <BranchIcon className="w-3 h-3 shrink-0" />
-                  <span className="truncate">{session.baseBranch}</span>
-                </>
-              )}
-            </div>
-          </Link>
-        )}
-
-        {hasActions && (
-          <div className="absolute inset-y-0 right-2 flex items-center">
-            <DropdownMenu open={isActionsOpen} onOpenChange={setIsActionsOpen}>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="Session actions"
-                  aria-hidden={isMobile && !hasUnread ? "true" : undefined}
-                  tabIndex={isMobile && !hasUnread ? -1 : undefined}
-                  className={`items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition data-[state=open]:opacity-100 ${
-                    isMobile
-                      ? hasUnread
-                        ? "flex h-10 w-10"
-                        : "pointer-events-none flex h-6 w-6 opacity-0"
-                      : "flex h-6 w-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
-                  }`}
+              {canMarkRead && (
+                <DropdownMenuItem
+                  onSelect={() => void handleMarkRead(onMarkLatestMessageRead)}
+                  disabled={isMarkingRead}
                 >
-                  <MoreIcon className="w-4 h-4" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                onCloseAutoFocus={(event) => {
-                  if (isStartingRenameRef.current) {
-                    event.preventDefault();
-                    isStartingRenameRef.current = false;
-                  }
-                }}
-              >
-                {canManageLifecycle && (
-                  <DropdownMenuItem onSelect={handleStartRename}>Rename</DropdownMenuItem>
-                )}
-                {canMarkRead && (
-                  <DropdownMenuItem
-                    onSelect={() => void handleMarkRead(onMarkLatestMessageRead)}
-                    disabled={isMarkingRead}
-                  >
-                    Mark as read
-                  </DropdownMenuItem>
-                )}
-                {canMarkHierarchyRead && (
-                  <DropdownMenuItem
-                    onSelect={() => void handleMarkRead(onMarkHierarchyRead)}
-                    disabled={isMarkingRead}
-                  >
-                    Mark all as read
-                  </DropdownMenuItem>
-                )}
-                {canFile && folderMenu && (
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger>
-                      <FolderIcon className="w-4 h-4" />
-                      Move to folder
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent>
-                      {folderMenu.folders.map((folder) => (
-                        <DropdownMenuItem
-                          key={folder.id}
-                          disabled={folder.id === currentFolderId}
-                          onSelect={() => folderMenu.onMove(session.id, folder.id)}
-                        >
-                          {folder.id === currentFolderId ? (
-                            <CheckIcon className="w-4 h-4" />
-                          ) : (
-                            <FolderIcon className="w-4 h-4" />
-                          )}
-                          <span className="truncate">{folder.name}</span>
-                        </DropdownMenuItem>
-                      ))}
-                      {folderMenu.folders.length > 0 && <DropdownMenuSeparator />}
-                      <DropdownMenuItem onSelect={() => folderMenu.onMoveToNewFolder(session.id)}>
-                        <PlusIcon className="w-4 h-4" />
-                        New folder…
+                  Mark as read
+                </DropdownMenuItem>
+              )}
+              {canMarkHierarchyRead && (
+                <DropdownMenuItem
+                  onSelect={() => void handleMarkRead(onMarkHierarchyRead)}
+                  disabled={isMarkingRead}
+                >
+                  Mark all as read
+                </DropdownMenuItem>
+              )}
+              {canFile && folderMenu && (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <FolderIcon className="w-4 h-4" />
+                    Move to folder
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {folderMenu.folders.map((folder) => (
+                      <DropdownMenuItem
+                        key={folder.id}
+                        disabled={folder.id === currentFolderId}
+                        onSelect={() => folderMenu.onMove(session.id, folder.id)}
+                      >
+                        {folder.id === currentFolderId ? (
+                          <CheckIcon className="w-4 h-4" />
+                        ) : (
+                          <FolderIcon className="w-4 h-4" />
+                        )}
+                        <span className="truncate">{folder.name}</span>
                       </DropdownMenuItem>
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                )}
-                {canFile && folderMenu && currentFolderId && (
-                  <DropdownMenuItem onSelect={() => folderMenu.onMove(session.id, null)}>
-                    Remove from folder
-                  </DropdownMenuItem>
-                )}
-                {canManageLifecycle && (
-                  <DropdownMenuItem onClick={handleStartArchive} disabled={isArchiving}>
-                    <ArchiveIcon className="w-4 h-4" />
-                    Archive
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        )}
-      </div>
-
-      {canManageLifecycle && (
-        <ArchiveSessionDialog
-          open={showArchiveDialog}
-          onOpenChange={setShowArchiveDialog}
-          onConfirm={handleConfirmArchive}
-        />
+                    ))}
+                    {folderMenu.folders.length > 0 && <DropdownMenuSeparator />}
+                    <DropdownMenuItem onSelect={() => folderMenu.onMoveToNewFolder(session.id)}>
+                      <PlusIcon className="w-4 h-4" />
+                      New folder…
+                    </DropdownMenuItem>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              )}
+              {canFile && folderMenu && currentFolderId && (
+                <DropdownMenuItem onSelect={() => folderMenu.onMove(session.id, null)}>
+                  Remove from folder
+                </DropdownMenuItem>
+              )}
+              {canManageLifecycle && (
+                <DropdownMenuItem onSelect={() => void handleArchive()} disabled={isArchiving}>
+                  <ArchiveIcon className="w-4 h-4" />
+                  Archive
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       )}
-    </>
+    </div>
   );
 }
 
