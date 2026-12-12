@@ -400,7 +400,7 @@ export class ImageBuildReaper {
     ctx: ImageBuildWorkflowContext
   ): ImageBuildAdapter | null {
     try {
-      return this.adapterFactory.create(provider, "existing_session");
+      return this.adapterFactory.create(provider);
     } catch (e) {
       logger.error("image_build.adapter_config_error", {
         operation: "cleanup",

@@ -646,7 +646,7 @@ describe("SandboxShutdownCoordinator", () => {
   it("pins an active generation to the provider that created it", async () => {
     const f = fixture(provider({ name: "modal" }));
     await readyFinite(f);
-    f.store.write({ ...f.store.value!, provider: "e2b" });
+    f.store.write({ ...f.store.value!, provider: "modal-vm" });
 
     expect(f.shutdown.admissionDecision()).toBe("held");
     expect(f.store.value).toMatchObject({
@@ -2101,19 +2101,19 @@ describe("SandboxShutdownCoordinator", () => {
     f.store.write({ ...f.store.value!, receipt: { ...receipt, savedAtMs: 90_000 } });
     expect(recoveryActions(f.shutdown)).toEqual(["restore_saved", "discard"]);
 
-    f.store.write({ ...f.store.value!, receipt, provider: "vercel" });
+    f.store.write({ ...f.store.value!, receipt, provider: "modal-vm" });
     expect(recoveryActions(f.shutdown)).toEqual([]);
 
     f.store.write({
       ...f.store.value!,
       provider: "modal",
-      receipt: { ...receipt, provider: "vercel" },
+      receipt: { ...receipt, provider: "modal-vm" },
     });
     expect(recoveryActions(f.shutdown)).toEqual([]);
     await expect(f.shutdown.recover("restore_saved")).rejects.toThrow(
       "Shutdown recovery is unavailable"
     );
-    expect(f.store.value).toMatchObject({ phase: "unknown", receipt: { provider: "vercel" } });
+    expect(f.store.value).toMatchObject({ phase: "unknown", receipt: { provider: "modal-vm" } });
   });
 
   it("does not clear a paused saved continuation with a mismatched receipt provider", async () => {
@@ -2126,7 +2126,7 @@ describe("SandboxShutdownCoordinator", () => {
       receipt: {
         kind: "snapshot",
         artifactId: "saved-image",
-        provider: "vercel",
+        provider: "modal-vm",
         savedAtMs: 50_000,
         runtimeVersion: "runtime-1",
       },

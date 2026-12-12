@@ -11,9 +11,9 @@ from sandbox_images import cli, native
 @pytest.mark.parametrize(
     "arguments",
     [
-        ["verify", "--provider", "e2b"],
-        ["build", "--provider", "e2b", "--reference", "old-image"],
-        ["build"],
+        ["verify"],
+        ["build", "--reference", "old-image"],
+        ["build", "--provider", "e2b"],
     ],
 )
 def test_unsupported_operations_do_not_invoke_builders(monkeypatch, arguments):
@@ -31,5 +31,5 @@ def test_stale_locks_prevent_native_allocation(monkeypatch, tmp_path):
     run = Mock()
     monkeypatch.setattr(native.subprocess, "run", run)
     with pytest.raises(ValueError, match="stale"):
-        native.build_image(tmp_path, "e2b")
+        native.build_image(tmp_path, "modal")
     run.assert_not_called()

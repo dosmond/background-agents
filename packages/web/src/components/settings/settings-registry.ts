@@ -14,7 +14,6 @@ import {
   SparkleIcon,
   TerminalIcon,
 } from "@/components/ui/icons";
-import { supportsRepoImages } from "@/lib/sandbox-provider";
 import type { PermissionId } from "@open-inspect/shared/rbac";
 import { matchesSearchTerms } from "@/lib/search";
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
@@ -34,7 +33,6 @@ interface SettingsItemDefinition {
   visibility: SettingsVisibility;
   panel: LazyExoticComponent<ComponentType>;
   capabilities?: Partial<Record<SettingsCapability, SettingsPermissionPredicate>>;
-  requiresRepoImages?: boolean;
 }
 
 interface SettingsGroupDefinition {
@@ -296,7 +294,6 @@ export const SETTINGS_GROUPS = [
         description: "Manage repository image builds",
         keywords: "prebuild containers",
         icon: BoxIcon,
-        requiresRepoImages: true,
         visibility: anyOf(allOf("image_builds.read", "repositories.read")),
         panel: lazyPanel(() =>
           import("./images-settings").then(({ ImagesSettings }) => ImagesSettings)
@@ -408,12 +405,11 @@ export function normalizeSettingsTab(value: string | null): string | null {
 /** Selects the requested visible category, or a category the user is allowed to view. */
 export function resolveSettingsCategory(
   requested: string | null,
-  repoImagesEnabled: boolean,
   hasPermission: (permission: PermissionId) => boolean,
   canEditTeam = false
 ): SettingsCategory {
   if (
-    isSettingsCategory(requested, repoImagesEnabled) &&
+    isSettingsCategory(requested) &&
     canViewSettingsCategory(requested, hasPermission, canEditTeam)
   ) {
     return requested;
@@ -423,10 +419,7 @@ export function resolveSettingsCategory(
   }
   for (const group of SETTINGS_GROUPS) {
     for (const item of group.items) {
-      if (
-        isSettingsItemAvailable(item, repoImagesEnabled) &&
-        canViewSettingsCategory(item.id, hasPermission, canEditTeam)
-      ) {
+      if (canViewSettingsCategory(item.id, hasPermission, canEditTeam)) {
         return item.id;
       }
     }
@@ -434,26 +427,19 @@ export function resolveSettingsCategory(
   return "appearance";
 }
 
-function isSettingsItemAvailable(item: SettingsItem, repoImagesEnabled: boolean): boolean {
-  return !("requiresRepoImages" in item) || repoImagesEnabled;
-}
-
 /** Returns settings groups filtered to categories the user may view and the current search. */
 export function getSettingsGroups({
   query = DEFAULT_SETTINGS_QUERY,
-  repoImagesEnabled = supportsRepoImages(),
   hasPermission,
   canEditTeam = false,
 }: {
   query?: string;
-  repoImagesEnabled?: boolean;
   hasPermission: (permission: PermissionId) => boolean;
   canEditTeam?: boolean;
 }) {
   return SETTINGS_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
-      if (!isSettingsItemAvailable(item, repoImagesEnabled)) return false;
       if (!canViewSettingsCategory(item.id, hasPermission, canEditTeam)) return false;
       return matchesSearchTerms(`${item.label} ${item.description} ${item.keywords}`, query);
     }),
@@ -470,16 +456,9 @@ export function getSettingsPanel(category: SettingsCategory): LazyExoticComponen
   return getSettingsItem(category).panel;
 }
 
-export function isSettingsCategory(
-  value: string | null,
-  repoImagesEnabled = supportsRepoImages()
-): value is SettingsCategory {
+export function isSettingsCategory(value: string | null): value is SettingsCategory {
   if (!value) return false;
-  return SETTINGS_GROUPS.some((group) =>
-    group.items.some(
-      (item) => item.id === value && isSettingsItemAvailable(item, repoImagesEnabled)
-    )
-  );
+  return SETTINGS_GROUPS.some((group) => group.items.some((item) => item.id === value));
 }
 
 function getSettingsItem(category: SettingsCategory): SettingsItem {

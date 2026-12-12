@@ -87,21 +87,6 @@ output "sandbox_provider" {
   value       = module.environment.sandbox_provider
 }
 
-output "vercel_base_snapshot_id" {
-  description = "Vercel base runtime snapshot ID configured for sandbox creation"
-  value       = module.environment.vercel_base_snapshot_id
-}
-
-output "vercel_base_snapshot_name" {
-  description = "Managed Vercel base runtime snapshot sandbox name"
-  value       = module.environment.vercel_base_snapshot_name
-}
-
-output "boat_base_snapshot" {
-  description = "Managed Boat saved snapshot fresh sandboxes deploy from"
-  value       = module.environment.boat_base_snapshot
-}
-
 output "web_app_project_id" {
   description = "Vercel project ID (null when using Cloudflare)"
   value       = module.environment.web_app_project_id

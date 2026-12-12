@@ -268,7 +268,7 @@ describe("inactivity alarm effects", () => {
         },
         takeSnapshot: vi.fn(async () => {
           order.push("snapshot");
-          return { success: true, imageId: "legacy-vercel-snapshot" };
+          return { success: true, imageId: "legacy-snapshot" };
         }),
         stopSandbox: vi.fn(async () => {
           order.push("stop");
@@ -280,7 +280,7 @@ describe("inactivity alarm effects", () => {
     await h.manager.handleAlarm();
 
     expect(order).toEqual(["snapshot", "stop"]);
-    expect(sandbox.snapshot_image_id).toBe("legacy-vercel-snapshot");
+    expect(sandbox.snapshot_image_id).toBe("legacy-snapshot");
   });
 
   it("stops resumable sandboxes without snapshotting, preserving access secrets", async () => {

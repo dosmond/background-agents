@@ -36,7 +36,7 @@ export class ImageBuildSessionCleanup {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), this.attemptTimeoutMs);
     try {
-      const adapter = this.adapterFactory.create(target.provider, "existing_session");
+      const adapter = this.adapterFactory.create(target.provider);
       if (target.provider_image_id) {
         await adapter.cleanupCompletedBuild({
           buildId: target.id,

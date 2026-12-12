@@ -1,11 +1,9 @@
 import type { HarnessId } from "@open-inspect/shared/harnesses";
 import type { RuntimeMcpServerConfig } from "@open-inspect/shared/types/integrations";
-import { computeHmacHex } from "@open-inspect/shared/auth";
 import type { SourceControlProviderName } from "../source-control";
 import {
   DEFAULT_SANDBOX_TIMEOUT_SECONDS,
   type CreateSandboxConfig,
-  type ImageBuildProviderTriggerConfig,
   type RestoreConfig,
   type SessionRepositoryInfo,
 } from "./provider";
@@ -16,11 +14,9 @@ import { resolveSandboxPortPlan, type SandboxPortPlan } from "./providers/port-r
  *
  * The runtime decodes the `SESSION_CONFIG` env var into a single canonical
  * shape (see the Python `SessionConfig` in
- * `packages/sandbox-runtime/src/sandbox_runtime/types.py`). Every provider used
- * to hand-roll that object independently, which let fields silently diverge —
- * the Daytona provider dropped `mcp_servers` entirely because its local copy
- * never added the key. This module is the single source of truth for the shape
- * so providers serialize it instead of reassembling ad-hoc objects.
+ * `packages/sandbox-runtime/src/sandbox_runtime/types.py`). This module is the
+ * single source of truth for the shape so providers serialize it instead of
+ * reassembling ad-hoc objects.
  *
  * The runtime reads `session_id`, `branch`, `provider`, `model`, and
  * `mcp_servers` from this payload; `repo_owner` / `repo_name` are included to
@@ -115,102 +111,19 @@ export function toRepositoryConfigPayload(
 const SESSION_CONFIG_ENV_VAR = "SESSION_CONFIG";
 /** Build-mode marker checked as `=== "true"` by the runtime entrypoint. */
 export const IMAGE_BUILD_MODE_ENV_VAR = "IMAGE_BUILD_MODE";
-export const IMAGE_BUILD_EXECUTION_TIMEOUT_ENV_KEY = "OI_IMAGE_BUILD_EXECUTION_TIMEOUT_SECONDS";
-
-/**
- * Marker (`=== "true"`) that holds a freshly created build sandbox dormant:
- * the baked entrypoint composes nothing until the control plane launches the
- * build on it. Mirrors `DEFERRED_START_ENV_VAR` in
- * `sandbox_runtime/image_build_context_start.py`.
- */
-export const DEFERRED_START_ENV_VAR = "OI_DEFERRED_START";
-
-/**
- * Entrypoint argument that launches an image build from a context written to
- * the process's stdin, for providers whose image capture would otherwise bake
- * build credentials into the container's configuration. Mirrors
- * `IMAGE_BUILD_CONTEXT_START_ARGUMENT` in the runtime module above.
- */
-export const IMAGE_BUILD_CONTEXT_START_ARGUMENT = "--image-build-context-stdin-v1";
 
 /**
  * Control-plane-owned boot controls: every env var `BootMode.from_env`
- * (sandbox_runtime/runtime_config.py) reads to decide how the runtime boots,
- * plus the deferred-start marker that decides whether it boots at all.
+ * (sandbox_runtime/runtime_config.py) reads to decide how the runtime boots.
  * Providers set these themselves when the mode applies, so they are stripped
- * from the user layer. Keep in sync with that enum and the launcher module.
+ * from the user layer. Keep in sync with that enum.
  */
 export const BOOT_MODE_ENV_KEYS = [
   IMAGE_BUILD_MODE_ENV_VAR,
   "RESTORED_FROM_SNAPSHOT",
   "FROM_REPO_IMAGE",
   "REPO_IMAGE_SHA",
-  DEFERRED_START_ENV_VAR,
 ] as const;
-
-/**
- * Env vars of the image-build callback contract, keyed by semantic name and
- * mirrored from the runtime constants in
- * `sandbox_runtime/repo_image_callback.py`. Both language sides are pinned by
- * value to the shared manifest
- * `packages/sandbox-runtime/src/sandbox_runtime/image_build_callback_env.json`
- * (TS: `sandbox-env.test.ts`; Python:
- * `packages/modal-infra/tests/test_build_sandbox_lifecycle.py`).
- */
-export const REPO_IMAGE_CALLBACK_ENV = {
-  buildId: "OI_REPO_IMAGE_BUILD_ID",
-  callbackUrl: "OI_REPO_IMAGE_CALLBACK_URL",
-  failureCallbackUrl: "OI_REPO_IMAGE_FAILURE_CALLBACK_URL",
-  token: "OI_REPO_IMAGE_CALLBACK_TOKEN",
-  providerSessionId: "OI_REPO_IMAGE_PROVIDER_SESSION_ID",
-} as const;
-
-/** Values of the image-build callback contract, delivered as env vars. */
-export interface ImageBuildCallbackEnvValues {
-  buildId: string;
-  callbackUrl: string;
-  failureCallbackUrl: string;
-  token: string;
-  /**
-   * Omitted from the returned map when absent: E2B bakes the callback env at
-   * create time, before the provider session id exists, and delivers the id
-   * separately when starting the runtime.
-   */
-  providerSessionId?: string;
-}
-
-/**
- * Assemble the callback-contract env map from semantic values, so provider
- * call sites never pair names with values by hand (or by list position).
- */
-export function buildImageBuildCallbackEnv(
-  values: ImageBuildCallbackEnvValues
-): Record<string, string> {
-  const envVars: Record<string, string> = {
-    [REPO_IMAGE_CALLBACK_ENV.buildId]: values.buildId,
-    [REPO_IMAGE_CALLBACK_ENV.callbackUrl]: values.callbackUrl,
-    [REPO_IMAGE_CALLBACK_ENV.failureCallbackUrl]: values.failureCallbackUrl,
-    [REPO_IMAGE_CALLBACK_ENV.token]: values.token,
-  };
-  if (values.providerSessionId !== undefined) {
-    envVars[REPO_IMAGE_CALLBACK_ENV.providerSessionId] = values.providerSessionId;
-  }
-  return envVars;
-}
-
-/**
- * Keys scrubbed from user env vars before a build sandbox launches, so a
- * user-defined secret can never hijack the build callback contract. Includes
- * the legacy `OI_REPO_IMAGE_CALLBACK_SECRET` from the pre-token contract —
- * still reserved so stale user secrets can't reintroduce it.
- */
-export const RESERVED_REPO_IMAGE_CALLBACK_ENV_KEYS: readonly string[] = [
-  ...Object.values(REPO_IMAGE_CALLBACK_ENV),
-  "OI_REPO_IMAGE_CALLBACK_SECRET",
-  IMAGE_BUILD_EXECUTION_TIMEOUT_ENV_KEY,
-];
-/** One-shot clone token used only by image-build sandboxes. */
-const VCS_CLONE_TOKEN_ENV_VAR = "VCS_CLONE_TOKEN";
 
 /** Host/username pair git pairs with the brokered clone token in the sandbox. */
 export interface ScmCloneIdentity {
@@ -245,39 +158,6 @@ export function scmCloneIdentity(scmProvider: SourceControlProviderName): ScmClo
   return SCM_CLONE_IDENTITIES[scmProvider];
 }
 
-/** Set `VCS_HOST`/`VCS_CLONE_USERNAME` (and the clone token, when given) on an env map. */
-export function applyScmCloneEnv(
-  envVars: Record<string, string>,
-  identity: ScmCloneIdentity,
-  cloneToken?: string
-): void {
-  envVars.VCS_HOST = identity.host;
-  envVars.VCS_CLONE_USERNAME = identity.cloneUsername;
-  if (cloneToken) {
-    envVars[VCS_CLONE_TOKEN_ENV_VAR] = cloneToken;
-  }
-}
-
-/**
- * Derive the code-server password for a sandbox (ported from auth.py
- * derive_code_server_password). Must match what code-server inside the
- * sandbox checks — change here and in the runtime in lockstep.
- */
-export async function deriveCodeServerPassword(sandboxId: string, secret: string): Promise<string> {
-  const digest = await computeHmacHex(`code-server:${sandboxId}`, secret);
-  return digest.slice(0, 32);
-}
-
-/** Derive a deterministic VNC password in a domain distinct from code-server. */
-export async function deriveVncPassword(sandboxId: string, secret: string): Promise<string> {
-  const digest = await computeHmacHex(`vnc:${sandboxId}`, secret);
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  return Array.from({ length: 8 }, (_, index) => {
-    const byte = Number.parseInt(digest.slice(index * 2, index * 2 + 2), 16);
-    return alphabet[byte % alphabet.length];
-  }).join("");
-}
-
 /** Provider-specific inputs to {@link buildSandboxEnvVars}. */
 export interface SandboxEnvVarsOptions {
   /** Resolved clone identity — {@link scmCloneIdentity} of the configured SCM provider. */
@@ -296,9 +176,8 @@ export interface SandboxEnvVarsOptions {
 }
 
 /**
- * Build the per-session env map delivered to the sandbox runtime — the one
- * canonical assembly shared by the REST-style providers (Daytona, E2B,
- * Vercel), which used to hand-roll near-identical copies.
+ * Build the per-session env map delivered to a sandbox runtime the control
+ * plane launches directly (the local provider).
  *
  * User env vars (repo secrets) come first, system vars are overlaid so they
  * can't be shadowed. Provider-specific additions (platform paths, image-mode
@@ -370,7 +249,8 @@ export function buildSandboxEnvVars(
     envVars.AGENT_SLACK_NOTIFY_ENABLED = "true";
   }
 
-  applyScmCloneEnv(envVars, options.scmIdentity);
+  envVars.VCS_HOST = options.scmIdentity.host;
+  envVars.VCS_CLONE_USERNAME = options.scmIdentity.cloneUsername;
 
   // Note: this builder never sets VCS_CLONE_TOKEN / GITHUB_TOKEN /
   // GITHUB_APP_TOKEN as system vars. Git operations in the sandbox
@@ -382,92 +262,5 @@ export function buildSandboxEnvVars(
   // are passed through verbatim, though, so a user-supplied VCS_CLONE_TOKEN
   // survives.
 
-  return envVars;
-}
-
-/**
- * Naming and provider-object labels shared by the image-build trigger paths.
- * `sandboxId` is the stable logical id the runtime sees as `SANDBOX_ID`;
- * `sandboxName` is the per-attempt provider-object name — pass the trigger
- * timestamp (`Date.now()`) as `now` so the impure input is visible at the
- * call site and one config yields one name per trigger attempt;
- * `labels` are the canonical build identity shared by providers (tags on
- * Vercel, metadata on E2B). Providers with extra or legacy label
- * conventions spread and extend `labels`.
- *
- * The `build-env-` prefix is deliberately scope-agnostic legacy: it predates
- * scoped builds and is kept verbatim so repo-scoped builds keep the same
- * `SANDBOX_ID`/name shape operators already query for.
- */
-export function imageBuildSandboxIdentity(config: ImageBuildProviderTriggerConfig, now: number) {
-  return {
-    sandboxId: `build-env-${config.scopeId}`,
-    sandboxName: `build-env-${config.scopeId}-${now}`,
-    labels: {
-      openinspect_framework: "open-inspect",
-      openinspect_kind: "environment-image-build",
-      openinspect_build_id: config.buildId,
-      // Canonical scope labels, mirroring Modal's Python tags in
-      // packages/modal-infra/src/sandbox/build_session.py.
-      openinspect_scope_kind: config.scopeKind,
-      openinspect_scope_id: config.scopeId,
-    },
-  };
-}
-
-/** Provider-specific inputs to {@link buildImageBuildEnvVars}. */
-export interface ImageBuildEnvVarsOptions {
-  /** Logical sandbox id (`build-env-<scopeId>`), surfaced as `SANDBOX_ID`. */
-  sandboxId: string;
-  /** Repositories in position order ([0] = primary), cloned at their base branches. */
-  repositories: SessionRepositoryInfo[];
-  /** Resolved clone identity — {@link scmCloneIdentity} of the configured SCM provider. */
-  scmIdentity: ScmCloneIdentity;
-  /** One-shot clone token delivered as `VCS_CLONE_TOKEN`. */
-  cloneToken?: string;
-  /**
-   * User env vars (repo secrets). Reserved image-build keys are scrubbed from this layer so user-defined
-   * secrets can never hijack the build callback contract.
-   */
-  baseEnvVars?: Record<string, string>;
-}
-
-/**
- * Build the env map for an image-build sandbox — the build-mode sibling of
- * {@link buildSandboxEnvVars}, shared by the Vercel and E2B
- * providers and mirrored by
- * Modal's Python `ModalBuildSessionService.create` in
- * `packages/modal-infra/src/sandbox/build_session.py`.
- *
- * Build sandboxes never receive the session-auth system vars: the runtime
- * boots in image-build mode (`IMAGE_BUILD_MODE=true`) and reports back over
- * the callback contract instead. Provider-specific additions (platform
- * paths, callback env timing) are layered on by the caller after this
- * returns.
- */
-export function buildImageBuildEnvVars(options: ImageBuildEnvVarsOptions): Record<string, string> {
-  const primary = options.repositories[0];
-  if (!primary) {
-    throw new Error("image build requires at least one repository");
-  }
-
-  const envVars: Record<string, string> = { ...(options.baseEnvVars ?? {}) };
-  for (const key of RESERVED_REPO_IMAGE_CALLBACK_ENV_KEYS) {
-    delete envVars[key];
-  }
-
-  Object.assign(envVars, {
-    PYTHONUNBUFFERED: "1",
-    SANDBOX_ID: options.sandboxId,
-    REPO_OWNER: primary.repoOwner,
-    REPO_NAME: primary.repoName,
-    [IMAGE_BUILD_MODE_ENV_VAR]: "true",
-    [SESSION_CONFIG_ENV_VAR]: JSON.stringify({
-      branch: primary.baseBranch,
-      repositories: options.repositories.map(toRepositoryConfigPayload),
-    }),
-  });
-
-  applyScmCloneEnv(envVars, options.scmIdentity, options.cloneToken);
   return envVars;
 }

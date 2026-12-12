@@ -5,7 +5,7 @@
 # NEVER commit terraform.tfvars to source control!
 #
 # Terraform provisions infrastructure only: D1, KV, R2, Queues, the Worker
-# scripts (without code), Vercel projects and sandbox artifacts. Worker code
+# scripts (without code), Vercel projects and the Modal app. Worker code
 # and configuration -- sign-in providers, allowlists, bot credentials, the
 # classifier, encryption keys, timeouts and custom domains -- are deployed by
 # scripts/cloudflare-deploy/deploy.mjs from the settings in
@@ -48,13 +48,11 @@ vercel_api_token = ""
 vercel_team_id = "" # e.g., "team_xxxxxxxxxxxxxxxxxxxx"
 
 # Modal API token
-# Only required when sandbox_provider = "modal" or "modal-vm"
 # Create at: https://modal.com/settings
 modal_token_id = ""
 modal_token_secret = ""
 
 # Modal workspace, environment, and endpoint web suffix
-# Only required when sandbox_provider = "modal" or "modal-vm"
 # workspace: your Modal username (e.g., "myworkspace")
 # environment: Modal environment name used by the CLI
 # environment_web_suffix: Modal web suffix used in endpoint URLs:
@@ -63,60 +61,6 @@ modal_token_secret = ""
 modal_workspace               = ""
 modal_environment             = "main"
 modal_environment_web_suffix  = ""
-
-# Daytona REST API
-# Only required when sandbox_provider = "daytona"
-# Create an API key at https://app.daytona.io with permissions:
-#   Sandboxes: Read, Write  |  Snapshots: Read, Write, Delete
-# Seed the base snapshot with packages/daytona-infra/src/bootstrap.py before enabling.
-daytona_api_url = ""           # e.g., "https://app.daytona.io/api"
-daytona_api_key = ""           # Requires Sandboxes (Read/Write) + Snapshots (Read/Write/Delete)
-daytona_base_snapshot = ""     # Prefix for the Terraform-managed Daytona snapshot
-# daytona_base_snapshot_memory_gib = 2 # Memory inherited by sandboxes created from the snapshot
-# daytona_target = ""          # Optional Daytona target name
-
-# Vercel Sandbox API
-# Only required when sandbox_provider = "vercel"
-# Create a Vercel access token and use a project ID with Sandbox access.
-vercel_sandbox_token      = ""
-vercel_sandbox_project_id = "" # e.g., "prj_xxxxxxxxxxxxxxxxxxxx"
-# vercel_sandbox_team_id  = "" # Optional team ID, e.g., "team_xxxxxxxxxxxxxxxxxxxx"
-# vercel_sandbox_api_base_url = "" # Optional API override for advanced testing
-# vercel_base_snapshot_id = "" # Optional manual override; skips Terraform-managed snapshot builds
-# vercel_sandbox_runtime  = "node24"
-
-# E2B
-# Only required when sandbox_provider = "e2b"
-# - e2b_api_key: runtime key (control-plane → E2B API) AND template-build auth
-#                (the e2b-infra module builds via the Template SDK). Dashboard → API Keys.
-# The e2b-infra Terraform module builds the template automatically; e2b_template_id
-# is the name it creates/rebuilds (also used at runtime for fresh sandboxes).
-e2b_api_key = ""               # sensitive — runtime REST API key (also auths the build)
-e2b_template_id = ""           # e.g., "open-inspect-sandbox"
-# e2b_api_url = "https://api.e2b.app"
-# e2b_template_cpu = 2         # Must match E2B_TEMPLATE_CPU for the deploy
-# e2b_template_memory_mb = 4096 # Must match E2B_TEMPLATE_MEMORY_MB for the deploy
-
-# Boat
-# Only required when sandbox_provider = "boat"
-# - boat_api_key: runtime key (control-plane → Boat API, sandbox access password HMAC)
-#                 AND snapshot-build auth. Dashboard → API keys.
-# The boat-infra Terraform module builds the saved snapshot automatically;
-# boat_base_snapshot is the prefix of the name it saves (and the one fresh
-# sandboxes deploy from). 1-46 lowercase letters, digits or dashes.
-# Base prefixes oi-img and oi-img-* are reserved for prebuilt images and rejected.
-# Use a unique prefix per deployment sharing a Boat account or organization wallet
-# to avoid deleting another deployment's live base. After the control plane
-# deploys, the Cloudflare deploy prunes exact <prefix>-<16 lowercase hex> names, retaining the deployed
-# base and the base it actually replaced, using confirmed Worker deployment history.
-# Snapshot name, API URL or organization changes trigger cleanup, not credentials alone.
-# Saving snapshots, manual names and other scopes are untouched.
-# See docs/BOAT_SANDBOX_PROVIDER.md#base-snapshot-pruning.
-boat_api_key = ""              # sensitive — runtime REST API key (also auths the build)
-boat_base_snapshot = ""        # e.g., "open-inspect"
-# boat_api_url = "https://boat.dev/api/v1"
-# boat_org = ""                # Optional organization wallet; empty uses the active one.
-#                              # Sandboxes are created private, whatever its default.
 
 # =============================================================================
 # Bots
@@ -139,7 +83,6 @@ enable_linear_bot = false
 provider_accounts_encryption_key = ""
 
 # Modal API secret (for control plane -> Modal authentication)
-# Only required when sandbox_provider = "modal" or "modal-vm"
 # Generate with: openssl rand -hex 32
 # Must match MODAL_API_SECRET in the deploy settings.
 modal_api_secret = ""
@@ -149,12 +92,8 @@ modal_api_secret = ""
 # =============================================================================
 
 # Sandbox backend for session execution
-# - "modal": existing Modal-based sandboxes with filesystem snapshot restore
-# - "daytona": direct Daytona REST API integration with stop/start resume
-# - "vercel": Vercel Sandbox API with filesystem snapshot restore
-# - "e2b": direct E2B REST API integration with pause/resume
-# - "boat": direct Boat REST API integration with stop/resume (archived snapshot)
-# Select "modal-vm" for Docker-capable VMs (deployment-wide; see docs/MODAL_DOCKER.md).
+# - "modal": Modal sandboxes with filesystem snapshot restore
+# - "modal-vm": Docker-capable Modal VMs (deployment-wide; see docs/MODAL_DOCKER.md)
 sandbox_provider = "modal"
 
 # Unique deployment name (used in resource names and URLs)

@@ -10,15 +10,9 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { RefreshIcon } from "@/components/ui/icons";
-import {
-  DEFAULT_IMAGE_BUILD_ADMISSION_OPEN,
-  IMAGE_BUILDS_KEY,
-  formatReadyDetails,
-  parsePrimaryBuildSha,
-} from "@/lib/image-builds";
+import { IMAGE_BUILDS_KEY, formatReadyDetails, parsePrimaryBuildSha } from "@/lib/image-builds";
 import { useImageBuilds } from "@/hooks/use-image-builds";
 import { formatSessionRepositoriesLabel } from "@/lib/repo-label";
-import { supportsRepoImages } from "@/lib/sandbox-provider";
 import { useEnvironments, ENVIRONMENTS_KEY } from "@/hooks/use-environments";
 import { EnvironmentForm, type EnvironmentFormValues } from "./environment-form";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
@@ -71,15 +65,12 @@ export function EnvironmentsSettings({
         environment.prebuildEnabled && environmentAccess(environment, grants).canViewImage
     )
   );
-  const admissionOpen = imageBuildsFeed?.admission?.open ?? DEFAULT_IMAGE_BUILD_ADMISSION_OPEN;
   const [view, setView] = useState<View>({ mode: "list" });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set());
   const [triggeringIds, setTriggeringIds] = useState<Set<string>>(new Set());
-
-  const prebuildsSupported = supportsRepoImages();
 
   const handleCreate = async (values: EnvironmentFormValues) => {
     setSubmitting(true);
@@ -268,16 +259,9 @@ export function EnvironmentsSettings({
           )}
         </div>
         <p className="text-sm text-muted-foreground mb-6">
-          Named repository sets that launch together in one workspace, with their own secrets
-          {prebuildsSupported ? " and prebuilt images" : ""}.
+          Named repository sets that launch together in one workspace, with their own secrets and
+          prebuilt images.
         </p>
-
-        {prebuildsSupported && !admissionOpen && (
-          <p className="text-sm text-muted-foreground mb-4" role="status">
-            Prebuilds are paused for this deployment. Existing images keep working; new builds start
-            once an operator enables them.
-          </p>
-        )}
 
         {error && <ErrorBanner className="mb-4">{error}</ErrorBanner>}
         {listError ? (
@@ -321,7 +305,7 @@ export function EnvironmentsSettings({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {prebuildsSupported && (access.canManage || access.canViewImage) && (
+                    {(access.canManage || access.canViewImage) && (
                       <>
                         {access.canViewImage && (
                           <EnvironmentImageStatus
@@ -356,9 +340,7 @@ export function EnvironmentsSettings({
                             variant="ghost"
                             size="icon"
                             onClick={() => handleRebuild(environment)}
-                            disabled={
-                              !environment.prebuildEnabled || !admissionOpen || isTriggering
-                            }
+                            disabled={!environment.prebuildEnabled || isTriggering}
                             title="Rebuild image"
                           >
                             <RefreshIcon

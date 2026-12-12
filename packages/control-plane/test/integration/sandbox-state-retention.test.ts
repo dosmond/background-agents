@@ -711,7 +711,7 @@ describe("sandbox state retention", () => {
     const stub = await servingSession();
     await runInSessionDO(stub, async (instance, durableState) => {
       const provider = snapshotProvider({
-        name: "e2b",
+        name: "persistent-test",
         capabilities: {
           supportsSandboxTimeout: true,
           supportsSnapshots: false,

@@ -21,7 +21,6 @@ on:
       - "packages/preview/**"
       - "packages/sandbox-runtime/**"
       - "packages/sandbox-images/**"
-      - "packages/vercel-infra/**"
       - "packages/shared/**"
       - "packages/slack-bot/**"
       - "packages/web/**"
@@ -95,7 +94,6 @@ jobs:
           npm run test:user-merge-cli
           npm run test:cf-logs-cli
           npm run test:cloudflare-deploy
-          npm run test:base-snapshot-retention
           npm run test:node-version-workflow-contract
 
   test:

@@ -58,22 +58,6 @@ describe("sandbox resource limit drafts", () => {
     });
   });
 
-  it("preserves unsupported caps while editing Vercel requests", () => {
-    const resolved = resolveSandboxSettingsDraft({
-      isGlobal: false,
-      provider: "vercel",
-      ownSettings: { cpuCores: 4, cpuLimitCores: 2, memoryMib: 8192, memoryLimitMib: 4096 },
-      draft: { cpuCores: "8" },
-    });
-    expect(resolved.result).toEqual({
-      settings: {
-        cpuCores: 8,
-        cpuLimitCores: 2,
-        memoryMib: 8192,
-        memoryLimitMib: 4096,
-      },
-    });
-  });
   it("displays inherited caps without pinning them on an unrelated scoped edit", () => {
     const resolved = resolveSandboxSettingsDraft({
       isGlobal: false,
@@ -139,60 +123,6 @@ describe("sandbox resource limit drafts", () => {
       draft: SandboxSettingsDraft;
       provider: "unknown";
     }>().not.toExtend<Options>();
-  });
-
-  it("preserves hidden stored caps without validating them or applying hidden edits", () => {
-    const draft = { cpuLimitCores: "bad", memoryLimitMib: "0", cpuCores: "8" };
-    const resolved = resolveSandboxSettingsDraft({
-      isGlobal: false,
-      ownSettings: { cpuLimitCores: -1, memoryLimitMib: null },
-      baseDefaults: { cpuCores: 4 },
-      draft,
-      provider: "vercel",
-    });
-    expect(resolved.result).toEqual({
-      settings: { cpuCores: 8, cpuLimitCores: -1, memoryLimitMib: null },
-    });
-    expect(resolved.values.cpuLimitCores).toBe("bad");
-    const visibleAgain = resolveSandboxSettingsDraft({
-      isGlobal: false,
-      provider: "modal",
-      draft,
-    });
-    expect(visibleAgain.result.error).toBeDefined();
-  });
-
-  it.each([true, false])("preserves unsupported Daytona fields at global=%s", (isGlobal) => {
-    const ownSettings = {
-      cpuCores: -1,
-      memoryMib: null,
-      cpuLimitCores: -2,
-      memoryLimitMib: null,
-      sandboxTimeoutMs: 1,
-    };
-    const resolved = resolveSandboxSettingsDraft({
-      isGlobal,
-      provider: "daytona",
-      ownSettings,
-      draft: {
-        cpuCores: "bad",
-        memoryMib: "0",
-        cpuLimitCores: INHERIT_SANDBOX_SETTING,
-        memoryLimitMib: "bad",
-        sandboxTimeoutMinutes: "bad",
-        terminalEnabled: true,
-      },
-    });
-    expect(resolved.result.error).toBeUndefined();
-    expect(resolved.result.settings).toMatchObject({ ...ownSettings, terminalEnabled: true });
-    expect(resolved.hasChanges).toBe(true);
-    expect(
-      resolveSandboxSettingsDraft({
-        isGlobal,
-        provider: "daytona",
-        draft: { cpuCores: "bad", cpuLimitCores: "bad", sandboxTimeoutMinutes: "bad" },
-      })
-    ).toMatchObject({ hasChanges: false });
   });
 
   it.each([

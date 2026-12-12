@@ -97,13 +97,5 @@ export function createCloudflareApi({ accountId, apiToken, fetchImpl = fetch }) 
         { method: "DELETE" }
       );
     },
-
-    /** The Worker's active (most recent) deployment: its id and the versions it serves. */
-    async latestDeployment(scriptName) {
-      const body = await request(`/workers/scripts/${encodeURIComponent(scriptName)}/deployments`);
-      const [latest] = body.result.deployments;
-      if (!latest) throw new Error(`Worker ${scriptName} has no deployment.`);
-      return { id: latest.id, versions: latest.versions ?? [] };
-    },
   };
 }

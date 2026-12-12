@@ -57,26 +57,6 @@ moved {
 }
 
 moved {
-  from = module.daytona_infra
-  to   = module.environment.module.daytona_infra
-}
-
-moved {
-  from = module.e2b_infra
-  to   = module.environment.module.e2b_infra
-}
-
-moved {
-  from = module.boat_infra
-  to   = module.environment.module.boat_infra
-}
-
-moved {
-  from = module.vercel_sandbox_infra
-  to   = module.environment.module.vercel_sandbox_infra
-}
-
-moved {
   from = module.github_bot_worker
   to   = module.environment.module.github_bot_worker
 }

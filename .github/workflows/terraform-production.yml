@@ -1,7 +1,7 @@
 name: Terraform Production
 
 # Provisions the production Cloudflare environment (terraform/environments/production):
-# D1, KV, R2, Queues, Worker scripts, Vercel projects and sandbox artifacts.
+# D1, KV, R2, Queues, Worker scripts, Vercel projects and the Modal app.
 # Worker code is deployed by deploy-production.yml, which runs after this workflow
 # completes on main. Path lists are held equal to TERRAFORM_PATHS in
 # scripts/cloudflare-deploy/changes.mjs.
@@ -17,19 +17,9 @@ on:
     paths:
       - "terraform/**"
       - "!terraform/d1/**"
-      - "packages/boat-infra/**"
-      - "packages/daytona-infra/**"
-      - "packages/e2b-infra/**"
       - "packages/modal-infra/**"
       - "packages/sandbox-images/**"
       - "packages/sandbox-runtime/**"
-      - "packages/vercel-infra/**"
-      - "package-lock.json"
-      - "packages/control-plane/scripts/build-vercel-base-snapshot.ts"
-      - "packages/control-plane/src/**"
-      - "packages/shared/package.json"
-      - "packages/shared/src/**"
-      - "packages/shared/tsconfig.json"
       - ".github/workflows/terraform-cloudflare.yml"
       - ".github/workflows/terraform-production.yml"
   pull_request:
@@ -37,19 +27,9 @@ on:
     paths:
       - "terraform/**"
       - "!terraform/d1/**"
-      - "packages/boat-infra/**"
-      - "packages/daytona-infra/**"
-      - "packages/e2b-infra/**"
       - "packages/modal-infra/**"
       - "packages/sandbox-images/**"
       - "packages/sandbox-runtime/**"
-      - "packages/vercel-infra/**"
-      - "package-lock.json"
-      - "packages/control-plane/scripts/build-vercel-base-snapshot.ts"
-      - "packages/control-plane/src/**"
-      - "packages/shared/package.json"
-      - "packages/shared/src/**"
-      - "packages/shared/tsconfig.json"
       - ".github/workflows/terraform-cloudflare.yml"
       - ".github/workflows/terraform-production.yml"
   workflow_dispatch: # Allow manual trigger

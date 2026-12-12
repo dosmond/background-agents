@@ -16,7 +16,7 @@ variables {
   cloudflare_api_token        = "test-cloudflare-token"
   cloudflare_account_id       = "test-account"
   cloudflare_worker_subdomain = "test-account"
-  deployment_name             = "daytona-snapshot-memory-test"
+  deployment_name             = "modal-backends-test"
 
   sandbox_provider   = "modal"
   modal_token_id     = "test-token"
@@ -34,26 +34,18 @@ variables {
 }
 
 
-run "gvisor_uses_shared_modal_infrastructure" {
+run "gvisor_skips_vm_image_build" {
   command = plan
   assert {
-    condition     = local.use_modal_backend && length(module.modal_app) == 1 && length(data.external.modal_source_hash) == 1
-    error_message = "Standard Modal must provision its shared infrastructure."
-  }
-  assert {
-    condition     = !module.modal_app[0].vm_image_build_enabled
+    condition     = !module.modal_app.vm_image_build_enabled
     error_message = "Standard Modal must not request VM image verification."
   }
 }
-run "vm_uses_shared_modal_infrastructure" {
+run "vm_selection_reaches_modal_module" {
   command = plan
   variables { sandbox_provider = "modal-vm" }
   assert {
-    condition     = local.use_modal_backend && length(module.modal_app) == 1 && length(data.external.modal_source_hash) == 1
-    error_message = "Modal VM must provision the same Modal module and credentials."
-  }
-  assert {
-    condition     = module.modal_app[0].vm_image_build_enabled
+    condition     = module.modal_app.vm_image_build_enabled
     error_message = "Modal VM selection must reach the module deployment trigger."
   }
 }

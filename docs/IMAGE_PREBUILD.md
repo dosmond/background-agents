@@ -33,20 +33,10 @@ few minutes of changes.
 
 ## Getting Started
 
-Pre-built images are available when the deployment uses `sandbox_provider = "modal"`,
-`sandbox_provider = "modal-vm"`, `sandbox_provider = "vercel"`, `sandbox_provider = "e2b"`,
-`sandbox_provider = "daytona"`, or `sandbox_provider = "boat"`. The artifact is stored per provider
-as a Modal image, Vercel snapshot, E2B/Daytona snapshot, or Boat saved snapshot. With `modal-vm`,
-the artifact is a Modal image built on the VM backend. Images built under `modal` are not used by
-`modal-vm` sessions. Boat's artifact has its own allowance and snapshot rules — see
-[Boat prebuilds](#boat-prebuilds).
-
-Daytona additionally requires an operator to open admission (`DAYTONA_PREBUILDS_ENABLED`, default
-off) — see [Daytona prebuilds](#daytona-prebuilds) below. While admission is closed the settings
-controls stay visible and say so, and nothing starts a build. Read every "triggers a build"
-statement below as conditional on admission when the deployment is on Daytona: enabling a
-repository, saving an environment, the manual rebuild button and the 30-minute scheduler all record
-intent but start nothing until an operator opens it. On every other provider they are unconditional.
+Pre-built images are available when the deployment uses `sandbox_provider = "modal"` or
+`sandbox_provider = "modal-vm"`. The artifact is stored as a Modal image. With `modal-vm`, the
+artifact is a Modal image built on the VM backend. Images built under `modal` are not used by
+`modal-vm` sessions.
 
 ### Enable for a Repository
 
@@ -124,11 +114,6 @@ required rebuild it finds. Maintenance selects every pending terminal provider b
 artifact, while bounding concurrent cleanup calls. Sessions fall back to the normal startup flow
 while a scope waits for its build.
 
-When changing `sandbox_provider`, keep the previous provider's credentials configured until its
-terminal build-session cleanup backlog reaches zero. Maintenance dispatches cleanup from each row's
-recorded provider, independently of which provider is currently active; removing old credentials
-early leaves those rows pending until the provider's own timeout or credentials are restored.
-
 Builds also trigger immediately, outside the schedule, when:
 
 - You **enable** prebuilds for a repository, or **save** a prebuild-enabled environment
@@ -141,9 +126,7 @@ Builds also trigger immediately, outside the schedule, when:
 - You click the **manual rebuild** button — next to the repository in Settings > Images, or on the
   environment row in Settings > Environments
 
-Only one build runs per scope at a time; a trigger while a build is in flight is a no-op. On a
-Daytona deployment every trigger above — the scheduler included — starts a build only while
-admission is open (see [Daytona prebuilds](#daytona-prebuilds)).
+Only one build runs per scope at a time; a trigger while a build is in flight is a no-op.
 
 ### What Happens During a Build
 
@@ -214,20 +197,16 @@ workspace environment build has no team layer, even when a team session later la
 ([session-target scoping](SECRETS.md#which-secrets-a-session-receives)).
 
 Everything your setup scripts install — dependencies, build artifacts, caches — is captured in the
-image artifact. Depending on the active sandbox provider, this is stored as a Modal image, Vercel
-snapshot, E2B/Daytona snapshot, or Boat saved snapshot (on Boat, caches under `/tmp` and `~/.cache`
-are the exception; see [Boat prebuilds](#boat-prebuilds)).
+image artifact, which is stored as a Modal image.
 
 The configured build timeout covers clone and setup execution. Build sandboxes receive an additional
-ten minutes for callback delivery and snapshot finalization. Because Vercel limits sandbox lifetime
-to 45 minutes, Vercel image-build execution is capped at 35 minutes so that reserve is never lost;
-Modal, E2B, Daytona and Boat continue to honor the configured execution timeout up to the shared
-one-hour limit.
+ten minutes for callback delivery and snapshot finalization. The configured execution timeout is
+honored up to the shared one-hour limit.
 
-Modal follows the same lifecycle as the other providers: the control plane creates a dormant
-sandbox, records its id, starts the runtime, and snapshots it only after the callback has been
-durably accepted. The retired long-running Modal `build_image` function and Modal-side rebuild cron
-have been removed; rebuild evaluation now runs only in the provider-neutral control-plane scheduler.
+On Modal, the control plane creates a dormant sandbox, records its id, starts the runtime, and
+snapshots it only after the callback has been durably accepted. The retired long-running Modal
+`build_image` function and Modal-side rebuild cron have been removed; rebuild evaluation now runs
+only in the provider-neutral control-plane scheduler.
 
 Terraform deploys the Modal app before the control-plane Worker so a one-shot upgrade cannot expose
 the Worker until Modal's provider-session endpoints are available.
@@ -266,154 +245,16 @@ regularly, save it as an environment and enable prebuilds.
 
 ---
 
-## Daytona prebuilds
-
-Daytona builds and boots prebuilt images through the same subsystem as every other provider, with
-two differences that come from how Daytona captures an image.
-
-**Capture is asynchronous, and it reads a stopped sandbox.** Finalization therefore stops the build
-source, waits for it to be stopped, reserves the snapshot's unique name in the build row, submits
-the capture, and then reconciles that name until the snapshot is `active`. Accepting a capture is
-not producing one: a later delivery that finds a reservation only ever reconciles it, so a retry
-cannot produce a second snapshot. The reservation carries a fixed deadline, which no retry extends.
-
-**A capture preserves the container's configuration.** Nothing secret may ride a build sandbox's
-create request, so the source is created dormant and the build is launched afterwards, over the
-sandbox's own stdin, once its id is recorded. Sessions created from the resulting image set every
-boot marker explicitly rather than relying on absence.
-
-### Admission
-
-`DAYTONA_PREBUILDS_ENABLED` (a deploy setting on Cloudflare, an environment variable elsewhere)
-admits **new** Daytona build work. Default off. It gates exactly two things:
-
-- starting a build — manual rebuild, save hook, and the reconciliation cron alike
-- selecting a prebuilt image for a fresh session
-
-Everything else keeps working while it is closed: build callbacks are accepted, finalization runs,
-status is readable, and sources and snapshots are reclaimed. Closing admission is therefore the
-rollback control, and it never strands a provider resource. Per-scope toggles are unaffected — they
-record what an operator wants, and admission decides whether the deployment acts on it.
-
-### Verification gates
-
-Nothing here is a claim that Daytona prebuilds are proven against a live deployment. These gates
-must pass against the actual organization, target and container class before an operator opens
-admission:
-
-- **G0 — SDK baseline.** The pinned Daytona SDK builds, verifies and publishes a base snapshot.
-- **G1 — Provider support.** The deployment permits stopped-container capture, snapshot activation
-  and deletion, process-session stdin, and the hard TTL a build source needs.
-- **G2 — Startup and secrets.** A dormant source composes nothing before it is launched; the launch
-  context reaches the build through process memory only — not container metadata, provider logs, or
-  any captureable file; a consumer session runs one ordinary runtime with fresh credentials.
-- **G3 — Durable lifecycle.** Acceptance never publishes ready; uncertain creates and captures
-  retain their identity; retries never recreate; late resources and asynchronous deletion keep their
-  cleanup handles.
-- **G4 — Both scopes.** A repository build and a multi-repository environment build each produce an
-  artifact that launches two independent sessions after the source is deleted.
-- **G5 — Session safety.** Base fallback, partial-create compensation, inactive-snapshot handling,
-  and stop/resume of a prebuilt session all behave.
-- **G6 — Operations.** Permissions, paused-state UI, admission across every trigger path, both web
-  platforms, historical-provider cleanup credentials, migrations and jobs on both hosts.
-- **G7 — Practical benefit.** Measured startup improvement, and capture/storage/concurrency budgets
-  that hold under the expected backlog.
-
-### Credential trust boundary
+## Credential trust boundary
 
 Open-Inspect's own plumbing never persists build credentials into an image: the callback token stays
 in memory, the clone token and scope secrets reach only the build process and its children, and none
-of them are written to the container's configuration or to a file. Boat is the one provider where
-the build's env takes a file on the way in: a Boat snapshot inherits a sandbox's create-time env, so
-the env is written under `/tmp` only after the sandbox is private and bound, the launcher reads it
-once and removes it, and `/tmp` is never part of a Boat snapshot, so it reaches no image either (see
-[Boat prebuilds](#boat-prebuilds)).
+of them are written to the container's configuration or to a file.
 
 A repository's `.openinspect/setup.sh` is trusted code that runs with those secrets in its
 environment. It can write them into a dependency, a cache, or any file it likes, and the capture has
 no way to detect or strip them. Treat a scope's prebuilt image as no less sensitive than the scope's
 own secrets. See [Secrets Management](SECRETS.md#secrets-and-prebuilt-images).
-
-### Runbook
-
-| Symptom                                               | What it means                                                  | What to do                                                                                                                                                                                                                                               |
-| ----------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Callback accepted, build stays `building`             | Finalization has not settled the capture yet.                  | Check for `image_build.finalize` job retries. A pending capture republishes itself with a fresh delivery budget; the reservation's fixed deadline ends it either way.                                                                                    |
-| Snapshot lookup 404s after capture                    | The snapshot record is not published yet.                      | Nothing. The reserved name is polled until it appears, the deadline passes, or the build fails — no second capture is submitted. After a failure the reference is kept, and a 404 only retires it once the source's hard lifetime has certainly elapsed. |
-| Snapshot `error` / `build_failed`                     | The capture failed provider-side.                              | The build fails with a sanitized reason and keeps its operation reference; maintenance reclaims whatever the name produced.                                                                                                                              |
-| Snapshot `inactive` at spawn                          | Cold storage, not corruption.                                  | The spawn activates it and waits briefly. If the budget runs out first, that spawn fails transiently **without** retiring the image, and the next one uses it once the activation lands.                                                                 |
-| Snapshot `removing`                                   | Deletion is in progress.                                       | The obligation stays pending; the next maintenance pass confirms it is gone.                                                                                                                                                                             |
-| Build source lifetime exhausted                       | The source's hard TTL ended before finalization.               | The build fails. Check whether the scope's build timeout plus the finalization reserve fits the account's TTL ceiling.                                                                                                                                   |
-| `image_build.source_intent_unresolved`                | A create whose response was lost may have left a sandbox.      | Maintenance looks it up by its reserved name each tick. It is only written off once the source's hard lifetime has certainly elapsed.                                                                                                                    |
-| `image_build.operation_unresolved` older than 6 hours | A reserved capture has not settled and is not being reclaimed. | Investigate provider-side. Verify ownership labels before deleting anything by hand: a resource is this build's only when its labels (or a snapshot's `sourceSandboxId`) say so.                                                                         |
-| Cleanup backlog after a provider switch               | Rows dispatch cleanup from their own recorded provider.        | Keep `daytona_api_key` and `daytona_api_url` configured until the backlog drains. The base snapshot is not needed for cleanup.                                                                                                                           |
-
----
-
-## Boat prebuilds
-
-On Boat a prebuilt image is a **saved snapshot**: a standalone copy of the build sandbox's disk,
-saved under a name derived from the build (`oi-img-<scope>-<digest>`). A session deploys from it
-exactly as it deploys from the deployment's base snapshot, with its own env, and the runtime syncs
-the checkout and skips `setup.sh`.
-
-Finalization archives the build sandbox (the same stop an idle session gets), saves the archived
-disk under the image name, and waits for Boat to report the snapshot `ready`; the build sandbox is
-then deleted. The name is fixed per build, and Boat replaces rather than duplicates a snapshot saved
-under an existing name, so a retried finalization can never leave a second artifact behind.
-Superseded images are deleted by the same reaper as on every other provider.
-
-Things to know:
-
-- **Allowance.** Boat includes a fixed number of saved snapshots per account or organization wallet
-  and bills each one beyond that monthly. The deployed and retained rollback bases count, as does
-  every ready image plus, briefly, the image a rebuild is replacing. After switching the Worker,
-  Terraform [prunes superseded bases](./BOAT_SANDBOX_PROVIDER.md#base-snapshot-pruning), retaining
-  the deployed base and its confirmed deployment predecessor, not the newest artifact. Cleanup skips
-  when history cannot establish a predecessor and leaves `saving` snapshots, manual names and
-  prebuilt images untouched. The `oi-img` namespace is reserved and rejected as a base prefix.
-  Deleting a source base does not affect existing sandboxes or prebuilt images. A save past the
-  allowance with no credit fails the build with Boat's `credit_required` reason. Operators can
-  remove unrelated unused manual snapshots or add credit, then rebuild.
-- **What the image keeps.** A saved snapshot follows Boat's snapshot rules: `/home` (the workspace
-  with every clone and everything `setup.sh` put there) and changes under `/etc`, `/usr`, `/opt`,
-  `/var`, `/root` and `/srv` are saved; `/tmp` and `~/.cache` are not. A setup script that warms a
-  cache under `~/.cache` (pip, uv, Playwright browsers) does not carry it into the image — point
-  such caches somewhere under the workspace instead. OpenCode's refreshed
-  [model catalog](#model-catalog) lives under `~/.cache` too, so sessions from a Boat image resolve
-  models from the pinned binary's catalog until OpenCode's own background refresh lands.
-- **Build state stays out of the image.** The Boat launcher keeps an image build's lock, log and
-  runtime state under `/tmp`, so the saved disk carries the workspace and nothing of the build that
-  produced it; a session's first boot from the image creates its own state under
-  `/home/user/.openinspect`.
-- **The build's env never reaches the image.** Boat keeps a sandbox's create-time env as the default
-  env for a deploy from a snapshot saved from it, so a build sandbox is created with the boot
-  markers alone. Its env — the repository set, the clone token, the scope's secrets, the callback
-  contract — is written to a file under `/tmp` once the sandbox is private and bound to the build;
-  the launcher reads the file once and removes it, and `/tmp` is never part of a snapshot. A session
-  deployed from the image always gets its own env. Treat a scope's image as no less sensitive than
-  the scope's secrets all the same: its filesystem holds whatever `setup.sh` wrote, as the
-  [credential trust boundary](#credential-trust-boundary) already requires.
-- **Organization sandboxes.** A build sandbox is created private, exactly as a session sandbox is:
-  Boat sets the visibility before the sandbox has a machine, so nothing of the build ever reaches a
-  shared sandbox ([Boat provider guide](./BOAT_SANDBOX_PROVIDER.md#billing-to-an-organization)).
-- **Build machine.** The build runs on the machine size the scope's CPU and memory settings select,
-  the same size its sessions get, so `setup.sh` has at build time the memory it will have at
-  runtime.
-- **A create whose response is lost** is repeated under the same idempotency key, and Boat answers
-  with the first sandbox. Should every attempt lose its response, the sandbox holds nothing of the
-  build (its env never arrived), stops by itself at its TTL, and Boat deletes its data 14 days
-  later. The create names the sandbox, but nothing looks a sandbox up by that name to reclaim it
-  sooner.
-- **Starts.** Each build spends one Boat sandbox start against the plan's start limits; the save and
-  the deploys from the image spend none beyond each session's own.
-
-| Symptom                                                 | What it means                                                  | What to do                                                                                                                                 |
-| ------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Build fails with `credit_required`                      | The account is at its saved-snapshot allowance with no credit. | Delete saved snapshots nothing deploys from (`DELETE /saved-snapshots/{name}` or the Boat CLI), or add credit, then rebuild.               |
-| Callback accepted, build stays `building` for minutes   | The save is still `saving`, or the source is still archiving.  | Nothing; finalization re-polls the reserved name. It fails the build only past the save's fixed deadline, and then reclaims the name.      |
-| `image_build.operation_unresolved` naming an `oi-img-*` | A reserved save never settled and maintenance keeps asking.    | Check the name in the Boat dashboard; a `failed` or `ready` snapshot under it is deleted by maintenance on its next pass.                  |
-| Cleanup backlog after a provider switch                 | Rows dispatch cleanup from their own recorded provider.        | Keep `boat_api_key` (with `boat_api_url` and `boat_org`) configured until the backlog drains. The base snapshot is not needed for cleanup. |
 
 ---
 

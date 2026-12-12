@@ -3,7 +3,6 @@ import { createModalClient, type ModalClient } from "../client";
 import { SandboxLaunchRejectedError } from "../provider";
 import { ModalSandboxProvider } from "./modal-provider";
 import { scmCloneIdentity } from "../sandbox-env";
-import { resolveSandboxDashboardUrl } from "../../session/sandbox-access";
 
 const scmIdentity = scmCloneIdentity("github");
 const config = {
@@ -412,14 +411,5 @@ describe("distinct Modal backend identities", () => {
         reason: "checkpoint",
       })
     ).rejects.toThrow("did not confirm source retention");
-  });
-
-  it.each(["modal", "modal-vm"])("keeps dashboard links for %s", (backend) => {
-    expect(
-      resolveSandboxDashboardUrl(
-        { sandboxProvider: backend, modalWorkspace: "acme", modalEnvironment: "main" },
-        "sb-1"
-      )
-    ).toContain("sandboxId=sb-1");
   });
 });

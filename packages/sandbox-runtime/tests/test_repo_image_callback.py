@@ -43,7 +43,7 @@ def test_from_env_rejects_partial_configuration(monkeypatch):
     monkeypatch.delenv(CALLBACK_URL_ENV, raising=False)
     monkeypatch.setenv(FAILURE_CALLBACK_URL_ENV, "https://cp.test/repo-images/build-failed")
     monkeypatch.setenv(CALLBACK_TOKEN_ENV, "callback-token")
-    monkeypatch.setenv(PROVIDER_SESSION_ID_ENV, "vercel-session-1")
+    monkeypatch.setenv(PROVIDER_SESSION_ID_ENV, "provider-session-1")
 
     with pytest.raises(RepoImageCallbackMisconfigured):
         RepoImageBuildCallback.from_env(logger)
@@ -56,7 +56,7 @@ def test_from_env_rejects_missing_failure_callback_url(monkeypatch):
     monkeypatch.setenv(CALLBACK_URL_ENV, "https://cp.test/repo-images/build-complete")
     monkeypatch.delenv(FAILURE_CALLBACK_URL_ENV, raising=False)
     monkeypatch.setenv(CALLBACK_TOKEN_ENV, "callback-token")
-    monkeypatch.setenv(PROVIDER_SESSION_ID_ENV, "vercel-session-1")
+    monkeypatch.setenv(PROVIDER_SESSION_ID_ENV, "provider-session-1")
 
     with pytest.raises(RepoImageCallbackMisconfigured):
         RepoImageBuildCallback.from_env(logger)
@@ -85,13 +85,13 @@ def test_from_env_reads_both_callback_urls(monkeypatch):
     monkeypatch.setenv(CALLBACK_URL_ENV, "https://cp.test/repo-images/build-complete")
     monkeypatch.setenv(FAILURE_CALLBACK_URL_ENV, "https://cp.test/repo-images/build-failed")
     monkeypatch.setenv(CALLBACK_TOKEN_ENV, "callback-token")
-    monkeypatch.setenv(PROVIDER_SESSION_ID_ENV, "vercel-session-1")
+    monkeypatch.setenv(PROVIDER_SESSION_ID_ENV, "provider-session-1")
 
     reporter = RepoImageBuildCallback.from_env()
     assert reporter is not None
     assert reporter.callback_url == "https://cp.test/repo-images/build-complete"
     assert reporter.failure_callback_url == "https://cp.test/repo-images/build-failed"
-    assert reporter.provider_session_id == "vercel-session-1"
+    assert reporter.provider_session_id == "provider-session-1"
 
 
 @pytest.mark.asyncio
@@ -109,7 +109,7 @@ async def test_report_success_posts_authenticated_payload(monkeypatch):
         callback_url="https://cp.test/repo-images/build-complete",
         failure_callback_url="https://cp.test/repo-images/build-failed",
         token="callback-token",
-        provider_session_id="vercel-session-1",
+        provider_session_id="provider-session-1",
         logger=MagicMock(),
     )
 
@@ -130,7 +130,7 @@ async def test_report_success_posts_authenticated_payload(monkeypatch):
         "build_duration_seconds": 12.346,
         "repository_shas": [{"repoOwner": "acme", "repoName": "web", "baseSha": "abc123"}],
         "runtime_version": "v99-test",
-        "provider_session_id": "vercel-session-1",
+        "provider_session_id": "provider-session-1",
     }
 
 
@@ -148,7 +148,7 @@ async def test_report_failure_posts_to_failed_endpoint_and_truncates_error(monke
         callback_url="https://cp.test/repo-images/build-complete",
         failure_callback_url="https://cp.test/repo-images/build-failed",
         token="callback-token",
-        provider_session_id="vercel-session-1",
+        provider_session_id="provider-session-1",
         logger=MagicMock(),
     )
 
@@ -158,7 +158,7 @@ async def test_report_failure_posts_to_failed_endpoint_and_truncates_error(monke
     assert json.loads(requests[0].content) == {
         "build_id": "build-1",
         "error": "x" * 500,
-        "provider_session_id": "vercel-session-1",
+        "provider_session_id": "provider-session-1",
     }
 
 
@@ -180,7 +180,7 @@ async def test_retries_transient_callback_failures(monkeypatch):
         callback_url="https://cp.test/repo-images/build-complete",
         failure_callback_url="https://cp.test/repo-images/build-failed",
         token="callback-token",
-        provider_session_id="vercel-session-1",
+        provider_session_id="provider-session-1",
         logger=MagicMock(),
     )
 

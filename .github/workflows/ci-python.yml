@@ -9,14 +9,9 @@ on:
       - ".github/workflows/ci-python.yml"
       - ".nvmrc"
       - "packages/control-plane/src/image-builds/timeouts.ts"
-      - "packages/daytona-infra/**"
-      - "packages/e2b-infra/**"
-      - "packages/boat-infra/**"
-      - "packages/ec2-infra/**"
       - "packages/modal-infra/**"
       - "packages/sandbox-runtime/**"
       - "packages/sandbox-images/**"
-      - "packages/vercel-infra/**"
       - "packages/shared/src/types/integrations.ts"
       - "ruff.toml"
       - "terraform/modules/cloudflare-environment/modal.tf"
@@ -86,10 +81,10 @@ jobs:
           pip install -e "packages/modal-infra[dev]"
 
       - name: Run Ruff linter
-        run: ruff check packages/modal-infra/ packages/e2b-infra/ packages/daytona-infra/ packages/boat-infra/ packages/ec2-infra/ packages/sandbox-images/
+        run: ruff check packages/modal-infra/ packages/sandbox-images/
 
       - name: Run Ruff formatter check
-        run: ruff format --check packages/modal-infra/ packages/e2b-infra/ packages/daytona-infra/ packages/boat-infra/ packages/ec2-infra/ packages/sandbox-images/
+        run: ruff format --check packages/modal-infra/ packages/sandbox-images/
 
   typecheck-python:
     name: TypeCheck (Python)

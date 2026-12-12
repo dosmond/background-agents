@@ -177,16 +177,16 @@ describe("ImageBuildStore finalization state", () => {
     await store.registerBuild({
       id: "build-failed",
       scope: environmentScope(environmentId),
-      provider: "vercel",
+      provider: "modal-vm",
       repositoriesFingerprint: "fingerprint-1",
       callbackTokenHash: "token-hash",
       callbackTokenExpiresAt: now + 60_000,
     });
-    await store.bindProviderSession("build-failed", "vercel", "session-failed");
+    await store.bindProviderSession("build-failed", "modal-vm", "session-failed");
 
     const failure = {
       buildId: "build-failed",
-      provider: "vercel" as const,
+      provider: "modal-vm" as const,
       providerSessionId: "session-failed",
       tokenHash: "token-hash",
       completionHash: "failure-hash",
@@ -432,10 +432,10 @@ describe("ImageBuildStore finalization state", () => {
       await store.registerBuild({
         id,
         scope,
-        provider: "vercel",
+        provider: "modal-vm",
         repositoriesFingerprint: `failed-${index}`,
       });
-      await store.markBuildFailed(id, "vercel", "failed");
+      await store.markBuildFailed(id, "modal-vm", "failed");
       await env.DB.prepare("UPDATE image_builds SET created_at = ? WHERE id = ?")
         .bind(100 + index, id)
         .run();
@@ -564,7 +564,7 @@ describe("ImageBuildStore finalization state", () => {
 
 describe("ImageBuildStore asynchronous provider operations", () => {
   // The columns are provider-neutral: any adapter whose provider finishes an
-  // artifact operation after accepting it uses them. Daytona is the first.
+  // artifact operation after accepting it uses them.
 
   beforeEach(cleanD1Tables);
 
@@ -634,7 +634,7 @@ describe("ImageBuildStore asynchronous provider operations", () => {
     ["a stale lease", { leaseToken: "lease-2" }],
     ["a stale completion", { completionHash: "other-hash" }],
     ["another provider session", { providerSessionId: "session-2" }],
-    ["another provider", { provider: "vercel" as const }],
+    ["another provider", { provider: "modal-vm" as const }],
   ])("refuses a reservation from %s", async (_name, overrides) => {
     const { store } = await leasedBuild();
 

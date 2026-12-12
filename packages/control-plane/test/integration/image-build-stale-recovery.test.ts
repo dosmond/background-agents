@@ -82,7 +82,7 @@ describe("lazy trigger-time stale recovery over real D1", () => {
       id: "lazy-other-provider",
       environmentId,
       status: "building",
-      provider: "vercel",
+      provider: "modal-vm",
       createdAt: TWO_HOURS_AGO(),
     });
 

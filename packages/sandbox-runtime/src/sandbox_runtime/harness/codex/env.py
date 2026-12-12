@@ -14,7 +14,7 @@ from ..base import HarnessStartError
 
 CODEX_VERSION = "0.170.0"
 # The image's pinned install, never a /usr/local/bin link: a substrate may
-# re-link its own coding agents there at boot (Boat does).
+# re-link its own coding agents there at boot.
 CODEX_BINARY = "/opt/openinspect/codex/bin/codex"
 # The parent thread plus three concurrent sub-agents.
 MAX_AGENT_THREADS = 4

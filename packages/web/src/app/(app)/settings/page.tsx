@@ -11,7 +11,6 @@ import {
 } from "@/components/settings/settings-nav";
 import { SettingsMobileHeader } from "@/components/settings/settings-mobile-header";
 import { useSettingsIsMobile } from "@/components/settings/settings-viewport-context";
-import { supportsRepoImages } from "@/lib/sandbox-provider";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
 import { useMeTeams } from "@/hooks/use-teams";
 import {
@@ -26,17 +25,11 @@ function SettingsPageContent() {
   const searchParams = useSearchParams();
   const rawTabParam = searchParams.get("tab");
   const tabParam = normalizeSettingsTab(rawTabParam);
-  const repoImagesEnabled = supportsRepoImages();
   const isMobile = useSettingsIsMobile();
   const { hasPermission, loading } = useCurrentUserAuthorization();
   const { teams, loading: teamsLoading } = useMeTeams();
   const canEditTeam = teams.some((team) => team.capabilities?.canEditMetadata === true);
-  const initialCategory = resolveSettingsCategory(
-    tabParam,
-    repoImagesEnabled,
-    hasPermission,
-    canEditTeam
-  );
+  const initialCategory = resolveSettingsCategory(tabParam, hasPermission, canEditTeam);
   const [activeCategory, setActiveCategoryRaw] = useState<SettingsCategory>(initialCategory);
 
   function selectCategory(category: SettingsCategory, trigger: HTMLButtonElement) {
@@ -56,7 +49,7 @@ function SettingsPageContent() {
     }
   }
   const [mobileView, setMobileView] = useState<"list" | "detail">(
-    isSettingsCategory(tabParam, repoImagesEnabled) ? "detail" : "list"
+    isSettingsCategory(tabParam) ? "detail" : "list"
   );
   const mobileListHeadingRef = useRef<HTMLHeadingElement>(null);
   const mobileDetailHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -92,8 +85,8 @@ function SettingsPageContent() {
       const requestedCategory = normalizeSettingsTab(
         new URLSearchParams(window.location.search).get("tab")
       );
-      const nextCategory = isSettingsCategory(requestedCategory, repoImagesEnabled)
-        ? resolveSettingsCategory(requestedCategory, repoImagesEnabled, hasPermission, canEditTeam)
+      const nextCategory = isSettingsCategory(requestedCategory)
+        ? resolveSettingsCategory(requestedCategory, hasPermission, canEditTeam)
         : null;
       if (nextCategory) {
         setActiveCategoryRaw(nextCategory);
@@ -112,7 +105,7 @@ function SettingsPageContent() {
     };
     window.addEventListener("popstate", syncFromHistory);
     return () => window.removeEventListener("popstate", syncFromHistory);
-  }, [canEditTeam, hasPermission, isMobile, repoImagesEnabled]);
+  }, [canEditTeam, hasPermission, isMobile]);
 
   // Rewrite a renamed tab id in the address bar so the canonical URL is shared and bookmarked.
   useEffect(() => {
@@ -123,29 +116,20 @@ function SettingsPageContent() {
 
   // Sync state when searchParams change via client-side navigation
   useEffect(() => {
-    if (isSettingsCategory(tabParam, repoImagesEnabled)) {
-      setActiveCategoryRaw(
-        resolveSettingsCategory(tabParam, repoImagesEnabled, hasPermission, canEditTeam)
-      );
+    if (isSettingsCategory(tabParam)) {
+      setActiveCategoryRaw(resolveSettingsCategory(tabParam, hasPermission, canEditTeam));
       setMobileView("detail");
       return;
     }
 
     if (!isMobile || !mobileTriggerRef.current) {
-      setActiveCategoryRaw(
-        resolveSettingsCategory(null, repoImagesEnabled, hasPermission, canEditTeam)
-      );
+      setActiveCategoryRaw(resolveSettingsCategory(null, hasPermission, canEditTeam));
     }
     setMobileView("list");
-  }, [hasPermission, canEditTeam, isMobile, repoImagesEnabled, tabParam]);
+  }, [hasPermission, canEditTeam, isMobile, tabParam]);
 
   if (loading || (tabParam === "teams" && teamsLoading)) return null;
-  const renderedCategory = resolveSettingsCategory(
-    activeCategory,
-    repoImagesEnabled,
-    hasPermission,
-    canEditTeam
-  );
+  const renderedCategory = resolveSettingsCategory(activeCategory, hasPermission, canEditTeam);
   const ActivePanel = getSettingsPanel(renderedCategory);
   const content = (
     <Suspense fallback={null}>

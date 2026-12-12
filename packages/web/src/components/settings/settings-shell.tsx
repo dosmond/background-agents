@@ -3,7 +3,6 @@
 import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MOBILE_BREAKPOINT, useMediaQuerySnapshot } from "@/hooks/use-media-query";
-import { supportsRepoImages } from "@/lib/sandbox-provider";
 import { SettingsViewportProvider } from "@/components/settings/settings-viewport-context";
 import { SettingsNav } from "@/components/settings/settings-nav";
 import { AppFrame, AppTitleBar } from "@/components/app-shell";
@@ -44,12 +43,7 @@ function SettingsShellContent({ children }: { children: React.ReactNode }) {
     : pathname.startsWith("/settings/teams/")
       ? "teams"
       : tab;
-  const activeCategory = resolveSettingsCategory(
-    requestedCategory,
-    supportsRepoImages(),
-    hasPermission,
-    canEditTeam
-  );
+  const activeCategory = resolveSettingsCategory(requestedCategory, hasPermission, canEditTeam);
   const categoryRedirectRequired =
     requestedCategory !== null && activeCategory !== requestedCategory;
   const teamLookupFailed =

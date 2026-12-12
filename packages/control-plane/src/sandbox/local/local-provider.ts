@@ -16,12 +16,7 @@ import {
   type StopConfig,
   type StopResult,
 } from "../provider";
-import {
-  buildSandboxEnvVars,
-  DEFERRED_START_ENV_VAR,
-  IMAGE_BUILD_MODE_ENV_VAR,
-  scmCloneIdentity,
-} from "../sandbox-env";
+import { buildSandboxEnvVars, IMAGE_BUILD_MODE_ENV_VAR, scmCloneIdentity } from "../sandbox-env";
 import { resolveSandboxPortPlan } from "../providers/port-resolution";
 import { LocalSandboxHostStore } from "./host-store";
 
@@ -52,8 +47,7 @@ export const LOCAL_HOST_OFFLINE_MESSAGE =
  * Runs a session's sandbox on its owner's computer, through the desktop app.
  *
  * The control plane cannot reach the computer, so a launch is a request the desktop app collects
- * when it next checks in (`LocalSandboxHostStore`). Like an EC2 instance, the computer then
- * redeems a one-time bootstrap token for the session's environment and starts the runtime, which
+ * when it next checks in (`LocalSandboxHostStore`). The computer then redeems a one-time bootstrap token for the session's environment and starts the runtime, which
  * connects back over the session WebSocket as any sandbox does. There are no snapshots: a stopped
  * session starts afresh the next time it is prompted.
  */
@@ -164,7 +158,6 @@ export class LocalSandboxProvider implements SandboxProvider {
       emitDisabledTerminalEnv: true,
     });
     Object.assign(envVars, {
-      [DEFERRED_START_ENV_VAR]: "false",
       [IMAGE_BUILD_MODE_ENV_VAR]: "false",
       RESTORED_FROM_SNAPSHOT: "false",
       FROM_REPO_IMAGE: "false",

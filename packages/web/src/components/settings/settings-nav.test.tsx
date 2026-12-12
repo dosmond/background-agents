@@ -20,13 +20,8 @@ expect.extend(matchers);
 
 const mocks = vi.hoisted(() => ({
   isMobile: false,
-  repoImagesEnabled: true,
   allowedPermissions: null as Set<string> | null,
   canEditTeam: false,
-}));
-
-vi.mock("@/lib/sandbox-provider", () => ({
-  supportsRepoImages: () => mocks.repoImagesEnabled,
 }));
 
 vi.mock("@/hooks/use-current-user-authorization", () => ({
@@ -46,7 +41,6 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   mocks.isMobile = false;
-  mocks.repoImagesEnabled = true;
   mocks.allowedPermissions = null;
   mocks.canEditTeam = false;
 });
@@ -145,17 +139,13 @@ describe("SettingsNav", () => {
   it("resolves defaults and deep links to an authorized category", () => {
     const hasNoWorkspacePermissions = () => false;
 
-    expect(resolveSettingsCategory(null, true, hasNoWorkspacePermissions)).toBe("appearance");
-    expect(resolveSettingsCategory("secrets", true, hasNoWorkspacePermissions)).toBe("appearance");
-    expect(resolveSettingsCategory("mcp-connections", true, hasNoWorkspacePermissions)).toBe(
+    expect(resolveSettingsCategory(null, hasNoWorkspacePermissions)).toBe("appearance");
+    expect(resolveSettingsCategory("secrets", hasNoWorkspacePermissions)).toBe("appearance");
+    expect(resolveSettingsCategory("mcp-connections", hasNoWorkspacePermissions)).toBe(
       "mcp-connections"
     );
     expect(
-      resolveSettingsCategory(
-        "environments",
-        true,
-        (permission) => permission === "environments.read"
-      )
+      resolveSettingsCategory("environments", (permission) => permission === "environments.read")
     ).toBe("environments");
   });
 
@@ -198,13 +188,6 @@ describe("SettingsNav", () => {
       "focus-visible:ring-2"
     );
     expect(screen.getByRole("button", { name: "Appearance" })).toHaveClass("focus-visible:ring-2");
-  });
-
-  it("hides image settings when the sandbox provider does not support them", () => {
-    mocks.repoImagesEnabled = false;
-    renderSettingsNav({ activeCategory: "secrets" });
-
-    expect(screen.queryByRole("button", { name: "Images" })).not.toBeInTheDocument();
   });
 
   it("hides settings that require unavailable permissions", () => {

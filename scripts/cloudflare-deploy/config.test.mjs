@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import test from "node:test";
 
 import {
@@ -9,7 +8,6 @@ import {
   planWorkers,
   readSettings,
   requiredKvTitles,
-  sandboxArtifactName,
   secretActions,
 } from "./config.mjs";
 
@@ -32,8 +30,6 @@ const BASE = Object.freeze({
   SLACK_SIGNING_SECRET: "signing",
 });
 
-const HASH = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
 function settings(overrides = {}) {
   return readSettings({ ...BASE, ...overrides });
 }
@@ -43,7 +39,6 @@ function resources(s, extra = {}) {
     kvIds: Object.fromEntries(requiredKvTitles(s).map((title) => [title, `id-${title}`])),
     d1DatabaseId: "d1-id",
     controlPlaneMigrationTag: null,
-    sandboxHash: HASH,
     ...extra,
   };
 }
@@ -408,87 +403,12 @@ test("security secrets are validated", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Sandbox artifacts (named exactly as the Terraform modules name them)
+// Sandbox provider
 // ---------------------------------------------------------------------------
-
-test("Daytona binds the Terraform-built snapshot and keeps retained credentials", () => {
-  const vars = worker(
-    plan({
-      SANDBOX_PROVIDER: "daytona",
-      DAYTONA_API_URL: "https://app.daytona.io/api",
-      DAYTONA_API_KEY: "k",
-      DAYTONA_BASE_SNAPSHOT: "openinspect-base",
-    }),
-    "control-plane"
-  ).wrangler.vars;
-  assert.equal(vars.DAYTONA_BASE_SNAPSHOT, "openinspect-base-m2-0123456789abcdef");
-  const retained = worker(plan({ DAYTONA_API_URL: "u", DAYTONA_API_KEY: "k" }), "control-plane");
-  assert.equal(retained.wrangler.vars.DAYTONA_API_URL, "u");
-  assert.equal(retained.wrangler.vars.DAYTONA_BASE_SNAPSHOT, undefined);
-  assert.equal(secretActions(retained).upload.DAYTONA_API_KEY, "k");
-  rejects({ DAYTONA_API_KEY: "k" }, /DAYTONA_API_URL must be set whenever/);
-});
-
-test("Boat binds the snapshot named by boat-infra", () => {
-  const s = settings({
-    SANDBOX_PROVIDER: "boat",
-    BOAT_API_KEY: "b",
-    BOAT_BASE_SNAPSHOT: "open-inspect",
-  });
-  assert.equal(sandboxArtifactName(s, HASH), "open-inspect-0123456789abcdef");
-  rejects(
-    { SANDBOX_PROVIDER: "boat", BOAT_API_KEY: "b", BOAT_BASE_SNAPSHOT: "oi-img-x" },
-    /BOAT_BASE_SNAPSHOT/
-  );
-  rejects(
-    {
-      SANDBOX_PROVIDER: "boat",
-      BOAT_API_KEY: "b",
-      BOAT_BASE_SNAPSHOT: "x",
-      BOAT_SANDBOX_TYPE: "huge",
-    },
-    /BOAT_SANDBOX_TYPE/
-  );
-});
-
-test("E2B binds the template alias Terraform builds", () => {
-  const s = settings({
-    SANDBOX_PROVIDER: "e2b",
-    E2B_API_KEY: "e",
-    E2B_TEMPLATE_ID: "open-inspect-sandbox",
-  });
-  const expected = createHash("sha256").update(`${HASH}:2:4096`).digest("hex").slice(0, 16);
-  assert.equal(sandboxArtifactName(s, HASH), `open-inspect-sandbox-${expected}`);
-});
-
-test("Vercel binds the managed snapshot name or the manual override", () => {
-  const managed = worker(
-    plan({
-      SANDBOX_PROVIDER: "vercel",
-      VERCEL_SANDBOX_TOKEN: "t",
-      VERCEL_SANDBOX_PROJECT_ID: "prj",
-    }),
-    "control-plane"
-  ).wrangler.vars;
-  assert.equal(managed.VERCEL_BASE_SNAPSHOT_NAME, "openinspect-base-0123456789abcdef");
-  const manual = worker(
-    plan(
-      {
-        SANDBOX_PROVIDER: "vercel",
-        VERCEL_SANDBOX_TOKEN: "t",
-        VERCEL_SANDBOX_PROJECT_ID: "prj",
-        VERCEL_BASE_SNAPSHOT_ID: "snap",
-      },
-      { sandboxHash: null }
-    ),
-    "control-plane"
-  ).wrangler.vars;
-  assert.equal(manual.VERCEL_BASE_SNAPSHOT_ID, "snap");
-  assert.equal(manual.VERCEL_BASE_SNAPSHOT_NAME, undefined);
-});
 
 test("Modal requires its runtime credentials", () => {
   rejects({ MODAL_API_SECRET: "" }, /MODAL_API_SECRET must be set/);
+  rejects({ SANDBOX_PROVIDER: "daytona" }, /SANDBOX_PROVIDER must be one of modal, modal-vm/);
 });
 
 // ---------------------------------------------------------------------------

@@ -242,10 +242,7 @@ describe("team secrets routes", () => {
         id: "team-ready-image",
       });
 
-      const response = await request(path(method), mutationInit(method), "on", {
-        SANDBOX_PROVIDER: "daytona",
-        DAYTONA_PREBUILDS_ENABLED: "false",
-      });
+      const response = await request(path(method), mutationInit(method), "on");
 
       expect(response.status).toBe(200);
       expect(await images.getLatestReadyForSpawn(scope, "modal")).toBeNull();

@@ -70,7 +70,7 @@ function tokenHeaders(token: string): Record<string, string> {
 }
 
 /**
- * The Vercel shape: a row whose internal columns all carry real
+ * The full shape: a row whose internal columns all carry real
  * values (Modal rows keep a token hash but never bind a provider session).
  * If a status read leaks columns, this is the row that exposes a live
  * callback-token hash and provider ids.
@@ -88,9 +88,9 @@ async function seedRowWithInternalColumns(scope: ImageBuildScope, id: string): P
       id,
       scope.kind,
       scope.id,
-      "vercel",
-      "vercel-image-secret",
-      "vercel-session-secret",
+      "modal-vm",
+      "vm-image-secret",
+      "vm-session-secret",
       "callback-token-hash-secret",
       Date.now() + 60_000,
       null,
@@ -110,12 +110,12 @@ async function seedRowWithInternalColumns(scope: ImageBuildScope, id: string): P
  * resolver answers enablement (and entity existence), then the store serves
  * the plain row read.
  */
-async function selectScopeForSpawn(scope: ImageBuildScope, provider: "modal" | "vercel") {
+async function selectScopeForSpawn(scope: ImageBuildScope, provider: "modal" | "modal-vm") {
   if (!(await resolveScopeEnabled(env.DB, scope))) return null;
   return new ImageBuildStore(env.DB).getLatestReadyForSpawn(scope, provider);
 }
 
-async function selectForSpawn(environmentId: string, provider: "modal" | "vercel") {
+async function selectForSpawn(environmentId: string, provider: "modal" | "modal-vm") {
   return selectScopeForSpawn(environmentScope(environmentId), provider);
 }
 
@@ -292,11 +292,11 @@ describe("Image builds", () => {
         createdAt: now,
       });
       await seedImageRow({
-        id: "sp-vercel",
+        id: "sp-vm",
         environmentId,
         status: "ready",
-        provider: "vercel",
-        providerImageId: "im-vercel",
+        provider: "modal-vm",
+        providerImageId: "im-vm",
         createdAt: now,
       });
       await seedImageRow({
@@ -311,7 +311,7 @@ describe("Image builds", () => {
 
       expect(selected?.id).toBe("sp-latest");
       expect(selected?.provider_image_id).toBe("im-latest");
-      expect((await selectForSpawn(environmentId, "vercel"))?.id).toBe("sp-vercel");
+      expect((await selectForSpawn(environmentId, "modal-vm"))?.id).toBe("sp-vm");
     });
 
     it("never serves a deleted environment's lingering row", async () => {
@@ -409,9 +409,6 @@ describe("Image builds", () => {
             repositoriesFingerprint: await computeRepositoriesFingerprint(repositories),
           },
         ],
-        // The settings surfaces read this to stop offering builds a paused
-        // deployment would refuse.
-        admission: { open: true },
       });
     });
 
@@ -780,7 +777,7 @@ describe("Image builds", () => {
     async function registerBuild(
       environmentId: string,
       buildId: string,
-      provider: "modal" | "daytona" = "modal"
+      provider: "modal" | "modal-vm" = "modal"
     ): Promise<void> {
       const store = new ImageBuildStore(env.DB);
       await store.registerBuild({
@@ -799,14 +796,14 @@ describe("Image builds", () => {
 
     it("accepts a recorded-provider callback whatever the deployment now runs on", async () => {
       const environmentId = await seedEnvironment();
-      await registerBuild(environmentId, "cb-daytona", "daytona");
+      await registerBuild(environmentId, "cb-vm", "modal-vm");
 
       const accepted = await SELF.fetch(`${BASE}/image-builds/build-complete`, {
         method: "POST",
         headers: tokenHeaders(MODAL_BUILD_TOKEN),
         body: JSON.stringify({
-          build_id: "cb-daytona",
-          provider_session_id: "session-cb-daytona",
+          build_id: "cb-vm",
+          provider_session_id: "session-cb-vm",
           repository_shas: REPOSITORY_SHAS,
           runtime_version: RUNTIME_VERSION,
           build_duration_seconds: 42.5,
@@ -814,11 +811,10 @@ describe("Image builds", () => {
       });
 
       // Callbacks authenticate against the row's own recorded provider, so a
-      // build accepted before a provider switch — or while its provider's
-      // admission is closed — can still report and finalize.
+      // build accepted before a provider switch can still report and finalize.
       expect(accepted.status).toBe(202);
-      const row = await getRow("cb-daytona");
-      expect(row?.provider).toBe("daytona");
+      const row = await getRow("cb-vm");
+      expect(row?.provider).toBe("modal-vm");
       expect(row?.callback_token_used_at).not.toBeNull();
 
       // The same payload replays idempotently; a conflicting one does not.
@@ -826,8 +822,8 @@ describe("Image builds", () => {
         method: "POST",
         headers: tokenHeaders(MODAL_BUILD_TOKEN),
         body: JSON.stringify({
-          build_id: "cb-daytona",
-          provider_session_id: "session-cb-daytona",
+          build_id: "cb-vm",
+          provider_session_id: "session-cb-vm",
           repository_shas: REPOSITORY_SHAS,
           runtime_version: RUNTIME_VERSION,
           build_duration_seconds: 42.5,
@@ -839,8 +835,8 @@ describe("Image builds", () => {
         method: "POST",
         headers: tokenHeaders(MODAL_BUILD_TOKEN),
         body: JSON.stringify({
-          build_id: "cb-daytona",
-          provider_session_id: "session-cb-daytona",
+          build_id: "cb-vm",
+          provider_session_id: "session-cb-vm",
           repository_shas: REPOSITORY_SHAS,
           runtime_version: RUNTIME_VERSION,
           build_duration_seconds: 99,
@@ -1082,19 +1078,19 @@ describe("Image builds", () => {
       await store.registerBuild({
         id: "tok-malformed",
         scope: TOKEN_SCOPE,
-        provider: "vercel",
+        provider: "modal-vm",
         repositoriesFingerprint: "fp-token",
         callbackTokenHash: await hashImageBuildCallbackToken(token, createCloudflareEnv(env)),
         callbackTokenExpiresAt: Date.now() + 60_000,
       });
-      await store.bindProviderSession("tok-malformed", "vercel", "vercel-session-1");
+      await store.bindProviderSession("tok-malformed", "modal-vm", "vm-session-1");
 
       const completion = await SELF.fetch(`${BASE}/image-builds/build-complete`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           build_id: "tok-malformed",
-          provider_session_id: "vercel-session-1",
+          provider_session_id: "vm-session-1",
           repository_shas: REPOSITORY_SHAS,
           build_duration_seconds: 1,
         }),
@@ -1108,7 +1104,7 @@ describe("Image builds", () => {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           build_id: "tok-malformed",
-          provider_session_id: "vercel-session-1",
+          provider_session_id: "vm-session-1",
           error: "repo image build-complete callback failed",
         }),
       });
@@ -1143,15 +1139,15 @@ describe("Image builds", () => {
         createdAt: now - 1000,
       });
       await seedImageRowForScope(REPO_SCOPE, {
-        id: "rp-vercel",
+        id: "rp-vm",
         status: "ready",
-        provider: "vercel",
-        providerImageId: "im-vercel",
+        provider: "modal-vm",
+        providerImageId: "im-vm",
         createdAt: now,
       });
 
       expect((await selectScopeForSpawn(REPO_SCOPE, "modal"))?.id).toBe("rp-latest");
-      expect((await selectScopeForSpawn(REPO_SCOPE, "vercel"))?.id).toBe("rp-vercel");
+      expect((await selectScopeForSpawn(REPO_SCOPE, "modal-vm"))?.id).toBe("rp-vm");
     });
 
     it("never serves a disabled or unknown repo's lingering rows", async () => {
