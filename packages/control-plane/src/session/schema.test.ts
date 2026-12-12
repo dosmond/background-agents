@@ -578,6 +578,51 @@ describe("applyMigrations", () => {
     expect(migration?.run).toContain("CREATE TABLE IF NOT EXISTS session_diff");
   });
 
+  it("creates the canvas tables for fresh and migrated sessions", () => {
+    const migration = MIGRATIONS.find(({ id }) => id === 63);
+    if (typeof migration?.run !== "function") throw new Error("Expected function migration 63");
+    const fresh = new DatabaseSync(":memory:");
+    const migrated = new DatabaseSync(":memory:");
+    try {
+      initSchema(createDatabaseSql(fresh));
+      // Running it twice is what a retried upgrade does.
+      migration.run(createDatabaseSql(migrated));
+      migration.run(createDatabaseSql(migrated));
+      for (const db of [fresh, migrated]) {
+        expect(db.prepare("PRAGMA table_info(canvas_boards)").all()).toEqual([
+          expect.objectContaining({ name: "id", type: "TEXT", pk: 1 }),
+          expect.objectContaining({ name: "name", type: "TEXT", notnull: 1 }),
+          expect.objectContaining({ name: "x", type: "INTEGER", notnull: 1 }),
+          expect.objectContaining({ name: "y", type: "INTEGER", notnull: 1 }),
+          expect.objectContaining({ name: "width", type: "INTEGER", notnull: 1 }),
+          expect.objectContaining({ name: "height", type: "INTEGER", notnull: 1 }),
+          expect.objectContaining({ name: "html", type: "TEXT", notnull: 1 }),
+          expect.objectContaining({ name: "previous_html", type: "TEXT", notnull: 0 }),
+          expect.objectContaining({ name: "version", type: "INTEGER", notnull: 1 }),
+          expect.objectContaining({ name: "starts", type: "TEXT", notnull: 1 }),
+          expect.objectContaining({ name: "created_at", type: "INTEGER", notnull: 1 }),
+          expect.objectContaining({ name: "updated_at", type: "INTEGER", notnull: 1 }),
+        ]);
+        expect(db.prepare("PRAGMA table_info(canvas_comments)").all()).toEqual([
+          expect.objectContaining({ name: "id", type: "TEXT", pk: 1 }),
+          expect.objectContaining({ name: "board_id", type: "TEXT", notnull: 1 }),
+          expect.objectContaining({ name: "board_version", type: "INTEGER", notnull: 1 }),
+          expect.objectContaining({ name: "anchor", type: "TEXT", notnull: 1 }),
+          expect.objectContaining({ name: "body", type: "TEXT", notnull: 1 }),
+          expect.objectContaining({ name: "author_id", type: "TEXT", notnull: 1 }),
+          expect.objectContaining({ name: "message_id", type: "TEXT", notnull: 1 }),
+          expect.objectContaining({ name: "created_at", type: "INTEGER", notnull: 1 }),
+        ]);
+      }
+      expect(fresh.prepare("PRAGMA index_list(canvas_comments)").all()).toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: "idx_canvas_comments_board" })])
+      );
+    } finally {
+      fresh.close();
+      migrated.close();
+    }
+  });
+
   it("persists pending and in-flight alarm state for fresh and migrated sessions", () => {
     expect(SCHEMA_SQL).toContain("CREATE TABLE IF NOT EXISTS session_alarm_state");
     expect(SCHEMA_SQL).toContain("singleton INTEGER PRIMARY KEY CHECK (singleton = 1)");

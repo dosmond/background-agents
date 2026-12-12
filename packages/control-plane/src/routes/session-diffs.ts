@@ -9,7 +9,7 @@ import {
   sessionDiffUploadSchema,
 } from "@open-inspect/shared/types/session-diffs";
 import { SessionInternalPaths } from "../session/contracts";
-import { readBoundedBytes } from "../http/bounded-body";
+import { readBoundedJson } from "./body";
 import {
   error,
   SCM_AGNOSTIC_SANDBOX_FALLBACK_ROUTE,
@@ -24,29 +24,6 @@ export const SESSION_DIFF_UPLOAD_BODY_MAX_BYTES = SESSION_DIFF_MAX_BUNDLE_BYTES;
 function routeId(params: Record<string, string>, name: string): string | null {
   const value = params[name];
   return value && SESSION_DIFF_ID_PATTERN.test(value) ? value : null;
-}
-
-async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint8Array | null> {
-  const result = await readBoundedBytes(
-    request.body,
-    maxBytes,
-    request.headers.get("content-length")
-  );
-  return result.ok ? result.bytes : null;
-}
-
-async function readBoundedJson(
-  request: Request,
-  maxBytes: number,
-  bodyName: string
-): Promise<unknown | Response> {
-  const bytes = await readBoundedBody(request, maxBytes);
-  if (!bytes) return error(`${bodyName} must be ${maxBytes} bytes or smaller`, 413);
-  try {
-    return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
-  } catch {
-    return error("Invalid JSON body", 400);
-  }
 }
 
 async function runtimeJson(

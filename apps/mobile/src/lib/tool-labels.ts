@@ -203,6 +203,19 @@ export function toolLabel(tool: string, args: Args): ToolLabel {
       const childId = stringArg(args, "childId", "taskId");
       return { name: "Child Status", label: childId ? truncateLabel(childId) : "List children" };
     }
+    case "save-canvas-board": {
+      // A changed board is named by its id and file; only a new one has to carry a name.
+      const board = stringArg(args, "name") ?? fileLabel(args, "path") ?? stringArg(args, "board");
+      return { name: "Save board", label: board ? truncateLabel(board) : "board" };
+    }
+    case "get-canvas": {
+      const board = stringArg(args, "board");
+      return { name: "Read canvas", label: board ? truncateLabel(board) : "All boards" };
+    }
+    case "remove-canvas-board": {
+      const board = stringArg(args, "board");
+      return { name: "Remove board", label: board ? truncateLabel(board) : "board" };
+    }
     default:
       return { name: tool || "Tool", label: fallbackLabel(args) };
   }

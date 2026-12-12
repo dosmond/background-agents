@@ -162,6 +162,22 @@
       "import": "./dist/ask-user-tool.js",
       "types": "./dist/ask-user-tool.d.ts"
     },
+    "./canvas/schema": {
+      "import": "./dist/canvas/schema.js",
+      "types": "./dist/canvas/schema.d.ts"
+    },
+    "./canvas/frame": {
+      "import": "./dist/canvas/frame.js",
+      "types": "./dist/canvas/frame.d.ts"
+    },
+    "./canvas/comment": {
+      "import": "./dist/canvas/comment.js",
+      "types": "./dist/canvas/comment.d.ts"
+    },
+    "./canvas/tools": {
+      "import": "./dist/canvas/tools.js",
+      "types": "./dist/canvas/tools.d.ts"
+    },
     "./completion/extractor": {
       "import": "./dist/completion/extractor.js",
       "types": "./dist/completion/extractor.d.ts"

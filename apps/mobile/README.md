@@ -16,6 +16,11 @@ steer agents, review changes, and start new work from your phone.
   follow-up; Stop while the agent works; archive or open the session in the browser.
 - **Changes**: the files the session changed, with per-file line diffs (wrap long lines with the
   Wrap toggle).
+- **Canvas**: each board the agent draws on the session's design canvas shows as a card in the
+  conversation, and **Canvas** in the session's actions lists them all with name and version. A
+  board opens live and full screen, fitted to the screen's width: pinch to zoom, tap through it as a
+  prototype, and swipe (or use the arrows) to the next and previous board. The canvas itself, with
+  boards side by side, comments and undo, is in the web app.
 - **New session**: describe the task, pick a repository (the last one is remembered), where it runs
   (the cloud, or your Mac while the desktop app is open), the agent (Claude Agent or OpenCode) and a
   model. Claude Agent sessions can use a connected Claude subscription.
@@ -138,3 +143,18 @@ eas update --channel preview --environment preview --message "what changed"
 An update only reaches builds with the same `runtimeVersion`, which follows the app `version`. When
 a change touches native code (a new native module, the icon, permissions or other `app.json` native
 settings), raise `version` and make a new build.
+
+Version 1.5.0 is such a change: the board viewer uses `react-native-webview`, a native module.
+Builds of 1.4.0 and earlier do not have it and never receive this code; make a new build to get the
+canvas. The Expo SDK 58 documentation lists the module as included in Expo Go.
+
+### Boards are untrusted
+
+A board is HTML the agent wrote, and what an agent writes can be steered by anything it read. The
+viewer (`src/components/board-viewer.tsx`) therefore never gives a board's HTML to the WebView
+directly: it loads the document `boardDocument` builds (`src/lib/canvas.ts`, a copy of the shared
+package's), which holds the board in a sandboxed frame under a policy that loads nothing over the
+network. The WebView loads that document as a string with no origin, refuses every navigation after
+it (`allowsBoardViewerRequest` in `src/lib/board-viewer.ts`), opens no windows, and has no file
+access, storage or message channel to the app. Keep it that way when changing the viewer, and check
+any new `react-native-webview` prop against the installed version first.

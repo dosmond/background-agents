@@ -25,7 +25,7 @@ import { SessionIndexStore } from "../db/session-index";
 import { UserStore } from "../db/user-store";
 import { createLogger } from "../logger";
 import { SessionInternalPaths } from "../session/contracts";
-import type { EnqueuePromptRequest } from "../session/enqueue-prompt-contract";
+import type { EnqueuePromptRequest, PromptAuthor } from "../session/enqueue-prompt-contract";
 import { isGitHubReviewCallbackTarget } from "../session/github-review-status";
 import { resolveGitHubEnrichmentForRequest, type GitHubEnrichment } from "../session/identity";
 import type { Env } from "../types";
@@ -48,6 +48,69 @@ function validateAttachments(raw: unknown): SessionAttachmentReference[] | Respo
     return error("Invalid attachments", 400);
   }
   return result.data;
+}
+
+/**
+ * Who a message to the agent is from: the author comes from the verified principal (user →
+ * canonical id, bot → asserted actor), and an actorless bot's message is system-initiated and
+ * stays anonymous. `enforced` is what `applyIdentityEnforcement` derived for this request.
+ */
+export async function resolvePromptAuthor(
+  request: Request,
+  ctx: SessionRouteContext,
+  enforced: { participantUserId: string | null; canonicalUserId: string | null }
+): Promise<PromptAuthor> {
+  const authorId = enforced.participantUserId ?? "anonymous";
+  const canonicalUserId = enforced.canonicalUserId ?? undefined;
+
+  let enrichment: GitHubEnrichment | undefined;
+  if (canonicalUserId) {
+    enrichment =
+      (await resolveGitHubEnrichmentForRequest(
+        new UserStore(ctx.db),
+        canonicalUserId,
+        await resolveGitHubCredentialAuthority(ctx, request.headers)
+      )) ?? undefined;
+  }
+
+  return {
+    authorId,
+    canonicalUserId,
+    mcpEligible:
+      !!canonicalUserId &&
+      (ctx.principal?.kind === "user" ||
+        (ctx.principal?.kind === "service" &&
+          ctx.principal.service === "slack-bot" &&
+          !!ctx.principal.actor)),
+    scmEnrichment: enrichment
+      ? {
+          userId: enrichment.scmUserId,
+          login: enrichment.scmLogin ?? null,
+          name: enrichment.displayName ?? null,
+          email: enrichment.email ?? null,
+        }
+      : undefined,
+  };
+}
+
+/** Record that a session took a message, without holding the response for it. */
+export function touchSessionUpdatedAt(ctx: SessionRouteContext, sessionId: string): void {
+  const store = new SessionIndexStore(ctx.db);
+  ctx.executionCtx.submit(
+    () =>
+      store.touchUpdatedAt(sessionId).catch((error) => {
+        logger.error("session_index.touch_updated_at.background_error", {
+          session_id: sessionId,
+          trace_id: ctx.trace_id,
+          request_id: ctx.request_id,
+          error,
+        });
+      }),
+    {
+      name: "session_index.touch_updated_at",
+      context: { session_id: sessionId, trace_id: ctx.trace_id, request_id: ctx.request_id },
+    }
+  );
 }
 
 export async function handleSessionPrompt(
@@ -108,12 +171,8 @@ export async function handleSessionPrompt(
     callbackContext = callbackContextResult.data;
   }
 
-  // The author comes from the verified principal (user → canonical id, bot →
-  // asserted actor); an actorless bot prompt is system-initiated and stays
-  // anonymous. callbackContext is a completion notification channel — only
-  // the bots that own callbacks may attach one.
-  const authorId = enforcement.enforced.participantUserId ?? "anonymous";
-  const canonicalUserId = enforcement.enforced.canonicalUserId ?? undefined;
+  // callbackContext is a completion notification channel — only the bots that
+  // own callbacks may attach one.
   if (callbackContext === undefined && body.callbackContext !== undefined) {
     logger.warn("Dropped callbackContext from unauthorized principal", {
       event: "identity.callback_context_dropped",
@@ -122,39 +181,19 @@ export async function handleSessionPrompt(
     });
   }
 
-  let enrichment: GitHubEnrichment | undefined;
-  if (canonicalUserId) {
-    enrichment =
-      (await resolveGitHubEnrichmentForRequest(
-        new UserStore(ctx.db),
-        canonicalUserId,
-        await resolveGitHubCredentialAuthority(ctx, request.headers)
-      )) ?? undefined;
-  }
+  const author = await resolvePromptAuthor(request, ctx, enforcement.enforced);
 
   const promptRequest = {
     content: body.content,
-    authorId,
-    canonicalUserId,
-    mcpEligible:
-      !!canonicalUserId &&
-      (ctx.principal?.kind === "user" ||
-        (ctx.principal?.kind === "service" &&
-          ctx.principal.service === "slack-bot" &&
-          !!ctx.principal.actor)),
+    authorId: author.authorId,
+    canonicalUserId: author.canonicalUserId,
+    mcpEligible: author.mcpEligible,
     source: body.source || "web",
     model: body.model,
     reasoningEffort: body.reasoningEffort,
     attachments,
     callbackContext,
-    scmEnrichment: enrichment
-      ? {
-          userId: enrichment.scmUserId,
-          login: enrichment.scmLogin ?? null,
-          name: enrichment.displayName ?? null,
-          email: enrichment.email ?? null,
-        }
-      : undefined,
+    scmEnrichment: author.scmEnrichment,
   } satisfies EnqueuePromptRequest;
 
   const response = await ctx.sessionRuntime.fetch(sessionId, SessionInternalPaths.prompt, {
@@ -163,22 +202,7 @@ export async function handleSessionPrompt(
     body: JSON.stringify(promptRequest),
   });
 
-  const store = new SessionIndexStore(ctx.db);
-  ctx.executionCtx.submit(
-    () =>
-      store.touchUpdatedAt(sessionId).catch((error) => {
-        logger.error("session_index.touch_updated_at.background_error", {
-          session_id: sessionId,
-          trace_id: ctx.trace_id,
-          request_id: ctx.request_id,
-          error,
-        });
-      }),
-    {
-      name: "session_index.touch_updated_at",
-      context: { session_id: sessionId, trace_id: ctx.trace_id, request_id: ctx.request_id },
-    }
-  );
+  touchSessionUpdatedAt(ctx, sessionId);
 
   return response;
 }

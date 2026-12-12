@@ -42,3 +42,15 @@ export const enqueuePromptRequestSchema = z
   });
 
 export type EnqueuePromptRequest = z.infer<typeof enqueuePromptRequestSchema>;
+
+/**
+ * Who a prompt is from, as the router resolves it from the verified principal. Every route that
+ * sends a message to the agent on a person's behalf carries these fields.
+ */
+export const promptAuthorSchema = z.object({
+  authorId: enqueuePromptRequestSchema.shape.authorId,
+  canonicalUserId: enqueuePromptRequestSchema.shape.canonicalUserId,
+  mcpEligible: enqueuePromptRequestSchema.shape.mcpEligible,
+  scmEnrichment: enqueuePromptRequestSchema.shape.scmEnrichment,
+});
+export type PromptAuthor = z.infer<typeof promptAuthorSchema>;

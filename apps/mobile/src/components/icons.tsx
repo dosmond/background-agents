@@ -16,6 +16,9 @@ const ICONS = {
     </>
   ),
   chevronRight: <Path d="M9 6l6 6-6 6" />,
+  chevronLeft: <Path d="M15 6l-6 6 6 6" />,
+  /** A board on the design canvas: a frame whose edges run past its corners. */
+  canvas: <Path d="M7 3v18M17 3v18M3 7h18M3 17h18" />,
   chevronDown: <Path d="M6 9l6 6 6-6" />,
   close: <Path d="M6 6l12 12M18 6L6 18" />,
   check: <Path d="M5 12.5l4.5 4.5L19 7" />,

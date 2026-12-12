@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(299);
+    expect(routes).toHaveLength(306);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(231);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(299);
+    expect(new Set(paths).size).toBe(236);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(306);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -734,6 +734,9 @@ describe("route policy table", () => {
     ["POST", "/sessions/session-1/slack-notify"],
     ["PUT", "/sessions/session-1/diff"],
     ["POST", "/sessions/session-1/diff/failure"],
+    ["POST", "/sessions/session-1/canvas/boards"],
+    ["PUT", "/sessions/session-1/canvas/boards/board-1"],
+    ["DELETE", "/sessions/session-1/canvas/boards/board-1"],
   ])("allows user/service auth with sandbox fallback for %s %s", (method, path) => {
     const { route, params } = matchRoute(routes, method, path)!;
     expect(route.authentication.kind).toBe("user-or-service-with-sandbox-fallback");
@@ -795,6 +798,41 @@ describe("route policy table", () => {
     expect(routeFor("POST", "/sessions/session-1/diff/retry")?.authentication.kind).toBe(
       "user-or-service"
     );
+  });
+
+  it("lets the agent draw on the canvas but only a person undo or comment", () => {
+    for (const path of ["/sessions/session-1/canvas", "/sessions/session-1/canvas/boards/b-1"]) {
+      expect(routeFor("GET", path)).toMatchObject({
+        authentication: { kind: "user-or-service" },
+        authorization: { allOf: [{ kind: "session", action: "read" }] },
+        supportedScmProviders: "all",
+        personalAccessTokens: "accept",
+      });
+    }
+    for (const [method, path] of [
+      ["POST", "/sessions/session-1/canvas/boards"],
+      ["PUT", "/sessions/session-1/canvas/boards/b-1"],
+      ["DELETE", "/sessions/session-1/canvas/boards/b-1"],
+    ] as const) {
+      const route = routeFor(method, path);
+      expect(route, `${method} ${path}`).toMatchObject({
+        authorization: { allOf: [{ kind: "session", action: "collaborate" }] },
+        supportedScmProviders: "all",
+      });
+      expect(route).not.toHaveProperty("personalAccessTokens");
+    }
+    for (const path of [
+      "/sessions/session-1/canvas/boards/b-1/undo",
+      "/sessions/session-1/canvas/comments",
+    ]) {
+      const route = routeFor("POST", path);
+      expect(route, path).toMatchObject({
+        authentication: { kind: "user" },
+        authorization: { allOf: [{ kind: "session", action: "collaborate" }] },
+        supportedScmProviders: "all",
+      });
+      expect(route).not.toHaveProperty("personalAccessTokens");
+    }
   });
 
   it("marks management and broker routes as non-cacheable", () => {
@@ -1084,6 +1122,8 @@ describe("personal access token reach", () => {
         "GET /sessions/:id",
         "GET /sessions/:id/children",
         "GET /sessions/:id/children/:childId",
+        "GET /sessions/:id/canvas",
+        "GET /sessions/:id/canvas/boards/:boardId",
         "GET /sessions/:id/diff",
         "GET /sessions/:id/diff/:revisionId/files/:fileId",
         "GET /sessions/:id/events",

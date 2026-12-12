@@ -129,6 +129,14 @@ export const SessionInternalPaths = {
   diffFailure: "/internal/diff-failure",
   diffResolveFile: "/internal/diff-resolve-file",
   diffRetry: "/internal/diff-retry",
+  canvasState: "/internal/canvas-state",
+  // Static paths + boardId query param, for the same reason as the artifact snapshot above.
+  canvasBoard: "/internal/canvas-board",
+  canvasBoardCreate: "/internal/canvas-board-create",
+  canvasBoardUpdate: "/internal/canvas-board-update",
+  canvasBoardRemove: "/internal/canvas-board-remove",
+  canvasBoardUndo: "/internal/canvas-board-undo",
+  canvasComment: "/internal/canvas-comment",
 } as const;
 
 export type SessionInternalPath = (typeof SessionInternalPaths)[keyof typeof SessionInternalPaths];

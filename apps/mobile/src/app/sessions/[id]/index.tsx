@@ -16,6 +16,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useActionSheet, type SheetAction } from "@/components/action-sheet";
+import { BoardViewer } from "@/components/board-viewer";
+import { CanvasCard } from "@/components/canvas-card";
 import { Icon } from "@/components/icons";
 import { AttachmentStrip, SentImage, useImageAttachments } from "@/components/image-attachments";
 import { Markdown } from "@/components/markdown";
@@ -48,6 +50,7 @@ import {
   isWorking,
   statusTone,
   useAgentOwnedChild,
+  useCanvas,
   useSessionDiff,
   useSessionSnapshot,
   useSubagents,
@@ -155,11 +158,16 @@ function TimelineRow({
   onOpenAttachment,
   latestMessageId,
   onAnswer,
+  boardIds,
+  onOpenBoard,
 }: {
   item: ThreadRow;
   sessionId: string;
   onOpenMedia(item: MediaItem): void;
   onOpenAttachment(attachment: SentAttachment): void;
+  /** The boards on the canvas now, or `null` until the canvas has loaded. */
+  boardIds: ReadonlySet<string> | null;
+  onOpenBoard(boardId: string): void;
   /** The turn of the newest message; a question from an earlier turn has been answered. */
   latestMessageId: string | null;
   onAnswer: ((text: string) => Promise<string | null>) | null;
@@ -175,6 +183,16 @@ function TimelineRow({
           onAnswer={onAnswer}
         />
       );
+    case "canvas": {
+      const onCanvas = boardIds?.has(item.boardId) ?? false;
+      return (
+        <CanvasCard
+          item={item}
+          removed={boardIds !== null && !onCanvas}
+          onPress={onCanvas ? () => onOpenBoard(item.boardId) : undefined}
+        />
+      );
+    }
     case "media":
       return <MediaCard sessionId={sessionId} item={item} onPress={() => onOpenMedia(item)} />;
     case "user":
@@ -480,6 +498,7 @@ export default function SessionScreen() {
   const [sendError, setSendError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<MediaItem | null>(null);
   const [viewingAttachment, setViewingAttachment] = useState<SentAttachment | null>(null);
+  const [viewingBoardId, setViewingBoardId] = useState<string | null>(null);
   const listRef = useRef<FlatList<ThreadRow>>(null);
   const atBottom = useRef(true);
   const scrolledOnce = useRef(false);
@@ -488,6 +507,12 @@ export default function SessionScreen() {
   const working = isWorking(data);
   const { subagents, children } = useSubagents(id, data);
   const diff = useSessionDiff(id, working);
+  const canvas = useCanvas(id, working);
+  const boardIds = useMemo(
+    () => (canvas.data ? new Set(canvas.boards.map((board) => board.id)) : null),
+    [canvas.data, canvas.boards]
+  );
+  const hasBoards = canvas.boards.length > 0;
   const diffTotals = useMemo(() => diffSummary(diff.data), [diff.data]);
   const timelineItems = useMemo(() => buildTimeline(data?.timeline.events ?? []), [data]);
   const timeline = useMemo(() => buildThread(timelineItems, { working }), [timelineItems, working]);
@@ -585,6 +610,13 @@ export default function SessionScreen() {
         icon: "pullRequest",
         onPress: () => void WebBrowser.openBrowserAsync(pullRequestUrl),
       });
+    if (hasBoards)
+      actions.unshift({
+        label: "Canvas",
+        icon: "canvas",
+        onPress: () =>
+          router.push({ pathname: "/sessions/[id]/canvas", params: { id: session.id } }),
+      });
     if (agentOwned && !archived)
       actions.unshift({ label: "Take over", icon: "hand", onPress: () => void takeOver() });
     sheet.show({ title: sessionTitle(session), actions });
@@ -599,6 +631,7 @@ export default function SessionScreen() {
     agentOwned,
     takeOver,
     pullRequestUrl,
+    hasBoards,
   ]);
 
   useLayoutEffect(() => {
@@ -741,6 +774,8 @@ export default function SessionScreen() {
               onOpenAttachment={setViewingAttachment}
               latestMessageId={latestMessageId}
               onAnswer={showComposer ? answerQuestion : null}
+              boardIds={boardIds}
+              onOpenBoard={setViewingBoardId}
             />
           )}
           contentContainerStyle={styles.timeline}
@@ -941,6 +976,15 @@ export default function SessionScreen() {
           source={api.attachmentSource(session.id, viewingAttachment.attachmentId)}
           caption={viewingAttachment.name}
           onClose={() => setViewingAttachment(null)}
+        />
+      ) : null}
+
+      {viewingBoardId ? (
+        <BoardViewer
+          sessionId={session.id}
+          boards={canvas.boards}
+          initialBoardId={viewingBoardId}
+          onClose={() => setViewingBoardId(null)}
         />
       ) : null}
     </View>

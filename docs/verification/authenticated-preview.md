@@ -51,6 +51,9 @@ intentionally excludes outer-session upload credentials.
   real draft.
 - `populated` (default): additionally creates a completed conversation through real commands and
   scripted sandbox events. `aliases.completedSession` and `aliases.completedMessage` identify it.
+  Its design canvas holds three boards, drawn through the routes the agent's canvas tools call: a
+  page saved twice (so Undo has a version to go back to), a clickable flow with start points, and a
+  page with a script.
 - `member`, `owner`, `viewer`: active canonical users with the named role.
 - `suspended`: identifiable member whose protected operations are denied.
 - `expired`: expired credential; `anonymous`: no credential.

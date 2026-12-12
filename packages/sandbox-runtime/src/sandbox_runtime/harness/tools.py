@@ -1,8 +1,8 @@
 """Vendor-neutral Open Inspect tool registry and handlers for every harness.
 
 The tools talk to the control plane's side channels (``/sessions/:id/children``,
-``/pr``, ``/slack-notify``, ``/media``, ``/sandbox-memory``). Claude and Codex
-run them inside the bridge process, so they see the bridge's environment
+``/pr``, ``/slack-notify``, ``/media``, ``/canvas``, ``/sandbox-memory``). Claude
+and Codex run them inside the bridge process, so they see the bridge's environment
 rather than the child's clean one, and no credential has to reach the agent
 process. OpenCode reaches them through ``oi_mcp_server``, a subprocess of the
 OpenCode server.
@@ -25,6 +25,7 @@ from urllib.parse import quote, urlencode
 import httpx
 
 from ..memory_contract import MEMORY_TOOL_SPECS
+from ..paths import scratch_dir
 from ..repo_config import load_repo_manifest
 from .child_status_format import (
     child_status_detail_output,
@@ -51,6 +52,16 @@ ASK_USER_TOOL_NAME: Final = "ask-user"
 ASK_USER_MAX_QUESTIONS: Final = 4
 ASK_USER_MIN_OPTIONS: Final = 2
 ASK_USER_MAX_OPTIONS: Final = 6
+# The design canvas tools, under the names packages/shared/src/canvas/tools.ts gives them for
+# the cards that render their calls.
+SAVE_CANVAS_BOARD_TOOL_NAME: Final = "save-canvas-board"
+GET_CANVAS_TOOL_NAME: Final = "get-canvas"
+REMOVE_CANVAS_BOARD_TOOL_NAME: Final = "remove-canvas-board"
+# The twin of CANVAS_BOARD_HTML_MAX_BYTES in packages/shared/src/canvas/schema.ts, kept here so
+# an oversized board file is refused before it is uploaded.
+CANVAS_BOARD_HTML_MAX_BYTES: Final = 400_000
+# The directory for board files inside the runtime's scratch space.
+CANVAS_SCRATCH_DIR_NAME: Final = "canvas"
 
 _STATUS_LABELS: Final = {
     "created": "PENDING",
@@ -259,6 +270,178 @@ def _slack_failure(reason: str, message: str | None = None, retry_after: Any = N
     if isinstance(retry_after, int | float) and not isinstance(retry_after, bool):
         envelope["retryAfterSeconds"] = retry_after
     return json.dumps(envelope)
+
+
+def canvas_scratch_dir() -> Path:
+    """Where the agent writes board files: outside every checkout, so none is ever committed."""
+    return scratch_dir() / CANVAS_SCRATCH_DIR_NAME
+
+
+def _read_board_html(raw_path: Any) -> str | ToolResult:
+    """A board file's HTML, or the refusal the agent gets when the file cannot be sent."""
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        return error_result(f"{SAVE_CANVAS_BOARD_TOOL_NAME} requires path: the board's HTML file.")
+    path = Path(raw_path).expanduser()
+    if not path.is_absolute():
+        # The tool server's working directory differs between harnesses and from the agent's.
+        path = canvas_scratch_dir() / path
+    if not path.is_file():
+        return error_result(
+            f"No board file at {path}. Write the board's HTML there, then save it again."
+        )
+    try:
+        # One byte past the limit is enough to know the file is over it, whatever its size.
+        with path.open("rb") as file:
+            content = file.read(CANVAS_BOARD_HTML_MAX_BYTES + 1)
+    except OSError as error:
+        return error_result(f"Could not read the board file {path}: {error}")
+    if len(content) > CANVAS_BOARD_HTML_MAX_BYTES:
+        return error_result(
+            f"The board file {path} is over the {CANVAS_BOARD_HTML_MAX_BYTES:,} bytes a board "
+            "holds. Split the screen into more boards."
+        )
+    try:
+        html = content.decode("utf-8")
+    except UnicodeDecodeError:
+        return error_result(f"The board file {path} is not UTF-8 text. Write it as UTF-8 HTML.")
+    if not html.strip():
+        return error_result(f"The board file {path} is empty. Write the board's HTML into it.")
+    return html
+
+
+def _json_object(response: httpx.Response) -> Mapping[str, Any]:
+    """A response's JSON object, or an empty one when its body is anything else."""
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, Mapping) else {}
+
+
+def _canvas_board(response: httpx.Response) -> Mapping[str, Any] | None:
+    """The board a canvas route answered with, bare or under ``board``, or ``None`` without one."""
+    body = _json_object(response)
+    nested = body.get("board")
+    board: Mapping[str, Any] = nested if isinstance(nested, Mapping) else body
+    return board if board.get("id") else None
+
+
+def _unknown_canvas_board(board_id: str) -> str:
+    return (
+        f'Board "{board_id}" is not on this canvas. Use {GET_CANVAS_TOOL_NAME} to list its boards.'
+    )
+
+
+def _canvas_px(value: Any) -> float:
+    """A board measurement for sorting; a board that lacks one sorts as zero."""
+    return value if isinstance(value, int | float) and not isinstance(value, bool) else 0
+
+
+def _format_canvas_px(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return "?"
+    return str(int(value)) if float(value).is_integer() else str(value)
+
+
+def _canvas_frame(board: Mapping[str, Any]) -> str:
+    """A board's size and its place on the canvas, in pixels."""
+    width, height, x, y = (
+        _format_canvas_px(board.get(key)) for key in ("width", "height", "x", "y")
+    )
+    return f"{width}x{height} at ({x}, {y})"
+
+
+def _canvas_reading_order(boards: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Rows top to bottom, then left to right: the twin of ``readingOrder`` in the shared schema."""
+
+    def across(board: Mapping[str, Any]) -> tuple[float, str]:
+        return _canvas_px(board.get("x")), str(board.get("id") or "")
+
+    rows: list[list[Mapping[str, Any]]] = []
+    for board in sorted(boards, key=lambda board: (_canvas_px(board.get("y")), *across(board))):
+        top = rows[-1][0] if rows else None
+        # A board starts a new row once its top is below the middle of the row's first board.
+        if top is not None and _canvas_px(board.get("y")) < (
+            _canvas_px(top.get("y")) + _canvas_px(top.get("height")) / 2
+        ):
+            rows[-1].append(board)
+        else:
+            rows.append([board])
+    return [board for row in rows for board in sorted(row, key=across)]
+
+
+def _format_canvas_board(board: Mapping[str, Any], indent: str = "") -> list[str]:
+    lines = [
+        f"{indent}[{board.get('id')}] {board.get('name') or '(unnamed)'}",
+        f"{indent}  Size: {_canvas_frame(board)}",
+        f"{indent}  Version: {board.get('version')}",
+    ]
+    starts = [
+        f"{start.get('name')} ({start['hash']})" if start.get("hash") else str(start.get("name"))
+        for start in board.get("starts") or []
+        if isinstance(start, Mapping)
+    ]
+    if starts:
+        lines.append(f"{indent}  Start points: {'; '.join(starts)}")
+    return lines
+
+
+def _canvas_comment_spot(anchor: Any) -> str:
+    """Where on its board a comment sits, in the words the comment's own message uses."""
+    area = anchor.get("area") if isinstance(anchor, Mapping) else None
+    selector = anchor.get("selector") if isinstance(anchor, Mapping) else None
+    if not isinstance(area, Mapping):
+        return f"the element at {selector}" if selector else "the whole board"
+    place = f"x {_format_canvas_px(area.get('x'))}, y {_format_canvas_px(area.get('y'))}"
+    size = f"{_format_canvas_px(area.get('w'))} by {_format_canvas_px(area.get('h'))} px"
+    if selector:
+        return f"the element at {selector}, {place}, {size}"
+    if _canvas_px(area.get("w")) > 0 or _canvas_px(area.get("h")) > 0:
+        return f"the area at {place}, {size}"
+    return f"the point at {place}"
+
+
+def _format_canvas_comment(comment: Mapping[str, Any]) -> list[str]:
+    body = str(comment.get("body") or "").strip()
+    return [
+        f"  - On board {comment.get('boardId')} (version {comment.get('boardVersion')}), "
+        f"{_canvas_comment_spot(comment.get('anchor'))}:",
+        *(f"      {line}" for line in body.split("\n")),
+    ]
+
+
+def _save_canvas_board_description(canvas_dir: Path) -> str:
+    """The drawing guide, naming the directory this runtime's agent writes board files in."""
+    return (
+        "Draw a board on the session's design canvas, or change one you drew. The canvas is where "
+        "the user reviews mockups beside the conversation, clicks through them and comments on "
+        "them before any product code is written. Draw on it only when the user asks for a mockup "
+        "or a visual exploration, or after you offered one and they accepted. Write the board as "
+        "an HTML file and pass the file's path: the HTML is read from the file, never from this "
+        "call. Returns the board's id and version.\n"
+        "\n"
+        f"- Write board files in {canvas_dir} (create it if it is missing), never in the "
+        "repository, so they are never committed.\n"
+        "- A board is one self-contained HTML page shown in a frame of the board's size. Desktop "
+        "screens are 1440 wide; phone screens are 390 by 844.\n"
+        "- Match the product being designed: read the repository's own tokens, fonts and component "
+        "styles and write them into the page. Inline everything: the frame loads nothing over the "
+        "network, so images must be data: URLs or inline SVG, and a font must be a system font or "
+        "a data: URL.\n"
+        "- The page starts with a small reset, and the class 'dark' is set on the root element "
+        "when the viewer uses a dark theme, so a board can support both themes.\n"
+        "- Use real words from the work, never placeholder text.\n"
+        "- A clickable board is a small prototype in plain inline JavaScript. Give it named start "
+        "points (starts) whose hash the page reads on load. A link may go to a hash in the page "
+        '(href="#payment"); a link to anywhere else does nothing.\n'
+        "- One board per screen or state, named for what it shows. Put boards meant to be compared "
+        "in one row.\n"
+        f"- A board's HTML is at most {CANVAS_BOARD_HTML_MAX_BYTES:,} bytes; split a bigger screen "
+        "into more boards.\n"
+        "- To change a board, edit its file and save it again with the board's id. Read the board "
+        f"with {GET_CANVAS_TOOL_NAME} first: the user can undo your last change without telling "
+        "you, which shows as a version you did not save."
+    )
 
 
 class OpenInspectTools:
@@ -829,6 +1012,148 @@ class OpenInspectTools:
             return error_result(f"Failed to upload media: {error_text(response)}")
         return text_result(json.dumps(response.json(), indent=2))
 
+    # --- design canvas ------------------------------------------------------
+
+    async def save_canvas_board(self, args: Mapping[str, Any]) -> ToolResult:
+        board_id = str(args.get("board") or "").strip()
+        name = args["name"].strip() if isinstance(args.get("name"), str) else ""
+        if not board_id and not name:
+            return error_result(
+                f"{SAVE_CANVAS_BOARD_TOOL_NAME} requires name for a new board: what the board "
+                "shows. To change a board instead, pass its id as board."
+            )
+        html = _read_board_html(args.get("path"))
+        if isinstance(html, ToolResult):
+            return html
+        # Absent optionals stay absent: the routes take a strict object and reject JSON null.
+        body: dict[str, Any] = {"html": html}
+        if name:
+            body["name"] = name
+        for key in ("width", "height", "x", "y", "starts"):
+            if args.get(key) is not None:
+                body[key] = args[key]
+        try:
+            if board_id:
+                response = await self.client.request(
+                    "PUT", f"/canvas/boards/{quote(board_id, safe='')}", json_body=body
+                )
+            else:
+                response = await self.client.request("POST", "/canvas/boards", json_body=body)
+        except httpx.HTTPError as error:
+            return error_result(f"Failed to save the board: {error}")
+        if response.status_code >= 400:
+            if board_id and response.status_code == 404:
+                return error_result(
+                    f"{_unknown_canvas_board(board_id)} To draw a new board, save without board."
+                )
+            message = error_text(response)
+            if not board_id and response.status_code == 409:
+                return error_result(
+                    f"The canvas has no room for another board ({message}). Remove one with "
+                    f"{REMOVE_CANVAS_BOARD_TOOL_NAME}, then save this board again."
+                )
+            return error_result(
+                f"Failed to save the board: {message} (HTTP {response.status_code})"
+            )
+        board = _canvas_board(response)
+        version = board.get("version") if board else None
+        if board is None or isinstance(version, bool) or not isinstance(version, int):
+            return error_result(
+                "The canvas took the board, but its answer could not be read. Check the board "
+                f"with {GET_CANVAS_TOOL_NAME} before saving it again."
+            )
+        # The session's cards read the board from this first line (``parseSavedCanvasBoard`` in
+        # packages/shared/src/canvas/tools.ts), so a name with line breaks is put on one line.
+        saved_name = " ".join(str(board.get("name") or name).split()) or "(unnamed)"
+        return text_result(
+            f"Saved board {board['id']} (version {version}): {saved_name}\n"
+            f"Shown {_canvas_frame(board)} on the canvas."
+        )
+
+    async def get_canvas(self, args: Mapping[str, Any]) -> ToolResult:
+        board_id = str(args.get("board") or "").strip()
+        include_html = bool(args.get("include_html"))
+        try:
+            if board_id:
+                return await self._canvas_board_detail(board_id, include_html)
+            return await self._canvas_overview(include_html)
+        except httpx.HTTPError as error:
+            return error_result(f"Failed to read the canvas: {error}")
+
+    async def _canvas_overview(self, include_html: bool) -> ToolResult:
+        response = await self.client.request("GET", "/canvas")
+        if response.status_code >= 400:
+            return error_result(
+                f"Failed to read the canvas: {error_text(response)} (HTTP {response.status_code})"
+            )
+        state = _json_object(response)
+        listed = state.get("boards")
+        if not isinstance(listed, list):
+            return error_result("The canvas's answer could not be read as a list of boards.")
+        boards = _canvas_reading_order([board for board in listed if isinstance(board, Mapping)])
+        if not boards:
+            return text_result(
+                f"The canvas has no boards. Draw one with {SAVE_CANVAS_BOARD_TOOL_NAME}."
+            )
+        lines = [
+            f"{len(boards)} board(s) on the canvas, in reading order (rows top to bottom, then "
+            "left to right):",
+            "",
+        ]
+        for board in boards:
+            lines.extend(_format_canvas_board(board, "  "))
+        comments = [
+            comment for comment in state.get("comments") or [] if isinstance(comment, Mapping)
+        ]
+        lines.append("")
+        if comments:
+            lines.append(f"{len(comments)} comment(s) on the boards' current versions:")
+            for comment in comments:
+                lines.extend(_format_canvas_comment(comment))
+        else:
+            lines.append("No comments on the boards' current versions.")
+        if include_html:
+            lines.extend(["", "HTML is read one board at a time: pass board with include_html."])
+        return text_result("\n".join(lines))
+
+    async def _canvas_board_detail(self, board_id: str, include_html: bool) -> ToolResult:
+        response = await self.client.request("GET", f"/canvas/boards/{quote(board_id, safe='')}")
+        if response.status_code == 404:
+            return error_result(_unknown_canvas_board(board_id))
+        if response.status_code >= 400:
+            return error_result(
+                f"Failed to read the board: {error_text(response)} (HTTP {response.status_code})"
+            )
+        board = _canvas_board(response)
+        if board is None:
+            return error_result("The canvas's answer could not be read as a board.")
+        lines = _format_canvas_board(board)
+        if include_html:
+            lines.extend(["", "HTML:", str(board.get("html") or "")])
+        else:
+            lines.extend(["", "Pass include_html to read the board's HTML."])
+        return text_result("\n".join(lines))
+
+    async def remove_canvas_board(self, args: Mapping[str, Any]) -> ToolResult:
+        board_id = str(args.get("board") or "").strip()
+        if not board_id:
+            return error_result(
+                f"{REMOVE_CANVAS_BOARD_TOOL_NAME} requires board: the id of the board to remove."
+            )
+        try:
+            response = await self.client.request(
+                "DELETE", f"/canvas/boards/{quote(board_id, safe='')}"
+            )
+        except httpx.HTTPError as error:
+            return error_result(f"Failed to remove the board: {error}")
+        if response.status_code == 404:
+            return error_result(_unknown_canvas_board(board_id))
+        if response.status_code >= 400:
+            return error_result(
+                f"Failed to remove the board: {error_text(response)} (HTTP {response.status_code})"
+            )
+        return text_result(f'Removed board "{board_id}" and its comments from the canvas.')
+
 
 def _ask_user_problem(questions: Any) -> str | None:
     """What is wrong with ``ask-user``'s questions, or ``None`` when the card can show them."""
@@ -1266,6 +1591,110 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
                 "required": ["filePath"],
             },
             handlers.upload_media,
+        )
+    )
+    canvas_dir = canvas_scratch_dir()
+    tools.append(
+        ToolDefinition(
+            SAVE_CANVAS_BOARD_TOOL_NAME,
+            _save_canvas_board_description(canvas_dir),
+            {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": f"Path of the board's HTML file. A relative path is taken from {canvas_dir}.",
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "What the board shows, for example 'Settings · Empty state'. Required for a new board; when changing a board, pass it only to rename the board.",
+                    },
+                    "board": {
+                        "type": "string",
+                        "description": f"Id of the board to change, from an earlier save or {GET_CANVAS_TOOL_NAME}. Omit to draw a new board.",
+                    },
+                    "width": {
+                        "type": "integer",
+                        "description": "Width of the board's frame in pixels. A new board without one gets a desktop screen's; a changed board keeps its own.",
+                    },
+                    "height": {
+                        "type": "integer",
+                        "description": "Height of the board's frame in pixels. A new board without one gets a desktop screen's; a changed board keeps its own.",
+                    },
+                    "x": {
+                        "type": "integer",
+                        "description": "Left edge of the board on the canvas, in pixels. Omit x and y for a new board to place it beside the others.",
+                    },
+                    "y": {
+                        "type": "integer",
+                        "description": "Top edge of the board on the canvas, in pixels. Boards with the same y form a row.",
+                    },
+                    "starts": {
+                        "type": "array",
+                        "description": "Named start points of a clickable board. The user picks one to play the board from; the board opens with that start point's hash.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "description": "The start point in a few words, for example 'Signed out'.",
+                                },
+                                "hash": {
+                                    "type": "string",
+                                    "description": "The URL hash the page reads on load, for example '#signed-out'. Omit to start the page as it loads.",
+                                },
+                            },
+                            "required": ["name"],
+                        },
+                    },
+                },
+                "required": ["path"],
+            },
+            handlers.save_canvas_board,
+        )
+    )
+    tools.append(
+        ToolDefinition(
+            GET_CANVAS_TOOL_NAME,
+            "Read the session's design canvas: its boards in reading order (rows top to bottom, "
+            "then left to right) with id, name, size, position, version and start points, and the "
+            "comments people left on the boards' current versions. Pass board to read one board, "
+            "and include_html to read that board's current HTML as well. Use it to find a board's "
+            "id, to read the board a comment names, and to check a board's version before "
+            "changing it.",
+            {
+                "type": "object",
+                "properties": {
+                    "board": {
+                        "type": "string",
+                        "description": "Id of one board to read. Omit to list every board and the comments.",
+                    },
+                    "include_html": {
+                        "type": "boolean",
+                        "description": "With board, also return that board's current HTML. Defaults to false.",
+                    },
+                },
+            },
+            handlers.get_canvas,
+        )
+    )
+    tools.append(
+        ToolDefinition(
+            REMOVE_CANVAS_BOARD_TOOL_NAME,
+            "Remove a board and its comments from the session's design canvas. Use it for a board "
+            "the user no longer wants, or to make room when the canvas is full. A removed board "
+            "cannot be brought back.",
+            {
+                "type": "object",
+                "properties": {
+                    "board": {
+                        "type": "string",
+                        "description": f"Id of the board to remove, from an earlier save or {GET_CANVAS_TOOL_NAME}.",
+                    },
+                },
+                "required": ["board"],
+            },
+            handlers.remove_canvas_board,
         )
     )
     memory = MemoryTools(client)

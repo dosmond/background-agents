@@ -443,3 +443,104 @@ describe("ask-user questions", () => {
     expect(latestUserMessageId([])).toBeNull();
   });
 });
+
+describe("canvas boards", () => {
+  const saved = "Saved board b_12 (version 2): Settings · Empty state";
+  const args = { path: "/tmp/canvas/settings.html", board: "b_12" };
+  const prompt = at(100, { type: "user_message", messageId: "m1", content: "Mock up settings" });
+
+  it("shows a completed save as a card of its own, outside the turn's work row", () => {
+    const rows = buildThread(
+      buildTimeline([
+        prompt,
+        tool(101, "m1", "c1", {
+          tool: "Write",
+          args: { file_path: "s.html" },
+          status: "completed",
+        }),
+        tool(102, "m1", "c2", { tool: "save-canvas-board", args, status: "running" }),
+        tool(103, "m1", "c2", {
+          tool: "save-canvas-board",
+          args,
+          status: "completed",
+          output: `${saved}\nReplaced version 1.`,
+        }),
+        at(104, { type: "execution_complete", messageId: "m1", success: true }),
+      ]),
+      { working: false }
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["user", "work", "canvas"]);
+    expect(work(rows).tools).toHaveLength(1);
+    expect(rows[2]).toMatchObject({
+      kind: "canvas",
+      key: "tool:c2",
+      boardId: "b_12",
+      version: 2,
+      name: "Settings · Empty state",
+      // Where the call started, so the card does not move when it finishes.
+      timestamp: 102,
+    });
+  });
+
+  it("keeps a failed save as an ordinary tool row", () => {
+    const items = buildTimeline([
+      prompt,
+      tool(101, "m1", "c1", {
+        tool: "save-canvas-board",
+        args,
+        status: "error",
+        output: "That file is too large. Split the screen into more boards.",
+      }),
+      tool(102, "m1", "c2", { tool: "save-canvas-board", args, status: "running" }),
+      at(103, { type: "tool_result", messageId: "m1", callId: "c2", error: "Board not found" }),
+    ]);
+    expect(items.map((item) => item.kind)).toEqual(["user", "tool", "tool"]);
+    expect(items[1]).toMatchObject({ name: "Save board", status: "error" });
+    expect(items[2]).toMatchObject({ status: "error", output: "Board not found" });
+  });
+
+  it("turns the tool row into the card when its result arrives later", () => {
+    const running = [prompt, tool(101, "m1", "c1", { tool: "save-canvas-board", args })];
+    expect(buildTimeline(running).map((item) => item.kind)).toEqual(["user", "tool"]);
+
+    const items = buildTimeline([
+      ...running,
+      at(105, { type: "tool_result", messageId: "m1", callId: "c1", result: saved }),
+    ]);
+    expect(items.map((item) => item.kind)).toEqual(["user", "canvas"]);
+    expect(items[1]).toMatchObject({ key: "tool:c1", boardId: "b_12", version: 2, timestamp: 101 });
+  });
+
+  it("leaves the card alone when a later update carries no output, and undoes it on failure", () => {
+    const done = [
+      prompt,
+      tool(101, "m1", "c1", {
+        tool: "save-canvas-board",
+        args,
+        status: "completed",
+        output: saved,
+      }),
+      tool(102, "m1", "c1", { tool: "save-canvas-board", args, status: "completed" }),
+    ];
+    expect(buildTimeline(done).map((item) => item.kind)).toEqual(["user", "canvas"]);
+    expect(
+      buildTimeline([
+        ...done,
+        tool(103, "m1", "c1", { tool: "save-canvas-board", args, status: "error" }),
+      ]).map((item) => item.kind)
+    ).toEqual(["user", "tool"]);
+  });
+
+  it("reads only this tool's results as boards", () => {
+    const items = buildTimeline([
+      prompt,
+      tool(101, "m1", "c1", {
+        tool: "bash",
+        args: { command: "echo" },
+        status: "completed",
+        output: saved,
+      }),
+    ]);
+    expect(items.map((item) => item.kind)).toEqual(["user", "tool"]);
+  });
+});
