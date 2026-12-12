@@ -15,6 +15,7 @@ import {
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { createClaudeUsageReader, readClaudeCodeCredentials } from "./claude-usage";
 import { CLI_COMMAND_NAME, installCli } from "./cli-install";
 import { setUpLocalHost } from "./local-host-app";
 import {
@@ -393,6 +394,21 @@ function startPolling(): void {
   const interval = !app.isPackaged && smokeInterval > 0 ? smokeInterval : SESSION_POLL_INTERVAL_MS;
   pollTimer = setInterval(() => void pollSessions(), interval);
 }
+
+const readClaudeUsage = createClaudeUsageReader({
+  readCredentials: readClaudeCodeCredentials,
+  fetchImpl: fetch,
+  now: () => Date.now(),
+});
+
+// The deployment's page may ask for this computer's Claude usage: numbers only, never the token.
+ipcMain.handle("desktop:claude-usage", (event) => {
+  const origin = config.origin;
+  const fromDeployment =
+    origin !== undefined && event.senderFrame?.url.startsWith(`${origin}/`) === true;
+  if (!fromDeployment) return null;
+  return readClaudeUsage();
+});
 
 ipcMain.handle("desktop:connect", async (event, input: unknown) => {
   // Only the bundled setup page may change the server; the deployment (or a sign-in provider)
