@@ -1,0 +1,32 @@
+packages/control-plane/src/routes/session-children.ts
+  s_3e245be56df099::t_bd3ec4b24060c6 10,44,420-508,540-556
+packages/control-plane/test/integration/child-ownership.test.ts
+  s_3e245be56df099::t_67f2fb6b8721fe 3,9
+  s_3e245be56df099::t_ed8c3cb7fda6ec 1-2,4-8,10-125
+packages/control-plane/src/router.policy.test.ts
+  s_3e245be56df099::t_73f011239bcfcd 66,69-70
+  s_3e245be56df099::t_efe5df78c296ed 718
+  s_3e245be56df099::t_b72414312ae4eb 608-624
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_3e245be56df099::t_9a43c21051a837 50
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_3e245be56df099::t_6a65790ff55bda 91-94,96-101,104,107-113,116-118,127-140,142-150,152,154-166,172-173,178-179,184-194,197-200,203-208,228,234-238,241-242,247-249,256-262,265,267-268,271-276,287,291-292,296
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_3e245be56df099::t_6e9d3aaa5e7330 21,126-127,400-401,730-731,778-779
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9669ce88c2ca44486004b4c3e9bba44abe7b15c4",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
