@@ -127,6 +127,17 @@ describe("ClaudeUsageIndicator", () => {
     expect(screen.queryByText(/from rate-limit headers/)).not.toBeInTheDocument();
   });
 
+  it("adds a row for each model's weekly limit", async () => {
+    mocks.usage = {
+      ...available(10, 28),
+      modelWeekly: [{ model: "Fable", percent: 4, resetsAt: null }],
+    };
+    render(<ClaudeUsageIndicator />);
+    fireEvent.click(screen.getByRole("button", { name: /Claude usage/ }));
+    expect(await screen.findByText("Weekly · Fable")).toBeInTheDocument();
+    expect(screen.getByText("4% used")).toBeInTheDocument();
+  });
+
   it("notes a reading taken from rate-limit headers", async () => {
     mocks.usage = { ...available(30, 5), source: "rate_limit_headers" };
     render(<ClaudeUsageIndicator />);

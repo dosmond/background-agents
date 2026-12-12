@@ -16,6 +16,16 @@ const BODY = {
   five_hour: { utilization: 8, resets_at: "2027-01-15T10:00:00Z" },
   seven_day: { utilization: 28.5, resets_at: null },
   seven_day_opus: null,
+  limits: [
+    { kind: "session", percent: 8, resets_at: "2027-01-15T10:00:00Z", scope: null },
+    {
+      kind: "weekly_scoped",
+      percent: 3,
+      resets_at: "2027-01-20T16:00:00Z",
+      scope: { model: { id: null, display_name: "Fable" }, surface: null },
+    },
+    { kind: "weekly_scoped", percent: 1, scope: { model: null } },
+  ],
 };
 
 function deps(fetchImpl: typeof fetch, raw: string | null = CREDENTIALS) {
@@ -37,10 +47,12 @@ describe("parseUsageBody", () => {
     expect(parseUsageBody(BODY)).toEqual({
       fiveHour: { percent: 8, resetsAt: Date.parse("2027-01-15T10:00:00Z") },
       sevenDay: { percent: 28.5, resetsAt: null },
+      modelWeekly: [{ model: "Fable", percent: 3, resetsAt: Date.parse("2027-01-20T16:00:00Z") }],
     });
-    expect(parseUsageBody({ five_hour: { utilization: "x" } })).toEqual({
+    expect(parseUsageBody({ five_hour: { utilization: "x" }, limits: "x" })).toEqual({
       fiveHour: null,
       sevenDay: null,
+      modelWeekly: [],
     });
     expect(parseUsageBody([])).toBeNull();
   });

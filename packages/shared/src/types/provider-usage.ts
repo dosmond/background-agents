@@ -20,6 +20,13 @@ export const providerUsageWindowSchema = z.strictObject({
 });
 export type ProviderUsageWindow = z.infer<typeof providerUsageWindowSchema>;
 
+/** A weekly window that counts only one model's use, such as Fable's. */
+export const providerModelUsageWindowSchema = providerUsageWindowSchema.extend({
+  /** The model's display name, as the provider gives it. */
+  model: z.string().min(1).max(100),
+});
+export type ProviderModelUsageWindow = z.infer<typeof providerModelUsageWindowSchema>;
+
 /**
  * Why usage could not be shown. `not_connected`: no active subscription account.
  * `reconnect_required`: the account's credential has expired or was rejected.
@@ -51,6 +58,8 @@ export const providerUsageResponseSchema = z.discriminatedUnion("status", [
     fiveHour: providerUsageWindowSchema.nullable(),
     /** The seven-day (weekly) window; null when the provider reports none. */
     sevenDay: providerUsageWindowSchema.nullable(),
+    /** Weekly windows for single models; absent when the source reports none. */
+    modelWeekly: z.array(providerModelUsageWindowSchema).max(20).optional(),
     /** Where the numbers came from; absent from older control planes. */
     source: providerUsageSourceSchema.optional(),
     /** When the control plane read these numbers from the provider, in epoch milliseconds. */
