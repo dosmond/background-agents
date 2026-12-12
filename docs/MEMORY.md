@@ -310,7 +310,6 @@ npm run test:integration -w @open-inspect/control-plane -- \
   test/integration/memories-personal-prompts.test.ts --maxWorkers=1
 npm test -w @open-inspect/web -- --maxWorkers=1
 npm run typecheck -w @open-inspect/control-plane -w @open-inspect/web
-npm run lint:sql-portability
 
 cd packages/sandbox-runtime
 uv sync --frozen --extra dev --python 3.12

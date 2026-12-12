@@ -19,9 +19,7 @@
  * retain expired rows until the next write, but cannot grow while idle.
  *
  * The installation token is stored as written, exactly as it is in KV on
- * Cloudflare. On a container that means the host's own `cache.db`, which
- * Litestream does not replicate — so it stays on the data volume, and a
- * volume snapshot is the one artifact that carries it.
+ * Cloudflare. On the Node host that means the host's own `cache.db`.
  */
 
 import {

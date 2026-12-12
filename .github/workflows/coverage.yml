@@ -69,10 +69,7 @@ jobs:
             packages/vercel-infra \
             packages/sandbox-runtime/src/sandbox_runtime/runtime_manifest.json \
             terraform/d1/migrations \
-            scripts/cloudflare-deploy/config.mjs \
-            .env.example \
-            docker-compose.yml \
-            docs/CONTROL_PLANE_CONTAINER.md
+            scripts/cloudflare-deploy/config.mjs
           detect web "${gate[@]}" "${typescript[@]}" \
             packages/web \
             packages/control-plane/src/session/batch-archive.ts \

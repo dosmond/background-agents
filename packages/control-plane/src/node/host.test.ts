@@ -16,7 +16,7 @@ import { GLOBAL_STORE_FILE, startNodeHost, type NodeHost, type NodeHostOptions }
 import { JOB_STORE_FILE } from "./job-store";
 import type { HealthReport } from "./http-server";
 import { openSessionStore } from "./session-store";
-import { createS3ObjectStorage } from "./s3-object-storage";
+import type { ObjectStorage } from "../storage/object-storage";
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
 
@@ -29,7 +29,13 @@ const CONFIG = {
   LOG_LEVEL: "error",
 };
 
-const OBJECT_STORAGE = createS3ObjectStorage({ bucket: "media", region: "us-east-1" });
+/** No test here stores media; any call is a mistake. */
+const OBJECT_STORAGE: ObjectStorage = {
+  put: () => Promise.reject(new Error("unexpected object storage call")),
+  delete: () => Promise.reject(new Error("unexpected object storage call")),
+  head: () => Promise.reject(new Error("unexpected object storage call")),
+  get: () => Promise.reject(new Error("unexpected object storage call")),
+};
 
 /** A public route that writes to the cache, so the cache file has a WAL to close. */
 function cacheWritingRoute(): Hono<ControlPlaneHonoEnv>[] {

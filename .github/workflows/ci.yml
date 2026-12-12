@@ -6,7 +6,6 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - ".env.example"
       - ".github/workflows/ci.yml"
       - ".github/workflows/terraform-cloudflare.yml"
       - ".nvmrc"
@@ -41,9 +40,6 @@ on:
       - "!**/*.md"
       - "packages/sandbox-runtime/src/**"
       - "packages/sandbox-images/**"
-      # Re-included after the exclusion above, which later patterns override: a
-      # unit test holds this document's quick start to the required variables.
-      - "docs/CONTROL_PLANE_CONTAINER.md"
   workflow_dispatch:
 
 permissions:
@@ -85,9 +81,6 @@ jobs:
       - name: Check Prettier formatting
         run: npm run format:check
 
-      - name: Check SQL portability
-        run: npm run lint:sql-portability
-
       - name: TypeCheck all packages
         run: npm run typecheck
 
@@ -98,7 +91,6 @@ jobs:
       - name: Test repository scripts
         run: |
           npm run test:lint-complexity
-          npm run test:lint-sql-portability
           npm run test:rbac-bootstrap-owner
           npm run test:user-merge-cli
           npm run test:cf-logs-cli

@@ -12,7 +12,6 @@ const nextConfig: NextConfig = {
     // A link loads its page while the pointer is on it, so opening a session doesn't wait for it.
     dynamicOnHover: true,
   },
-  output: "standalone",
   // Both must match the monorepo root for Turbopack to resolve workspace packages
   outputFileTracingRoot: monorepoRoot,
   turbopack: {

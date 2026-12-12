@@ -42,11 +42,8 @@ be resolved from it.
 On Cloudflare, the deploy setting `TEAMS_ENFORCEMENT` sets the control-plane value. Accepted values
 are `off`, `shadow`, and `on`, with **`shadow` as the default**. For a fresh deployment, explicitly
 set `TEAMS_ENFORCEMENT=on` in `deploy.env` (as in Step 5) so the control plane runs with
-`TEAMS_ENFORCEMENT=on` and enforces non-private Team-visibility reads. AWS production is separate
-and defaults to `shadow`: add `TEAMS_ENFORCEMENT = "on"` to its `config` map in
-`terraform/environments/aws-production/terraform.tfvars` to opt in, then apply Terraform and restart
-the service as described in [AWS Bring-Up](AWS_BRING_UP.md). Do not assume a deployed instance has
-full team read isolation simply because it includes Teams.
+`TEAMS_ENFORCEMENT=on` and enforces non-private Team-visibility reads. Do not assume a deployed
+instance has full team read isolation simply because it includes Teams.
 
 For an existing deployment, review its production `shadow_denied:*` authorization audit entries
 before opting into `on`. Resolve unexpected would-deny decisions and verify membership, repository

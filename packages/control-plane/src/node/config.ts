@@ -1,11 +1,10 @@
 /**
- * The Node host's configuration from the process environment.
+ * The Node host's configuration.
  *
- * `EnvConfig` (types.ts) is the deployment's configuration on every host:
- * on Workers each field is a binding Terraform declares; here each is a
- * process environment variable of the same name, so one `.env` describes
- * a deployment on either. The key table below is checked against the type
- * at compile time, so a field added to `EnvConfig` must be added here too.
+ * `EnvConfig` (types.ts) is the deployment's configuration on every host;
+ * on Workers each field is a binding Terraform declares. The key table below
+ * is checked against the type at compile time, so a field added to
+ * `EnvConfig` must be added here too.
  *
  * An empty variable counts as unset, as `FOO=` in an env file means "no
  * value" rather than "the empty string".
@@ -17,9 +16,8 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EnvConfig } from "../types";
-import { parseTeamsEnforcementMode } from "../authorization/teams-enforcement";
 
-/** A source of configuration values, `process.env` in production. */
+/** A source of configuration values, such as `process.env`. */
 export type ConfigSource = Record<string, string | undefined>;
 
 /** Every `EnvConfig` field. `satisfies` fails if the table and the type ever disagree. */
@@ -110,34 +108,9 @@ const ENV_CONFIG_KEYS = {
   LOG_LEVEL: true,
 } as const satisfies Record<keyof EnvConfig, true>;
 
-/** The `EnvConfig` field names, for checking documentation against the type. */
+/** The `EnvConfig` field names. */
 export const ENV_CONFIG_KEY_NAMES: readonly (keyof EnvConfig)[] = Object.keys(
   ENV_CONFIG_KEYS
-) as (keyof EnvConfig)[];
-
-/** The `EnvConfig` fields the type does not mark optional. */
-type RequiredEnvConfigKey = {
-  [K in keyof EnvConfig]-?: undefined extends EnvConfig[K] ? never : K;
-}[keyof EnvConfig];
-
-/**
- * Fields the type leaves optional that the Node host nevertheless needs at
- * boot: `startNodeHost` validates the repo-secrets key before listening.
- */
-type NodeRequiredEnvConfigKey = "REPO_SECRETS_ENCRYPTION_KEY";
-
-/** The fields a boot must have, checked against the type like the table above. */
-const REQUIRED_ENV_CONFIG_KEYS = {
-  DEPLOYMENT_NAME: true,
-  GITHUB_BOT_USERNAME: true,
-  TOKEN_ENCRYPTION_KEY: true,
-  PROVIDER_ACCOUNTS_ENCRYPTION_KEY: true,
-  REPO_SECRETS_ENCRYPTION_KEY: true,
-} as const satisfies Record<RequiredEnvConfigKey | NodeRequiredEnvConfigKey, true>;
-
-/** The names a boot must have, for checking documentation against the table. */
-export const REQUIRED_ENV_CONFIG_KEY_NAMES: readonly (keyof EnvConfig)[] = Object.keys(
-  REQUIRED_ENV_CONFIG_KEYS
 ) as (keyof EnvConfig)[];
 
 /**
@@ -145,7 +118,7 @@ export const REQUIRED_ENV_CONFIG_KEY_NAMES: readonly (keyof EnvConfig)[] = Objec
  * takes its input through here cannot read a variable its table omits, so
  * the table stays the one list of what the reader depends on.
  */
-export function pickVariables<Name extends string>(
+function pickVariables<Name extends string>(
   source: ConfigSource,
   names: readonly Name[]
 ): Record<Name, string | undefined> {
@@ -154,29 +127,8 @@ export function pickVariables<Name extends string>(
   return picked;
 }
 
-/**
- * The deployment's configuration from `source`. Fails naming every required
- * variable that is missing, so one boot reports the whole gap. Encryption
- * keys are validated by `env-validation` once the environment is built.
- */
-export function readEnvConfig(source: ConfigSource): EnvConfig {
-  const config: Partial<Record<keyof EnvConfig, string>> = {};
-  for (const key of Object.keys(ENV_CONFIG_KEYS) as (keyof EnvConfig)[]) {
-    const value = source[key];
-    if (value !== undefined && value !== "") config[key] = value;
-  }
-  const missing = Object.keys(REQUIRED_ENV_CONFIG_KEYS).filter(
-    (key) => config[key as keyof EnvConfig] === undefined
-  );
-  if (missing.length > 0) {
-    throw new Error(`Missing required configuration: ${missing.join(", ")}`);
-  }
-  parseTeamsEnforcementMode(config.TEAMS_ENFORCEMENT);
-  return config as EnvConfig;
-}
-
 /** The host's own variables; `readNodeHostSettings` reads through this table only. */
-export const NODE_HOST_VARIABLE_NAMES = [
+const NODE_HOST_VARIABLE_NAMES = [
   "HOST",
   "PORT",
   "DATA_DIR",
@@ -205,7 +157,7 @@ const DEFAULT_SHUTDOWN_TIMEOUT_MS = 30_000;
 /**
  * The migrations as the repository lays them out, relative to this module:
  * `src/node` and the bundle's `dist/node` sit at the same depth below the
- * repository root. A container sets `MIGRATIONS_DIR` explicitly.
+ * repository root.
  */
 export const DEFAULT_MIGRATIONS_DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),

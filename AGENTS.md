@@ -185,8 +185,8 @@ CI is kept small on purpose; GitHub restricted Actions on this account after a d
   only the suites the change can affect (everything when shared code, dependencies or `ci.yml`
   change). `CI (Python)` runs only when Python changes. A new push cancels the previous run.
 - **Main** is not re-tested after a merge; its pushes run only the deploys.
-- **Manual only** (Actions › workflow › Run workflow): coverage, compose smoke, authenticated
-  preview, sandbox images and the actions lockfile check. Run them when a change calls for it.
+- **Manual only** (Actions › workflow › Run workflow): coverage, authenticated preview, sandbox
+  images and the actions lockfile check. Run them when a change calls for it.
 - **Agents**: run the affected suites locally before pushing, batch commits into one push, and never
   push an empty commit to retrigger CI (use `gh workflow run` or re-run the failed job).
 
