@@ -47,7 +47,7 @@ import { UserMenu } from "@/components/sidebar-user-menu";
 import { ClaudeUsageIndicator } from "@/components/usage-rings";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
 import { buildSessionsHref } from "@/lib/session-discovery";
-import { unarchiveSession } from "@/lib/archive-session";
+import { archiveSession, unarchiveSession } from "@/lib/archive-session";
 import { useActiveTeam } from "@/hooks/use-active-team";
 import { TeamSwitcher } from "./team-switcher";
 
@@ -256,6 +256,8 @@ export function SessionSidebar({
     sessionCreatorFilter,
     setSessionCreatorFilter,
     handleSessionArchived,
+    hideSession,
+    showSession,
     handleMarkLatestMessageRead,
     handleMarkHierarchyRead,
     handleMarkAllAttentionRead,
@@ -344,32 +346,53 @@ export function SessionSidebar({
       .join(" · ") || undefined;
 
   // Archiving is one click, so it is offered back for a few seconds instead of confirmed first.
-  // Archiving the session on screen leaves nothing to show, so fall back to the home page, and
-  // return to it on undo if nothing else has been opened since.
-  const handleArchivedSession = useCallback(
-    async (sessionId: string) => {
-      await handleSessionArchived(sessionId);
+  // The row leaves at once and the request runs behind it: a failed request, or an undo, puts the
+  // row back. Archiving the session on screen leaves nothing to show, so fall back to the home
+  // page, and return to it if the row comes back before anything else has been opened.
+  const handleArchiveSession = useCallback(
+    (sessionId: string) => {
+      hideSession(sessionId);
       const wasOnScreen = currentSessionId === sessionId;
       if (wasOnScreen) {
         router.push("/");
       }
-      toast("Session archived", {
+      const restore = () => {
+        showSession(sessionId);
+        if (wasOnScreen && window.location.pathname === "/") {
+          router.push(`/session/${sessionId}`);
+        }
+      };
+      let undone = false;
+      const toastId = toast("Session archived", {
         duration: ARCHIVE_UNDO_WINDOW_MS,
         action: {
           label: "Undo",
           onClick: () => {
-            void unarchiveSession(sessionId).then((didUnarchive) => {
-              if (!didUnarchive) return;
-              void refreshSnapshot();
-              if (wasOnScreen && window.location.pathname === "/") {
-                router.push(`/session/${sessionId}`);
+            undone = true;
+            restore();
+            void archived.then(async (didArchive) => {
+              // A request that never archived leaves nothing to undo.
+              if (!didArchive) return;
+              if (await unarchiveSession(sessionId)) {
+                void refreshSnapshot();
+              } else {
+                hideSession(sessionId);
               }
             });
           },
         },
       });
+      const archived = archiveSession(sessionId).then(async (didArchive) => {
+        if (!didArchive) {
+          toast.dismiss(toastId);
+          if (!undone) restore();
+          return false;
+        }
+        if (!undone) await handleSessionArchived(sessionId);
+        return true;
+      });
     },
-    [currentSessionId, handleSessionArchived, refreshSnapshot, router]
+    [currentSessionId, handleSessionArchived, hideSession, refreshSnapshot, router, showSession]
   );
 
   // Environment provenance for the cards, resolved once for the whole list.
@@ -482,7 +505,7 @@ export function SessionSidebar({
                   hasUnreadDescendants={unreadDescendantRootIds.has(session.id)}
                   currentSessionId={currentSessionId}
                   isMobile={isMobile}
-                  onArchive={handleArchivedSession}
+                  onArchive={handleArchiveSession}
                   onSessionSelect={onSessionSelect}
                   onMarkLatestMessageRead={handleMarkLatestMessageRead}
                   onMarkHierarchyRead={handleMarkHierarchyRead}

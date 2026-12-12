@@ -385,7 +385,43 @@ export function useSidebarSessions() {
     reviews.additionalPages,
     reviews.firstPageItems,
   ]);
-  const [attentionItems, inProgressItems, finishedItems, reviewItems] = categoryItems;
+  // Sessions the person has just archived leave the list at once, before the server
+  // confirms, and come back if the request fails or they undo it.
+  const [hiddenSessionIds, setHiddenSessionIds] = useState<ReadonlySet<string>>(() => new Set());
+  const hideSession = useCallback((sessionId: string) => {
+    setHiddenSessionIds((previous) =>
+      previous.has(sessionId) ? previous : new Set(previous).add(sessionId)
+    );
+  }, []);
+  const showSession = useCallback((sessionId: string) => {
+    setHiddenSessionIds((previous) => {
+      if (!previous.has(sessionId)) return previous;
+      const next = new Set(previous);
+      next.delete(sessionId);
+      return next;
+    });
+  }, []);
+  const visibleCategoryItems = useMemo(
+    () =>
+      hiddenSessionIds.size === 0
+        ? categoryItems
+        : categoryItems.map((items) =>
+            items
+              .filter((item) => !hiddenSessionIds.has(item.rootSession.id))
+              .map((item) =>
+                item.descendantSessions.some((session) => hiddenSessionIds.has(session.id))
+                  ? {
+                      ...item,
+                      descendantSessions: item.descendantSessions.filter(
+                        (session) => !hiddenSessionIds.has(session.id)
+                      ),
+                    }
+                  : item
+              )
+          ),
+    [categoryItems, hiddenSessionIds]
+  );
+  const [attentionItems, inProgressItems, finishedItems, reviewItems] = visibleCategoryItems;
 
   const inboxItems = useMemo(
     () => [...attentionItems, ...inProgressItems, ...finishedItems, ...reviewItems],
@@ -664,6 +700,8 @@ export function useSidebarSessions() {
     sessionCreatorFilter,
     setSessionCreatorFilter,
     handleSessionArchived,
+    hideSession,
+    showSession,
     handleMarkLatestMessageRead,
     handleMarkHierarchyRead,
     handleMarkAllAttentionRead,
