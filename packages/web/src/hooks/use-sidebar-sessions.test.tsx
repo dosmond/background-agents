@@ -669,6 +669,32 @@ describe("useSidebarSessions", () => {
     expect(result.current.needsAttention.map(({ id }) => id)).toEqual(["attention", "tail-b"]);
   });
 
+  it("hides a session at once, root or nested, and shows it again on request", async () => {
+    const parent: SessionInboxItem = {
+      ...item("parent"),
+      descendantSessions: [{ ...item("child").rootSession, parentSessionId: "parent" }],
+    };
+    const fetcher = vi.fn(async () =>
+      snapshot({ finished: { items: [item("solo"), parent], hasMore: false, nextCursor: null } })
+    );
+    const { result } = renderHook(useSidebarSessions, { wrapper: wrapper(fetcher) });
+    await waitFor(() => expect(result.current.finished).toHaveLength(2));
+
+    act(() => {
+      result.current.hideSession("solo");
+      result.current.hideSession("child");
+    });
+    expect(result.current.finished.map(({ id }) => id)).toEqual(["parent"]);
+    expect(result.current.childrenMap.get("parent")).toBeUndefined();
+
+    act(() => {
+      result.current.showSession("solo");
+      result.current.showSession("child");
+    });
+    expect(result.current.finished.map(({ id }) => id)).toEqual(["solo", "parent"]);
+    expect(result.current.childrenMap.get("parent")?.map(({ id }) => id)).toEqual(["child"]);
+  });
+
   it("counts every unread session in attention, not just hierarchy roots", async () => {
     const parent = unreadItem("parent");
     const child = { ...unreadItem("child").rootSession, parentSessionId: "parent" };

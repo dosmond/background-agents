@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useState, useCallback, useEffect, useRef, type TouchEvent } from "react";
-import { archiveSession } from "@/lib/archive-session";
 import { pullRequestSummaryDisplay } from "@/lib/pr-summary";
 import { PullRequestStateIcon } from "@/components/pr-state-icon";
 import { formatRelativeTime } from "@/lib/time";
@@ -65,7 +64,8 @@ export function SessionListItem({
   isMobile: boolean;
   /** Whether any session nested under this one in the list is unread. */
   hasUnreadDescendants?: boolean;
-  onArchive: (sessionId: string) => Promise<void>;
+  /** Archives the session; the list owns the request, so the row hands off at once. */
+  onArchive: (sessionId: string) => void;
   onSessionSelect?: () => void;
   onMarkLatestMessageRead: (sessionId: string) => Promise<void>;
   /** Marks this session and every session nested under it as read. */
@@ -100,7 +100,6 @@ export function SessionListItem({
   const isOrphanChild = session.parentSessionId && session.spawnSource === "agent";
   const [isRenaming, setIsRenaming] = useState(false);
   const [isActionsOpen, setIsActionsOpen] = useState(false);
-  const [isArchiving, setIsArchiving] = useState(false);
   const [isMarkingRead, setIsMarkingRead] = useState(false);
   const [title, setTitle] = useState(displayTitle);
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -140,19 +139,10 @@ export function SessionListItem({
   };
 
   // One click: the sidebar offers an undo toast instead of asking first.
-  const handleArchive = async () => {
-    if (!canManageLifecycle || isArchiving) return;
+  const handleArchive = () => {
+    if (!canManageLifecycle) return;
     setIsActionsOpen(false);
-    setIsArchiving(true);
-
-    try {
-      const didArchive = await archiveSession(session.id);
-      if (didArchive) {
-        await onArchive(session.id);
-      }
-    } finally {
-      setIsArchiving(false);
-    }
+    onArchive(session.id);
   };
 
   const handleMarkRead = async (markRead: (sessionId: string) => Promise<void>) => {
@@ -350,8 +340,7 @@ export function SessionListItem({
               type="button"
               aria-label="Archive session"
               title="Archive"
-              onClick={() => void handleArchive()}
-              disabled={isArchiving}
+              onClick={handleArchive}
               className={`h-6 w-6 items-center justify-center text-muted-foreground transition hover:bg-muted hover:text-foreground ${
                 isActionsOpen ? "flex" : "hidden group-hover:flex group-focus-within:flex"
               }`}
@@ -440,7 +429,7 @@ export function SessionListItem({
                 </DropdownMenuItem>
               )}
               {canManageLifecycle && (
-                <DropdownMenuItem onSelect={() => void handleArchive()} disabled={isArchiving}>
+                <DropdownMenuItem onSelect={handleArchive}>
                   <ArchiveIcon className="w-4 h-4" />
                   Archive
                 </DropdownMenuItem>

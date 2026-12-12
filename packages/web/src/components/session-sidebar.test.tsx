@@ -16,7 +16,10 @@ const { mockHook, mockFoldersHook, authorization, teamContext } = vi.hoisted(() 
 }));
 
 const { toastMock, archiveMock } = vi.hoisted(() => ({
-  toastMock: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
+  toastMock: Object.assign(
+    vi.fn((_message: string, _options?: unknown) => "toast-id"),
+    { error: vi.fn(), success: vi.fn(), dismiss: vi.fn() }
+  ),
   archiveMock: {
     archiveSession: vi.fn(async (_sessionId: string) => true),
     unarchiveSession: vi.fn(async (_sessionId: string) => true),
@@ -133,6 +136,8 @@ beforeEach(() => {
     sessionCreatorFilter: "all",
     setSessionCreatorFilter: vi.fn(),
     handleSessionArchived: vi.fn(),
+    hideSession: vi.fn(),
+    showSession: vi.fn(),
     handleMarkLatestMessageRead: vi.fn(),
     handleMarkAllAttentionRead: vi.fn(async () => 1),
   });
@@ -341,27 +346,79 @@ describe("SessionSidebar", () => {
     expect(loadMoreRunning).toHaveBeenCalledOnce();
   });
 
-  it("archives a row in one click and offers to undo it", async () => {
+  it("hides an archived row before the server answers and offers to undo it", async () => {
     toastMock.mockClear();
     archiveMock.unarchiveSession.mockClear();
+    let finishArchive: (didArchive: boolean) => void = () => undefined;
+    archiveMock.archiveSession.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (finishArchive = resolve))
+    );
     const value = mockHook();
     render(<SessionSidebar />);
 
     const row = screen.getByText("Finished work").closest(".group") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "Archive session" }));
 
-    await waitFor(() => expect(value.handleSessionArchived).toHaveBeenCalledWith("recent"));
+    // Gone and offered back while the request is still in flight.
+    expect(value.hideSession).toHaveBeenCalledWith("recent");
+    expect(archiveMock.archiveSession).toHaveBeenCalledWith("recent");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(toastMock).toHaveBeenCalledWith(
       "Session archived",
       expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) })
     );
+    expect(value.handleSessionArchived).not.toHaveBeenCalled();
+
+    finishArchive(true);
+    await waitFor(() => expect(value.handleSessionArchived).toHaveBeenCalledWith("recent"));
+    expect(value.showSession).not.toHaveBeenCalled();
 
     const [, options] = toastMock.mock.calls[0] as [string, { action: { onClick: () => void } }];
     options.action.onClick();
 
+    expect(value.showSession).toHaveBeenCalledWith("recent");
     await waitFor(() => expect(value.refreshSnapshot).toHaveBeenCalled());
     expect(archiveMock.unarchiveSession).toHaveBeenCalledWith("recent");
+  });
+
+  it("puts the row back when the archive request fails", async () => {
+    toastMock.mockClear();
+    toastMock.dismiss.mockClear();
+    archiveMock.archiveSession.mockResolvedValueOnce(false);
+    const value = mockHook();
+    render(<SessionSidebar />);
+
+    const row = screen.getByText("Finished work").closest(".group") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Archive session" }));
+
+    expect(value.hideSession).toHaveBeenCalledWith("recent");
+    await waitFor(() => expect(value.showSession).toHaveBeenCalledWith("recent"));
+    expect(toastMock.dismiss).toHaveBeenCalledWith("toast-id");
+    expect(value.handleSessionArchived).not.toHaveBeenCalled();
+  });
+
+  it("waits for an archive still in flight before undoing it", async () => {
+    toastMock.mockClear();
+    archiveMock.unarchiveSession.mockClear();
+    let finishArchive: (didArchive: boolean) => void = () => undefined;
+    archiveMock.archiveSession.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (finishArchive = resolve))
+    );
+    const value = mockHook();
+    render(<SessionSidebar />);
+
+    const row = screen.getByText("Finished work").closest(".group") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Archive session" }));
+    const [, options] = toastMock.mock.calls[0] as [string, { action: { onClick: () => void } }];
+    options.action.onClick();
+
+    expect(value.showSession).toHaveBeenCalledWith("recent");
+    expect(archiveMock.unarchiveSession).not.toHaveBeenCalled();
+
+    finishArchive(true);
+    await waitFor(() => expect(archiveMock.unarchiveSession).toHaveBeenCalledWith("recent"));
+    // The row never left the cached list, so it is not removed after the fact.
+    expect(value.handleSessionArchived).not.toHaveBeenCalled();
   });
 
   it("routes the archived shortcut to the archived Sessions view", () => {

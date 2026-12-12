@@ -27,7 +27,7 @@ export function SessionWithChildren({
   hasUnreadDescendants: boolean;
   currentSessionId: string | null;
   isMobile: boolean;
-  onArchive: (sessionId: string) => Promise<void>;
+  onArchive: (sessionId: string) => void;
   onSessionSelect?: () => void;
   onMarkLatestMessageRead: (sessionId: string) => Promise<void>;
   onMarkHierarchyRead: (rootSessionId: string) => Promise<void>;
