@@ -48,7 +48,8 @@ import { SessionChangesPanel } from "@/components/session-changes-panel";
 import { SessionDesktopLayout } from "@/components/session-desktop-layout";
 import { SessionCanvasPane } from "@/components/canvas/session-canvas-pane";
 import type { CanvasFocusRequest } from "@/components/canvas/canvas-view";
-import { useSessionCanvas } from "@/hooks/use-session-canvas";
+import type { CanvasComment } from "@open-inspect/shared/canvas/schema";
+import { useCanvasComment, useSessionCanvas } from "@/hooks/use-session-canvas";
 import { useSessionCanvasPane } from "@/hooks/use-session-canvas-pane";
 import { SessionCanvasProvider } from "@/lib/session-canvas";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -352,6 +353,43 @@ function SessionContent({
   // The design canvas: a pane beside the conversation on wide screens, remembered per browser,
   // and a sheet over it on narrow ones, opened for this visit only.
   const canvas = useSessionCanvas(sessionId);
+  // A comment is the session's next message, so it can be sent whenever an answer can.
+  const { comment: sendComment } = useCanvasComment(sessionId, {
+    model: selectedModel,
+    reasoningEffort,
+  });
+  const sendCanvasComment = useCallback(
+    async (draft: Parameters<typeof sendComment>[0]) => {
+      const problem = await sendComment(draft);
+      if (!problem) mutate(isUnarchivedSessionListKey);
+      return problem;
+    },
+    [sendComment]
+  );
+  // A comment's message carries its author; a comment whose message is not loaded falls back to
+  // another message from the same person.
+  const commentAuthors = useMemo(() => {
+    const byMessage = new Map<string, string>();
+    const byParticipant = new Map<string, string>();
+    for (const event of events) {
+      if (event.type !== "user_message" || !event.author) continue;
+      const { participantId, userId, name } = event.author;
+      const shown =
+        participantId === currentParticipantId
+          ? "You"
+          : (userId ? profiles[userId]?.displayName : null) || name || "Someone";
+      byMessage.set(event.messageId, shown);
+      byParticipant.set(participantId, shown);
+    }
+    return { byMessage, byParticipant };
+  }, [events, currentParticipantId, profiles]);
+  const commentAuthor = useCallback(
+    (comment: CanvasComment) =>
+      commentAuthors.byMessage.get(comment.messageId) ??
+      commentAuthors.byParticipant.get(comment.authorId) ??
+      (comment.authorId === currentParticipantId ? "You" : "Someone"),
+    [commentAuthors, currentParticipantId]
+  );
   const canvasPane = useSessionCanvasPane();
   const { setOpen: setCanvasPaneOpen } = canvasPane;
   const [canvasSheetOpen, setCanvasSheetOpen] = useState(false);
@@ -383,6 +421,9 @@ function SessionContent({
       onReload={canvas.reload}
       focusRequest={canvasFocus}
       canChange={capabilities.collaborate}
+      comments={canvas.comments}
+      onComment={canAnswerQuestions ? sendCanvasComment : undefined}
+      commentAuthor={commentAuthor}
       compact={isPhone}
       onClose={closeCanvas}
     />

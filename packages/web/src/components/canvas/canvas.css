@@ -98,3 +98,13 @@
     transition: none;
   }
 }
+
+/* The element or area a comment is about: a line one pixel wide on screen at every zoom. */
+.cv-spot {
+  border-radius: calc(2px / var(--cv-z, 1));
+  box-shadow: 0 0 0 calc(1.5px / var(--cv-z, 1)) var(--accent);
+}
+
+.cv-spot-fill {
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+}

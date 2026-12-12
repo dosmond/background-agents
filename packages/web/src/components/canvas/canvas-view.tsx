@@ -1,6 +1,6 @@
 "use client";
 
-import type { CanvasBoardSummary } from "@open-inspect/shared/canvas/schema";
+import type { CanvasBoardSummary, CanvasComment } from "@open-inspect/shared/canvas/schema";
 import {
   useCallback,
   useEffect,
@@ -14,7 +14,9 @@ import {
   type PointerEvent as ReactPointerEvent,
   type Ref,
 } from "react";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
+  CommentIcon,
   HandIcon,
   MinusIcon,
   PlayIcon,
@@ -25,10 +27,20 @@ import {
 import { cn } from "@/lib/utils";
 import { boardRect, detailFor, type BoardDetail } from "./board-detail";
 import { BoardFrame } from "./board-frame";
-import { bounds, useCamera, type Box } from "./use-camera";
+import {
+  Anchored,
+  CommentComposer,
+  commentAnchor,
+  useBoardProbe,
+  type CommentGesture,
+  type CommentPlacement,
+} from "./canvas-comment";
+import { CanvasPin, PinnedComment, pinsFor, type CanvasPinSpot } from "./canvas-pins";
+import { bounds, useCamera, type Box, type Rect } from "./use-camera";
+import type { CanvasCommentDraft } from "@/hooks/use-session-canvas";
 import "./canvas.css";
 
-export type CanvasTool = "select" | "hand";
+export type CanvasTool = "select" | "hand" | "comment";
 
 const TOOLS: {
   id: CanvasTool;
@@ -38,6 +50,7 @@ const TOOLS: {
 }[] = [
   { id: "select", label: "Select", key: "V", Icon: PointerIcon },
   { id: "hand", label: "Hand", key: "H", Icon: HandIcon },
+  { id: "comment", label: "Comment", key: "C", Icon: CommentIcon },
 ];
 
 /** How far a press must travel before it is a drag and not a click. */
@@ -56,7 +69,7 @@ const NAMED_BOARD_MIN_WIDTH_PX = 110;
 const RECENTRE_MIN_RESIZE_PX = 40;
 
 interface Drag {
-  kind: "pan" | "board" | "pinch";
+  kind: "pan" | "board" | "pinch" | "area";
   pointer: number;
   startX: number;
   startY: number;
@@ -64,6 +77,8 @@ interface Drag {
   lastY: number;
   moved: boolean;
   boardId?: string;
+  /** Where an area drag started, in the board's pixels. */
+  origin?: Point;
 }
 
 interface Point {
@@ -95,6 +110,9 @@ export function CanvasView({
   onPlay,
   onUndo,
   undoingBoardId,
+  comments,
+  onComment,
+  commentAuthor,
   compact = false,
 }: {
   ref?: Ref<CanvasViewHandle>;
@@ -107,11 +125,28 @@ export function CanvasView({
   /** Absent for someone who may only read the session. */
   onUndo?: (board: CanvasBoardSummary) => void;
   undoingBoardId: string | null;
+  /** Comments on the versions the boards are at now, drawn as pins. */
+  comments: CanvasComment[];
+  /**
+   * Sends a comment to the agent, resolving to what to tell the person when it was not sent.
+   * Absent when the session cannot take a message from this person: there is no comment tool.
+   */
+  onComment?: (draft: CanvasCommentDraft) => Promise<string | null>;
+  /** Who wrote a comment, as its pin names them. */
+  commentAuthor: (comment: CanvasComment) => string;
   /** A phone: closer framing and bigger controls. */
   compact?: boolean;
 }) {
-  const { viewport, world, settled, flyTo, zoomAt, zoomBy, panBy } = useCamera();
-  const [tool, setTool] = useState<CanvasTool>("select");
+  const { viewport, world, settled, flyTo, zoomAt, zoomBy, panBy, toCanvas } = useCamera();
+  const [chosenTool, setTool] = useState<CanvasTool>("select");
+  // Commenting goes away with the right to send a message, whatever tool was chosen.
+  const tool: CanvasTool = chosenTool === "comment" && !onComment ? "select" : chosenTool;
+  const tools = onComment ? TOOLS : TOOLS.filter((candidate) => candidate.id !== "comment");
+  const commenting = tool === "comment";
+  const probe = useBoardProbe(commenting);
+  const [placement, setPlacement] = useState<CommentPlacement | null>(null);
+  const [areaPreview, setAreaPreview] = useState<{ boardId: string; area: Rect } | null>(null);
+  const [openPinId, setOpenPinId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [box, setBox] = useState<Box>({ w: 1, h: 1 });
@@ -121,7 +156,18 @@ export function CanvasView({
   // Whether the view still shows everything, so it keeps doing so as the agent draws more.
   const following = useRef(true);
 
-  const detail = useMemo(() => detailFor(boards, settled, box), [boards, settled, box]);
+  const hoveredBoardId = probe.hoveredBoardId;
+  const detail = useMemo(() => {
+    const details = detailFor(boards, settled, box);
+    // The board pointed at while commenting runs live, so it can say what element is there.
+    if (commenting && hoveredBoardId) details.set(hoveredBoardId, "live");
+    return details;
+  }, [boards, settled, box, commenting, hoveredBoardId]);
+  const pins = useMemo(() => pinsFor(comments, boards), [comments, boards]);
+  const openPin = pins.find((spot) => spot.comment.id === openPinId);
+  const placementBoard = placement
+    ? boards.find((board) => board.id === placement.boardId)
+    : undefined;
   const content = useMemo(() => bounds(boards.map(boardRect)), [boards]);
   const framing = compact ? 32 : 56;
 
@@ -223,6 +269,8 @@ export function CanvasView({
     const element = viewport.current;
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
+      // A card on the canvas, such as a comment being written, scrolls itself.
+      if (event.target instanceof Element && event.target.closest("[data-no-pan]")) return;
       event.preventDefault();
       following.current = false;
       const rect = element.getBoundingClientRect();
@@ -244,6 +292,12 @@ export function CanvasView({
   const boardAt = (event: { target: EventTarget }): CanvasBoardSummary | undefined => {
     const id = (event.target as HTMLElement).closest<HTMLElement>("[data-board]")?.dataset.board;
     return id ? boards.find((board) => board.id === id) : undefined;
+  };
+
+  /** A point of the window in `board`'s own pixels. */
+  const boardPoint = (board: CanvasBoardSummary, clientX: number, clientY: number): Point => {
+    const at = toCanvas(clientX, clientY);
+    return { x: at.x - board.x, y: at.y - board.y };
   };
 
   const pinchState = () => {
@@ -278,6 +332,21 @@ export function CanvasView({
       drag.current = { kind: "pan", ...base, moved: false };
       return;
     }
+    if (commenting) {
+      const { clientX, clientY } = event;
+      // Touch has no hover to find the element first, so it asks on the way down; the answer
+      // arrives before the finger lifts.
+      if (event.pointerType === "touch")
+        probe.ask(board, () => boardPoint(board, clientX, clientY));
+      drag.current = {
+        kind: "area",
+        ...base,
+        moved: false,
+        boardId: board.id,
+        origin: boardPoint(board, clientX, clientY),
+      };
+      return;
+    }
     drag.current = { kind: "board", ...base, moved: false, boardId: board.id };
   };
 
@@ -286,7 +355,14 @@ export function CanvasView({
       pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     }
     const current = drag.current;
-    if (!current) return;
+    if (!current) {
+      if (commenting && !placement) {
+        const board = boardAt(event);
+        const { clientX, clientY } = event;
+        probe.ask(board, () => (board ? boardPoint(board, clientX, clientY) : { x: 0, y: 0 }));
+      }
+      return;
+    }
     if (current.kind === "pinch") {
       const element = viewport.current;
       if (pointers.current.size !== 2 || !pinch.current || !element) return;
@@ -310,6 +386,23 @@ export function CanvasView({
       return;
     }
     current.moved = true;
+    if (current.kind === "area") {
+      const board = boards.find((candidate) => candidate.id === current.boardId);
+      if (!board || !current.origin) return;
+      const end = boardPoint(board, event.clientX, event.clientY);
+      const x2 = Math.min(Math.max(end.x, 0), board.width);
+      const y2 = Math.min(Math.max(end.y, 0), board.height);
+      setAreaPreview({
+        boardId: board.id,
+        area: {
+          x: Math.min(current.origin.x, x2),
+          y: Math.min(current.origin.y, y2),
+          w: Math.abs(x2 - current.origin.x),
+          h: Math.abs(y2 - current.origin.y),
+        },
+      });
+      return;
+    }
     // Boards stay where the agent put them, so a drag that starts on one pans like any other.
     current.kind = "pan";
     following.current = false;
@@ -324,12 +417,57 @@ export function CanvasView({
     const current = drag.current;
     if (!current || (current.kind !== "pinch" && event.pointerId !== current.pointer)) return;
     drag.current = null;
-    if (current.moved) return;
     const board = current.boardId
       ? boards.find((candidate) => candidate.id === current.boardId)
       : undefined;
+    if (current.kind === "area" && board) {
+      // A drag marks an area; a click takes the element under it; Alt-click leaves a point.
+      const dragged =
+        current.moved && areaPreview?.boardId === board.id && areaPreview.area.w >= 1
+          ? areaPreview.area
+          : null;
+      const element =
+        !dragged && !event.altKey && probe.hovered?.boardId === board.id ? probe.hovered : null;
+      const origin = current.origin ?? { x: 0, y: 0 };
+      const gesture: CommentGesture =
+        dragged && dragged.h >= 1
+          ? { kind: "area", area: dragged }
+          : element
+            ? { kind: "element", hit: element }
+            : { kind: "point", x: origin.x, y: origin.y };
+      setAreaPreview(null);
+      setOpenPinId(null);
+      probe.clear();
+      setPlacement({
+        boardId: board.id,
+        anchor: commentAnchor(gesture, board),
+        label: gesture.kind === "element" ? gesture.hit.label : undefined,
+      });
+      return;
+    }
+    if (current.moved) return;
     if (current.kind === "board" && board) focus(board);
-    if (current.kind === "pan") setSelected(null);
+    if (current.kind === "pan") {
+      setSelected(null);
+      setOpenPinId(null);
+    }
+  };
+
+  const commentOnBoard = (board: CanvasBoardSummary) => {
+    setOpenPinId(null);
+    setPlacement({ boardId: board.id, anchor: {} });
+  };
+
+  const sendComment = async (body: string): Promise<string | null> => {
+    if (!onComment || !placement || !placementBoard) return "The comment was not sent.";
+    const problem = await onComment({
+      boardId: placement.boardId,
+      boardVersion: placementBoard.version,
+      anchor: placement.anchor,
+      body,
+    });
+    if (!problem) setPlacement(null);
+    return problem;
   };
 
   const step = (direction: 1 | -1) => {
@@ -369,6 +507,12 @@ export function CanvasView({
       return;
     }
     if (key === "Escape") {
+      if (placement || openPinId) {
+        event.preventDefault();
+        setPlacement(null);
+        setOpenPinId(null);
+        return;
+      }
       if (!selected) return;
       event.preventDefault();
       setSelected(null);
@@ -399,7 +543,7 @@ export function CanvasView({
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const picked = TOOLS.find((candidate) => candidate.key.toLowerCase() === key.toLowerCase());
+    const picked = tools.find((candidate) => candidate.key.toLowerCase() === key.toLowerCase());
     if (picked) {
       event.preventDefault();
       setTool(picked.id);
@@ -417,10 +561,14 @@ export function CanvasView({
         tabIndex={0}
         role="application"
         aria-roledescription="canvas"
-        aria-label="Design canvas. Arrow keys move between boards, Enter plays a board, Escape zooms out, plus and minus zoom."
+        aria-label={`Design canvas. Arrow keys move between boards, Enter plays a board, Escape zooms out, plus and minus zoom${onComment ? ", C comments" : ""}.`}
         className={cn(
           "cv-ground relative min-h-0 flex-1 overflow-hidden outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-          panning ? "cursor-grab active:cursor-grabbing" : "cursor-default"
+          panning
+            ? "cursor-grab active:cursor-grabbing"
+            : commenting
+              ? "cursor-crosshair"
+              : "cursor-default"
         )}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -446,9 +594,62 @@ export function CanvasView({
               zoom={settled.z}
               onPlay={() => onPlay(board)}
               onUndo={onUndo && board.hasPrevious ? () => onUndo(board) : undefined}
+              onComment={onComment ? () => commentOnBoard(board) : undefined}
+              onFrame={(page) => probe.register(board.id, page)}
               undoing={undoingBoardId === board.id}
             />
           ))}
+          {commenting && !areaPreview && !placement && probe.hovered && (
+            <HoverOutline
+              board={boards.find((board) => board.id === probe.hovered?.boardId)}
+              rect={probe.hovered.rect}
+              label={probe.hovered.label}
+            />
+          )}
+          {areaPreview && (
+            <SpotOutline
+              board={boards.find((board) => board.id === areaPreview.boardId)}
+              rect={areaPreview.area}
+            />
+          )}
+          {placement?.anchor.area && placement.anchor.area.w > 0 && (
+            <SpotOutline board={placementBoard} rect={placement.anchor.area} />
+          )}
+          {pins.map((spot) => (
+            <CanvasPin
+              key={spot.comment.id}
+              spot={spot}
+              author={commentAuthor(spot.comment)}
+              open={spot.comment.id === openPinId}
+              onOpen={() => {
+                setPlacement(null);
+                setOpenPinId(spot.comment.id === openPinId ? null : spot.comment.id);
+              }}
+            />
+          ))}
+          {!compact && placement && placementBoard && (
+            <Anchored
+              viewport={viewport}
+              at={settled}
+              {...placementSpot(placement, placementBoard)}
+            >
+              <CommentComposer
+                boardName={placementBoard.name}
+                placement={placement}
+                onSend={sendComment}
+                onCancel={() => setPlacement(null)}
+              />
+            </Anchored>
+          )}
+          {!compact && openPin && (
+            <Anchored viewport={viewport} at={settled} x={openPin.x} y={openPin.y}>
+              <PinnedComment
+                spot={openPin}
+                author={commentAuthor(openPin.comment)}
+                onClose={() => setOpenPinId(null)}
+              />
+            </Anchored>
+          )}
         </div>
       </div>
       <p aria-live="polite" className="sr-only">
@@ -457,6 +658,7 @@ export function CanvasView({
           : ""}
       </p>
       <ToolBar
+        tools={tools}
         tool={tool}
         onTool={setTool}
         compact={compact}
@@ -467,7 +669,105 @@ export function CanvasView({
           fit();
         }}
       />
+      {compact && (
+        <PhoneCard
+          placement={placement}
+          placementBoard={placementBoard}
+          openPin={openPin}
+          commentAuthor={commentAuthor}
+          onSend={sendComment}
+          onClose={() => {
+            setPlacement(null);
+            setOpenPinId(null);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/** Where a comment's card goes: beside the top right of its spot, or of the whole board. */
+function placementSpot(placement: CommentPlacement, board: CanvasBoardSummary): Point {
+  const area = placement.anchor.area;
+  return {
+    x: board.x + (area ? area.x + area.w : board.width),
+    y: board.y + (area ? area.y : 0),
+  };
+}
+
+/** The element under the pointer while commenting, outlined and named. */
+function HoverOutline({
+  board,
+  rect,
+  label,
+}: {
+  board: CanvasBoardSummary | undefined;
+  rect: Rect;
+  label: string;
+}) {
+  if (!board) return null;
+  return (
+    <div
+      aria-hidden
+      className="cv-spot pointer-events-none absolute z-10"
+      style={{ left: board.x + rect.x, top: board.y + rect.y, width: rect.w, height: rect.h }}
+    >
+      <span className="cv-fixed absolute bottom-full left-0 mb-0.5 max-w-[260px] truncate rounded-sm bg-accent px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-accent-foreground">
+        {label}
+      </span>
+    </div>
+  );
+}
+
+/** An area of a board being marked, or the spot of the comment being written. */
+function SpotOutline({ board, rect }: { board: CanvasBoardSummary | undefined; rect: Rect }) {
+  if (!board) return null;
+  return (
+    <div
+      aria-hidden
+      className="cv-spot cv-spot-fill pointer-events-none absolute z-10"
+      style={{ left: board.x + rect.x, top: board.y + rect.y, width: rect.w, height: rect.h }}
+    />
+  );
+}
+
+/** On a phone, a comment being written or a pinned comment opens as a sheet from the bottom. */
+function PhoneCard({
+  placement,
+  placementBoard,
+  openPin,
+  commentAuthor,
+  onSend,
+  onClose,
+}: {
+  placement: CommentPlacement | null;
+  placementBoard: CanvasBoardSummary | undefined;
+  openPin: CanvasPinSpot | undefined;
+  commentAuthor: (comment: CanvasComment) => string;
+  onSend: (body: string) => Promise<string | null>;
+  onClose: () => void;
+}) {
+  const writing = placement && placementBoard;
+  return (
+    <Sheet open={Boolean(writing || openPin)} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent
+        side="bottom"
+        aria-describedby={undefined}
+        className="gap-0 rounded-t-xl p-3 pb-[calc(env(safe-area-inset-bottom)+12px)] [&>[role=dialog]]:w-full [&>[role=dialog]]:border-0 [&>[role=dialog]]:shadow-none"
+      >
+        <SheetTitle className="sr-only">{writing ? "New comment" : "Comment"}</SheetTitle>
+        {writing ? (
+          <CommentComposer
+            boardName={placementBoard.name}
+            placement={placement}
+            onSend={onSend}
+            onCancel={onClose}
+          />
+        ) : openPin ? (
+          <PinnedComment spot={openPin} author={commentAuthor(openPin.comment)} onClose={onClose} />
+        ) : null}
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -491,6 +791,8 @@ function BoardItem({
   zoom,
   onPlay,
   onUndo,
+  onComment,
+  onFrame,
   undoing,
 }: {
   sessionId: string;
@@ -501,6 +803,9 @@ function BoardItem({
   onPlay: () => void;
   /** Absent when the board has nothing to go back to, or the viewer may not change it. */
   onUndo?: () => void;
+  /** Comments on the whole board; absent when the viewer may not comment. */
+  onComment?: () => void;
+  onFrame: (page: Window | null) => void;
   undoing: boolean;
 }) {
   // A name wider than its board would run into the next one, so a board this small shows none.
@@ -543,6 +848,19 @@ function BoardItem({
               Undo
             </button>
           )}
+          {onComment && (
+            <button
+              type="button"
+              data-no-pan
+              onClick={onComment}
+              aria-label={`Comment on ${board.name}`}
+              title="Comment on this whole board"
+              className={cn(stripButton, "bg-background text-foreground hover:bg-muted")}
+            >
+              <CommentIcon className="size-3" />
+              Comment
+            </button>
+          )}
           <span className="min-w-0 truncate">{board.name}</span>
           {board.version > 1 && (
             <span className="shrink-0 tabular-nums opacity-70">v{board.version}</span>
@@ -555,7 +873,7 @@ function BoardItem({
         className={cn("cv-board overflow-hidden bg-background", glowing && "cv-glow")}
         style={{ left: board.x, top: board.y, width: board.width, height: board.height }}
       >
-        <BoardFrame sessionId={sessionId} board={board} detail={detail} />
+        <BoardFrame sessionId={sessionId} board={board} detail={detail} onFrame={onFrame} />
       </div>
     </>
   );
@@ -576,6 +894,7 @@ function useGlowOnChange(version: number): boolean {
 }
 
 function ToolBar({
+  tools,
   tool,
   onTool,
   compact,
@@ -583,6 +902,7 @@ function ToolBar({
   onZoom,
   onFit,
 }: {
+  tools: typeof TOOLS;
   tool: CanvasTool;
   onTool: (tool: CanvasTool) => void;
   compact: boolean;
@@ -608,7 +928,7 @@ function ToolBar({
         aria-label="Canvas tools"
         className="pointer-events-auto flex items-center gap-0.5 rounded-lg border border-border bg-popover p-1 shadow-md"
       >
-        {TOOLS.map(({ id, label, key, Icon }) => (
+        {tools.map(({ id, label, key, Icon }) => (
           <button
             key={id}
             type="button"

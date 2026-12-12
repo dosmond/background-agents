@@ -8,6 +8,7 @@ import {
   readingOrder,
   type CanvasBoardSummary,
   type CanvasComment,
+  type CanvasCommentAnchor,
 } from "@open-inspect/shared/canvas/schema";
 import { browserApiFetch, type BrowserApiPath } from "@/lib/browser-api-fetch";
 import { sessionActionErrorMessage } from "@/lib/session-action-error";
@@ -123,4 +124,55 @@ export function useCanvasUndo(sessionId: string): {
     [sessionId]
   );
   return { undo, undoingBoardId };
+}
+
+/** A comment as the person wrote it, before it is sent. */
+export interface CanvasCommentDraft {
+  boardId: string;
+  boardVersion: number;
+  anchor: CanvasCommentAnchor;
+  body: string;
+}
+
+/** What the composer is set to, which a comment is sent with as a prompt is. */
+export interface CanvasCommentSelection {
+  model?: string;
+  reasoningEffort?: string;
+}
+
+const COMMENT_NOT_SENT = "The comment was not sent.";
+const COMMENT_BOARD_GONE = "This board was removed, so the comment was not sent.";
+
+/**
+ * Send a comment on a board to the agent, as the session's next message. Returns what to tell the
+ * person when it was not sent: the server's own words where it gave any.
+ */
+export function useCanvasComment(
+  sessionId: string,
+  selection: CanvasCommentSelection
+): { comment: (draft: CanvasCommentDraft) => Promise<string | null>; sending: boolean } {
+  const [sending, setSending] = useState(false);
+  const { model, reasoningEffort } = selection;
+  const comment = useCallback(
+    async (draft: CanvasCommentDraft) => {
+      setSending(true);
+      try {
+        const response = await browserApiFetch(`/api/sessions/${sessionId}/canvas/comments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...draft, model, reasoningEffort }),
+        });
+        if (response.status === 404) return COMMENT_BOARD_GONE;
+        if (!response.ok) return await canvasErrorMessage(response, COMMENT_NOT_SENT);
+        await mutate(sessionCanvasKey(sessionId));
+        return null;
+      } catch {
+        return COMMENT_NOT_SENT;
+      } finally {
+        setSending(false);
+      }
+    },
+    [sessionId, model, reasoningEffort]
+  );
+  return { comment, sending };
 }

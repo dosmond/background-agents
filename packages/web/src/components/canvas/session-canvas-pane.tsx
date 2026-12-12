@@ -1,10 +1,10 @@
 "use client";
 
-import type { CanvasBoardSummary } from "@open-inspect/shared/canvas/schema";
+import type { CanvasBoardSummary, CanvasComment } from "@open-inspect/shared/canvas/schema";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { XIcon } from "@/components/ui/icons";
-import { useCanvasUndo } from "@/hooks/use-session-canvas";
+import { useCanvasUndo, type CanvasCommentDraft } from "@/hooks/use-session-canvas";
 import { CanvasPlay } from "./canvas-play";
 import { CanvasView, type CanvasFocusRequest, type CanvasViewHandle } from "./canvas-view";
 
@@ -13,7 +13,7 @@ const headerButton =
 
 /**
  * The session's design canvas, beside the conversation or over it on a narrow screen: the boards
- * the agent drew, to pan and zoom, play as prototypes, and undo.
+ * the agent drew, to pan and zoom, play as prototypes, undo, and comment on for the agent.
  */
 export function SessionCanvasPane({
   sessionId,
@@ -23,6 +23,9 @@ export function SessionCanvasPane({
   onReload,
   focusRequest,
   canChange,
+  comments,
+  onComment,
+  commentAuthor,
   compact = false,
   onClose,
 }: {
@@ -37,6 +40,10 @@ export function SessionCanvasPane({
   focusRequest: CanvasFocusRequest | null;
   /** Whether this person may undo a board's change. */
   canChange: boolean;
+  comments: CanvasComment[];
+  /** Absent when the session cannot take a message from this person. */
+  onComment?: (draft: CanvasCommentDraft) => Promise<string | null>;
+  commentAuthor: (comment: CanvasComment) => string;
   /** A phone: closer framing and bigger controls. */
   compact?: boolean;
   onClose: () => void;
@@ -91,6 +98,9 @@ export function SessionCanvasPane({
           onPlay={play}
           onUndo={canChange ? undoBoard : undefined}
           undoingBoardId={undoingBoardId}
+          comments={comments}
+          onComment={onComment}
+          commentAuthor={commentAuthor}
           compact={compact}
         />
       ) : (

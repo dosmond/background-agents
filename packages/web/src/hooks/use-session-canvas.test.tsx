@@ -3,7 +3,12 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useCanvasBoardHtml, useCanvasUndo, useSessionCanvas } from "./use-session-canvas";
+import {
+  useCanvasBoardHtml,
+  useCanvasComment,
+  useCanvasUndo,
+  useSessionCanvas,
+} from "./use-session-canvas";
 
 afterEach(() => {
   cleanup();
@@ -152,5 +157,65 @@ describe("useCanvasUndo", () => {
     });
 
     expect(failure).toBe("This board has no earlier version to go back to");
+  });
+});
+
+describe("useCanvasComment", () => {
+  const draft = {
+    boardId: "b1",
+    boardVersion: 2,
+    anchor: { area: { x: 10, y: 20, w: 0, h: 0 } },
+    body: "Make the button bigger",
+  };
+
+  async function send(response: Response) {
+    const fetch = vi.fn(async () => response);
+    vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() =>
+      useCanvasComment("session-1", {
+        model: "anthropic/claude-sonnet-5-5",
+        reasoningEffort: "high",
+      })
+    );
+    let failure: string | null = "unset";
+    await act(async () => {
+      failure = await result.current.comment(draft);
+    });
+    return { failure, fetch, result };
+  }
+
+  it("sends the comment with the composer's model and effort, and reports nothing when sent", async () => {
+    const { failure, fetch, result } = await send(Response.json({ comment: {} }, { status: 201 }));
+
+    expect(failure).toBeNull();
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/sessions/session-1/canvas/comments",
+      expect.objectContaining({ method: "POST" })
+    );
+    const body = JSON.parse(
+      (fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string
+    );
+    expect(body).toEqual({
+      ...draft,
+      model: "anthropic/claude-sonnet-5-5",
+      reasoningEffort: "high",
+    });
+    expect(result.current.sending).toBe(false);
+  });
+
+  it("says the board is gone when it was removed", async () => {
+    const { failure } = await send(
+      Response.json({ error: "Board not found", code: "CANVAS_BOARD_NOT_FOUND" }, { status: 404 })
+    );
+
+    expect(failure).toBe("This board was removed, so the comment was not sent.");
+  });
+
+  it("passes on the server's reason when the session cannot take the message", async () => {
+    const { failure } = await send(
+      Response.json({ error: "This session is archived" }, { status: 409 })
+    );
+
+    expect(failure).toBe("This session is archived");
   });
 });
