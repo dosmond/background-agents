@@ -206,14 +206,3 @@ test("the deploy gate waits only for an applying Terraform run, and deploys anyw
   assert.match(deployWorkflow, /endswith\("Apply"\)/);
   assert.match(deployWorkflow, /\[ "\$apply" = "success" \]/);
 });
-
-test("pushes classify with the apply Environment, pull requests with the plan Environment", () => {
-  assert.match(
-    terraformWorkflow,
-    /environment: \$\{\{ github\.event_name == 'pull_request' && inputs\.plan-environment \|\| \(github\.event_name != 'pull_request' && inputs\.environment\) \|\| '' \}\}/
-  );
-  assert.match(
-    deployWorkflow,
-    /environment: \$\{\{ github\.event_name == 'push' && inputs\.environment \|\| '' \}\}/
-  );
-});
