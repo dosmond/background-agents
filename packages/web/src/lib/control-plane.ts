@@ -74,7 +74,6 @@ export async function controlPlaneUserFetch(
       headers: requestHeaders,
       body,
       traceId: correlation.traceId,
-      correlationFields,
       transportOptions,
       streamResponse,
       timeoutMs,

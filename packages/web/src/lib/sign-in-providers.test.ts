@@ -42,10 +42,6 @@ describe("getEnabledSignInProviders", () => {
       method: "GET",
       path: "/internal/auth/sign-in-providers",
       traceId: "trace-1",
-      correlationFields: {
-        trace_id: "trace-1",
-        request_id: "request-1",
-      },
       transportOptions: {
         redirect: "manual",
         cache: "no-store",

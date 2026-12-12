@@ -22,7 +22,6 @@ export async function getEnabledSignInProviders(): Promise<readonly SignInProvid
       method: "GET",
       path: SIGN_IN_PROVIDERS_PATH,
       traceId: correlation.traceId,
-      correlationFields,
       transportOptions: {
         redirect: "manual",
         cache: "no-store",

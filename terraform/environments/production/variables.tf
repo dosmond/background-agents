@@ -25,16 +25,14 @@ variable "control_plane_custom_domain" {
 }
 
 variable "vercel_api_token" {
-  description = "Vercel API token (required only when web_platform = 'vercel'). Do NOT set to empty string — the Vercel provider validates this on init even when no Vercel resources are created. Leave unset to use the built-in dummy token for Cloudflare-only deployments."
+  description = "Vercel API token for the web app's Vercel project"
   type        = string
   sensitive   = true
-  default     = "000000000000000000000000"
 }
 
 variable "vercel_team_id" {
-  description = "Vercel team ID (required only when web_platform = 'vercel'). Leave unset when using Cloudflare."
+  description = "Vercel team ID that owns the web app's Vercel project"
   type        = string
-  default     = "unused"
 }
 
 variable "modal_token_id" {
@@ -360,19 +358,8 @@ variable "sandbox_provider" {
   }
 }
 
-variable "web_platform" {
-  description = "Platform for the web app deployment: 'vercel' or 'cloudflare' (OpenNext)"
-  type        = string
-  default     = "vercel"
-
-  validation {
-    condition     = contains(["vercel", "cloudflare"], var.web_platform)
-    error_message = "web_platform must be 'vercel' or 'cloudflare'."
-  }
-}
-
 variable "web_serverless_region" {
-  description = "Vercel function region for the web project only; requires a web redeploy after apply. Unused when web_platform is cloudflare."
+  description = "Vercel function region for the web project only; requires a web redeploy after apply."
   type        = string
   default     = "iad1"
 

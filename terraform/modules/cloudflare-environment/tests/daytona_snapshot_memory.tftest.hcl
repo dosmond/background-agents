@@ -23,7 +23,8 @@ variables {
   daytona_api_key       = "test-daytona-key"
   daytona_base_snapshot = "openinspect-base"
 
-  web_platform      = "cloudflare"
+  vercel_api_token  = "test-vercel-token"
+  vercel_team_id    = "test-team"
   project_root      = "../../../"
   enable_github_bot = false
   enable_slack_bot  = false

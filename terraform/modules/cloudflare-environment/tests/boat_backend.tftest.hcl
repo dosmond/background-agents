@@ -27,7 +27,8 @@ variables {
   boat_api_key       = "boat_test_key"
   boat_base_snapshot = "open-inspect"
 
-  web_platform      = "cloudflare"
+  vercel_api_token  = "test-vercel-token"
+  vercel_team_id    = "test-team"
   project_root      = "../../../"
   enable_github_bot = false
   enable_slack_bot  = false

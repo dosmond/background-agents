@@ -24,7 +24,7 @@ variables {
   modal_workspace    = "test-workspace"
   modal_api_secret   = "test-api-secret"
 
-  web_platform      = "vercel"
+  vercel_api_token  = "test-vercel-token"
   vercel_team_id    = "test-team"
   project_root      = "../../../"
   enable_github_bot = false
@@ -37,7 +37,7 @@ run "defaults_preserve_placement" {
   command = plan
 
   assert {
-    condition     = module.web_app[0].serverless_region == "iad1"
+    condition     = module.web_app.serverless_region == "iad1"
     error_message = "The web project must keep its default function region."
   }
 
@@ -51,7 +51,7 @@ run "web_region_override_reaches_the_web_project" {
   }
 
   assert {
-    condition     = module.web_app[0].serverless_region == "fra1"
+    condition     = module.web_app.serverless_region == "fra1"
     error_message = "The configured region must reach the web project."
   }
 

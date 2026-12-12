@@ -42,7 +42,6 @@
     "packages/web": {
       "next": true,
       "entry": [
-        "open-next.config.ts",
         "public/hljs-themes/atom-one-dark.css",
         "public/hljs-themes/atom-one-light.css",
         "public/hljs-themes/github-dark.css",

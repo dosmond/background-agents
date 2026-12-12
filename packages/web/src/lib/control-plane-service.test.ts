@@ -58,7 +58,7 @@ describe("dispatchWebServiceRequest", () => {
       body: expect.objectContaining({ byteLength: body.byteLength }),
     });
 
-    expect(mocks.dispatchControlPlaneFetch).toHaveBeenCalledWith(url, init, {}, undefined, 120_000);
+    expect(mocks.dispatchControlPlaneFetch).toHaveBeenCalledWith(url, init, undefined, 120_000);
 
     const sentHeaders = new Headers(init?.headers);
     expect(sentHeaders.get("Authorization")).toBeNull();

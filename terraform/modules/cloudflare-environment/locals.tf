@@ -15,16 +15,7 @@ locals {
   # its custom domain (WORKER_URL) when one is attached, so allow it too.
   allowed_control_plane_hosts = join(",", compact([local.control_plane_host, var.control_plane_custom_domain]))
   ws_url                      = "wss://${local.control_plane_host}"
-  web_worker_name             = "open-inspect-web-${local.name_suffix}"
 
-  # Web app URL depends on deployment platform. The Cloudflare web Worker is
-  # uploaded by the deploy, which may also attach CLOUDFLARE_CUSTOM_DOMAIN;
-  # Terraform reports its workers.dev hostname.
-  web_app_url = (var.web_platform == "cloudflare"
-    ? "https://${local.web_worker_name}.${var.cloudflare_worker_subdomain}.workers.dev"
-    : "https://open-inspect-${local.name_suffix}.vercel.app"
-  )
-  effective_web_app_url = (
-    var.web_platform == "vercel" ? module.web_app[0].production_url : local.web_app_url
-  )
+  # The Vercel project's expected production URL (checks.tf verifies it).
+  web_app_url = "https://open-inspect-${local.name_suffix}.vercel.app"
 }

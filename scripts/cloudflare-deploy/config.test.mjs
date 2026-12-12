@@ -6,7 +6,6 @@ import {
   ConfigError,
   CONTROL_PLANE_CRONS,
   controlPlaneMigrations,
-  planWeb,
   planWorkers,
   readSettings,
   requiredKvTitles,
@@ -209,35 +208,17 @@ test("only the enabled OAuth pairs reach the control plane", () => {
   );
 });
 
-test("a custom domain needs the Cloudflare web platform and a zone", () => {
-  rejects({ CLOUDFLARE_CUSTOM_DOMAIN: "app.example.com" }, /would be silently ignored/);
-  rejects(
-    {
-      CLOUDFLARE_CUSTOM_DOMAIN: "https://app.example.com",
-      WEB_PLATFORM: "cloudflare",
-      CLOUDFLARE_ZONE_ID: "z",
-    },
-    /bare hostname/
-  );
-});
-
 test("a Vercel custom domain becomes the control plane's web origin", () => {
-  const vars = worker(
-    plan({ WEB_PLATFORM: "vercel", VERCEL_CUSTOM_DOMAIN: "app.example.com" }),
-    "control-plane"
-  ).wrangler.vars;
+  const vars = worker(plan({ VERCEL_CUSTOM_DOMAIN: "app.example.com" }), "control-plane").wrangler
+    .vars;
   assert.equal(vars.WEB_APP_URL, "https://app.example.com");
-  const fallback = worker(plan({ WEB_PLATFORM: "vercel" }), "control-plane").wrangler.vars;
+  const fallback = worker(plan(), "control-plane").wrangler.vars;
   assert.equal(fallback.WEB_APP_URL, "https://open-inspect-acme.vercel.app");
 });
 
-test("a Vercel custom domain needs the Vercel web platform and a bare hostname", () => {
+test("a Vercel custom domain must be a bare hostname", () => {
   rejects(
-    { WEB_PLATFORM: "cloudflare", VERCEL_CUSTOM_DOMAIN: "app.example.com" },
-    /VERCEL_CUSTOM_DOMAIN .*silently ignored/
-  );
-  rejects(
-    { WEB_PLATFORM: "vercel", VERCEL_CUSTOM_DOMAIN: "https://app.example.com" },
+    { VERCEL_CUSTOM_DOMAIN: "https://app.example.com" },
     /VERCEL_CUSTOM_DOMAIN must be a bare hostname/
   );
 });
@@ -547,15 +528,6 @@ test("a control plane custom domain needs a zone and a bare hostname", () => {
     { CONTROL_PLANE_CUSTOM_DOMAIN: "https://api.example.com", CLOUDFLARE_ZONE_ID: "z" },
     /CONTROL_PLANE_CUSTOM_DOMAIN must be a bare hostname/
   );
-  rejects(
-    {
-      CONTROL_PLANE_CUSTOM_DOMAIN: "app.example.com",
-      CLOUDFLARE_CUSTOM_DOMAIN: "app.example.com",
-      WEB_PLATFORM: "cloudflare",
-      CLOUDFLARE_ZONE_ID: "z",
-    },
-    /must be different hostnames/
-  );
 });
 
 test("the control plane serves its custom domain and names it as its own URL", () => {
@@ -575,37 +547,6 @@ test("the control plane serves its custom domain and names it as its own URL", (
     plain.wrangler.vars.WORKER_URL,
     "https://open-inspect-control-plane-acme.acct.workers.dev"
   );
-});
-
-test("the web Worker is planned only for the Cloudflare platform", () => {
-  assert.equal(planWeb(settings()), null);
-  const web = planWeb(
-    settings({
-      WEB_PLATFORM: "cloudflare",
-      CLOUDFLARE_CUSTOM_DOMAIN: "app.example.com",
-      CLOUDFLARE_ZONE_ID: "zone",
-    })
-  );
-  assert.equal(web.wrangler.name, "open-inspect-web-acme");
-  assert.equal(web.wrangler.workers_dev, false);
-  assert.deepEqual(web.wrangler.routes, [
-    { pattern: "app.example.com", zone_id: "zone", custom_domain: true },
-  ]);
-  assert.deepEqual(web.wrangler.services, [
-    { binding: "CONTROL_PLANE_WORKER", service: "open-inspect-control-plane-acme" },
-  ]);
-  assert.equal(
-    web.wrangler.vars.NEXT_PUBLIC_WS_URL,
-    "wss://open-inspect-control-plane-acme.acct.workers.dev"
-  );
-  const actions = secretActions(web);
-  assert.deepEqual(actions.mustExist, ["SERVICE_AUTH_SECRET"]);
-  assert.ok(actions.remove.includes("NEXTAUTH_SECRET"));
-});
-
-test("Cloudflare web URLs reach the control plane", () => {
-  const vars = worker(plan({ WEB_PLATFORM: "cloudflare" }), "control-plane").wrangler.vars;
-  assert.equal(vars.WEB_APP_URL, "https://open-inspect-web-acme.acct.workers.dev");
 });
 
 test("every problem is reported at once", () => {

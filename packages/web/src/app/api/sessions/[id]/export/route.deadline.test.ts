@@ -77,12 +77,7 @@ it("still times out a streamed request before its response headers", async () =>
     )
   );
 
-  const pending = dispatchControlPlaneFetch(
-    "https://cp.test/sessions/session-1/export",
-    {},
-    {},
-    true
-  );
+  const pending = dispatchControlPlaneFetch("https://cp.test/sessions/session-1/export", {}, true);
   const outcome = pending.catch((error: unknown) => error);
   await vi.advanceTimersByTimeAsync(15_000);
   expect(await outcome).toMatchObject({ name: "TimeoutError" });

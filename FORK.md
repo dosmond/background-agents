@@ -33,7 +33,6 @@ configuration (upstream's names):
 gh secret set VERCEL_API_TOKEN        # Vercel access token scoped to the team
 gh variable set VERCEL_TEAM_ID --body "team_..."
 gh variable set VERCEL_PROJECT_ID --body "prj_..."
-gh variable set WEB_PLATFORM --body "vercel"
 ```
 
 On upstream syncs, re-check this workflow for conflicts.

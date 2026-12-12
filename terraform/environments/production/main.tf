@@ -46,7 +46,6 @@ module "environment" {
   boat_base_snapshot               = var.boat_base_snapshot
   boat_org                         = var.boat_org
   sandbox_provider                 = var.sandbox_provider
-  web_platform                     = var.web_platform
   web_serverless_region            = var.web_serverless_region
   deployment_name                  = var.deployment_name
   app_name                         = var.app_name

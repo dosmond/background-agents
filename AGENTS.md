@@ -8,8 +8,7 @@ Next.js (React), Terraform.
 
 Three tiers connected by WebSockets:
 
-1. **Web Client** (Next.js on Vercel or Cloudflare Workers via OpenNext) — UI with GitHub OAuth,
-   session dashboard, real-time streaming
+1. **Web Client** (Next.js on Vercel) — UI with GitHub OAuth, session dashboard, real-time streaming
 2. **Control Plane** (Cloudflare Workers + Durable Objects) — session lifecycle, WebSocket hub,
    GitHub/auth integration. Each session is a Durable Object with SQLite storage. Uses D1 for the
    session index, repo metadata, environments, and encrypted secrets.
@@ -37,16 +36,16 @@ it at build time.
 
 ## Package Overview
 
-| Package         | Lang / Framework                   | Purpose                                                            |
-| --------------- | ---------------------------------- | ------------------------------------------------------------------ |
-| `shared`        | TypeScript                         | Shared types, auth utilities, model definitions                    |
-| `control-plane` | TypeScript / CF Workers + DO       | Session management, WebSocket streaming, GitHub integration        |
-| `web`           | TypeScript / Next.js 16 + React 19 | User-facing dashboard, OAuth, real-time UI                         |
-| `slack-bot`     | TypeScript / CF Workers + Hono     | Slack event handler, session creation                              |
-| `github-bot`    | TypeScript / CF Workers + Hono     | PR review and @mention webhook handler                             |
-| `linear-bot`    | TypeScript / CF Workers + Hono     | Linear agent webhook handler                                       |
-| `preview`       | TypeScript / Node + Playwright     | Authenticated local preview of web + control plane (dev)           |
-| `modal-infra`   | Python 3.12 / Modal + FastAPI      | Sandbox lifecycle, WebSocket bridge to control plane               |
+| Package         | Lang / Framework                   | Purpose                                                     |
+| --------------- | ---------------------------------- | ----------------------------------------------------------- |
+| `shared`        | TypeScript                         | Shared types, auth utilities, model definitions             |
+| `control-plane` | TypeScript / CF Workers + DO       | Session management, WebSocket streaming, GitHub integration |
+| `web`           | TypeScript / Next.js 16 + React 19 | User-facing dashboard, OAuth, real-time UI                  |
+| `slack-bot`     | TypeScript / CF Workers + Hono     | Slack event handler, session creation                       |
+| `github-bot`    | TypeScript / CF Workers + Hono     | PR review and @mention webhook handler                      |
+| `linear-bot`    | TypeScript / CF Workers + Hono     | Linear agent webhook handler                                |
+| `preview`       | TypeScript / Node + Playwright     | Authenticated local preview of web + control plane (dev)    |
+| `modal-infra`   | Python 3.12 / Modal + FastAPI      | Sandbox lifecycle, WebSocket bridge to control plane        |
 
 ## Common Commands
 
@@ -157,11 +156,8 @@ under 72 characters. Use the PR body for details, not the commit message.
   build, because Modal can change the environment default and the `modal` client rejects versions it
   does not know. Raise it together with the client (Dependabot opens `modal` upgrades on their own);
   a test checks that the client knows it.
-- **Web platform choice**: set `web_platform = "cloudflare"` in Terraform variables and
-  `WEB_PLATFORM=cloudflare` in the deploy settings to deploy the web app to Cloudflare Workers via
-  OpenNext instead of Vercel. When using Cloudflare, Vercel credentials are not required (dummy
-  defaults are used). `NEXT_PUBLIC_WS_URL` must be available at build time since Next.js inlines
-  `NEXT_PUBLIC_*` vars into the client bundle.
+- **Web build-time variables**: `NEXT_PUBLIC_WS_URL` must be available at build time since Next.js
+  inlines `NEXT_PUBLIC_*` vars into the client bundle. Terraform sets them on the Vercel project.
 - **Repo owners can be nested namespaces**: a `repo_owner` is not always a single segment. GitHub
   owners are (`octocat`), but GitLab subgroups nest (`group/subgroup`), so an owner may contain `/`.
   Only `repo_name` is a single path segment (it's the checkout directory under `/workspace`); the
@@ -177,11 +173,10 @@ Pushing to `main` auto-deploys changed services:
 
 - **Terraform** → provisions D1, KV, R2, Queues, Worker scripts, Vercel projects and sandbox
   artifacts (`terraform-production.yml`; triggers: `terraform/`, sandbox packages)
-- **Cloudflare deploy** → Worker code and configuration, D1 migrations, and the web app if
-  `WEB_PLATFORM=cloudflare` (`deploy-production.yml`; triggers: Worker, web and shared packages, D1
-  migrations, `scripts/cloudflare-deploy/`). It runs after Terraform when Terraform will apply.
-- **Vercel** → web app when `web_platform = "vercel"` (triggers: `packages/web/`,
-  `packages/shared/`)
+- **Cloudflare deploy** → Worker code and configuration and D1 migrations (`deploy-production.yml`;
+  triggers: Worker, web and shared packages, D1 migrations, `scripts/cloudflare-deploy/`). It runs
+  after Terraform when Terraform will apply.
+- **Vercel** → web app (`deploy-web.yml`; triggers: `packages/web/`, `packages/shared/`)
 - **Modal** → data plane (triggers: `packages/modal-infra/`, deployed via Terraform apply)
 
 CI is kept small on purpose; GitHub restricted Actions on this account after a day of ~400 jobs.

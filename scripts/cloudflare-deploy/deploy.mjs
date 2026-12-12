@@ -7,16 +7,14 @@
 //   1. validate the settings (environment variables, see deploy.env.example)
 //   2. look up the IDs of the resources Terraform created
 //   3. apply D1 migrations
-//   4. `wrangler deploy` the control plane, the enabled bots and, when
-//      WEB_PLATFORM=cloudflare, the web app
+//   4. `wrangler deploy` the control plane and the enabled bots
 //   5. prune Boat base snapshots the control plane no longer serves
 //   6. delete secrets the configuration no longer binds
 //
 // Usage: node scripts/cloudflare-deploy/deploy.mjs [--dry-run] [--skip-build]
 //   --dry-run     validate and print the plan; no Cloudflare calls, placeholder
 //                 resource IDs, and `wrangler deploy --dry-run`
-//   --skip-build  reuse existing dist/ bundles (the web app is always built,
-//                 because its NEXT_PUBLIC_* values are inlined at build time)
+//   --skip-build  reuse existing dist/ bundles
 //
 // Requires CLOUDFLARE_API_TOKEN (except with --dry-run) plus the settings.
 
@@ -32,14 +30,12 @@ import { allowlistedEnv } from "./child-env.mjs";
 import { verifySandboxArtifact } from "./sandbox-artifacts.mjs";
 import {
   ConfigError,
-  planWeb,
   planWorkers,
   readSettings,
   requiredKvTitles,
   resourceNames,
   sandboxHashProvider,
   secretActions,
-  webBuildEnv,
 } from "./config.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -227,13 +223,11 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   const cloudflare = cloudflareEnv(settings, env.CLOUDFLARE_API_TOKEN);
   const resources = await lookUpResources(settings, api, dryRun);
   const { workers, sandboxArtifact } = planWorkers(settings, resources);
-  const web = planWeb(settings);
-  const targets = web ? [...workers, web] : workers;
 
-  console.log(`Deploying ${targets.map((t) => t.wrangler.name).join(", ")}`);
+  console.log(`Deploying ${workers.map((t) => t.wrangler.name).join(", ")}`);
   if (sandboxArtifact) console.log(`Sandbox artifact: ${sandboxArtifact}`);
   if (!dryRun) {
-    await checkPreservedSecrets(targets, api);
+    await checkPreservedSecrets(workers, api);
     await verifySandboxArtifact(settings, sandboxArtifact);
   }
 
@@ -264,16 +258,8 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     await pruneBoatSnapshots(settings, api, cloudflare, sandboxArtifact, deployed["control-plane"]);
   }
 
-  if (web) {
-    run("npm", ["run", "build", "-w", "@open-inspect/shared"]);
-    run("npm", ["run", "build:cloudflare", "-w", "@open-inspect/web"], {
-      env: webBuildEnv(settings),
-    });
-    deployTarget(web, { accountId: settings.accountId, cloudflare, dryRun });
-  }
-
   if (!dryRun) {
-    for (const target of targets) await removeStaleSecrets(target, api);
+    for (const worker of workers) await removeStaleSecrets(worker, api);
   }
   console.log(dryRun ? "Dry run complete." : "Cloudflare deploy complete.");
 }

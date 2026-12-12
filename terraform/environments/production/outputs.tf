@@ -77,19 +77,9 @@ output "github_bot_worker_name" {
   value       = module.environment.github_bot_worker_name
 }
 
-output "web_worker_name" {
-  description = "Cloudflare web Worker name the deploy uploads when web_platform = \"cloudflare\""
-  value       = module.environment.web_worker_name
-}
-
 output "web_app_url" {
-  description = "Web app URL. For web_platform = \"cloudflare\" this is the workers.dev URL; the deploy serves CLOUDFLARE_CUSTOM_DOMAIN instead when one is configured."
+  description = "Web app URL (the Vercel project's production URL)"
   value       = module.environment.web_app_url
-}
-
-output "web_app_platform" {
-  description = "Web app deployment platform"
-  value       = module.environment.web_app_platform
 }
 
 output "sandbox_provider" {

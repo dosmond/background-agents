@@ -37,6 +37,11 @@ moved {
 }
 
 moved {
+  from = module.environment.module.web_app[0]
+  to   = module.environment.module.web_app
+}
+
+moved {
   from = module.control_plane_worker
   to   = module.environment.module.control_plane_worker
 }

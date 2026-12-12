@@ -72,18 +72,14 @@ Open-Inspect uses Terraform to automate deployment across multiple cloud provide
 | Provider                                                             | Purpose                          | What Terraform Creates                                                                                  |
 | -------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | **Cloudflare**                                                       | Control plane, session state     | Workers, KV namespaces, Durable Objects, D1 Database                                                    |
-| **Vercel** _or_ **Cloudflare Workers**                               | Web application                  | Project + env vars (Vercel) _or_ Worker via OpenNext (Cloudflare)                                       |
+| **Vercel**                                                           | Web application                  | Project + env vars                                                                                      |
 | **Modal**, **Daytona**, **Vercel Sandboxes**, **E2B**, _or_ **Boat** | Sandbox execution infrastructure | Modal app deployment, Daytona/Vercel API config, E2B template/API config, _or_ Boat snapshot/API config |
-
-> **Web platform choice**: Set `web_platform` in your `terraform.tfvars` to `"vercel"` (default) or
-> `"cloudflare"`. The Cloudflare option deploys the Next.js app as a Cloudflare Worker using
-> [OpenNext](https://opennext.js.org/cloudflare), so you don't need a Vercel account.
 
 **Your job**: Create accounts, gather credentials, and configure two files (`terraform.tfvars` for
 infrastructure and `deploy.env` for Worker settings). **Terraform's job**: Create all infrastructure
 and configure services.
 
-**How this guide is organized**: Steps 1–10 are the minimal deploy path: one web platform, the
+**How this guide is organized**: Steps 1–10 are the minimal deploy path: the web app on Vercel, the
 default Modal sandbox provider, a GitHub App for repository access and sign-in, and the Slack,
 Linear, and GitHub bots turned off. The [Optional Sections](#optional-sections) after Step 10 cover
 alternative sandbox providers, Google login, Slack, Linear, the GitHub bot, a custom domain, CI/CD,
@@ -98,19 +94,19 @@ branding, updating, and troubleshooting.
 Create accounts on these services before continuing. Rows marked _(optional)_ are only needed for
 the matching optional section:
 
-| Service                                             | Purpose                                                        |
-| --------------------------------------------------- | -------------------------------------------------------------- |
-| [Cloudflare](https://dash.cloudflare.com)           | Control plane hosting (+ web app if using Cloudflare platform) |
-| [Vercel](https://vercel.com) _(optional)_           | Web application hosting (only if `web_platform = "vercel"`)    |
-| [Modal](https://modal.com)                          | Sandbox infrastructure (default `sandbox_provider = "modal"`)  |
-| [GitHub](https://github.com/settings/developers)    | OAuth + repository access                                      |
-| [Daytona](https://app.daytona.io) _(optional)_      | Sandbox infrastructure when `sandbox_provider = "daytona"`     |
-| [Vercel Sandboxes](https://vercel.com) _(optional)_ | Sandbox infrastructure when `sandbox_provider = "vercel"`      |
-| [E2B](https://e2b.dev) _(optional)_                 | Sandbox infrastructure when `sandbox_provider = "e2b"`         |
-| [Boat](https://boat.dev) _(optional)_               | Sandbox infrastructure when `sandbox_provider = "boat"`        |
-| [Slack](https://api.slack.com/apps) _(optional)_    | Slack bot integration                                          |
-| [Linear](https://linear.app) _(optional)_           | Linear Agent integration                                       |
-| GitHub App Webhooks _(optional)_                    | GitHub bot (PR reviews)                                        |
+| Service                                             | Purpose                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------- |
+| [Cloudflare](https://dash.cloudflare.com)           | Control plane hosting                                         |
+| [Vercel](https://vercel.com)                        | Web application hosting                                       |
+| [Modal](https://modal.com)                          | Sandbox infrastructure (default `sandbox_provider = "modal"`) |
+| [GitHub](https://github.com/settings/developers)    | OAuth + repository access                                     |
+| [Daytona](https://app.daytona.io) _(optional)_      | Sandbox infrastructure when `sandbox_provider = "daytona"`    |
+| [Vercel Sandboxes](https://vercel.com) _(optional)_ | Sandbox infrastructure when `sandbox_provider = "vercel"`     |
+| [E2B](https://e2b.dev) _(optional)_                 | Sandbox infrastructure when `sandbox_provider = "e2b"`        |
+| [Boat](https://boat.dev) _(optional)_               | Sandbox infrastructure when `sandbox_provider = "boat"`       |
+| [Slack](https://api.slack.com/apps) _(optional)_    | Slack bot integration                                         |
+| [Linear](https://linear.app) _(optional)_           | Linear Agent integration                                      |
+| GitHub App Webhooks _(optional)_                    | GitHub bot (PR reviews)                                       |
 
 ### Required Tools
 
@@ -201,12 +197,7 @@ Create an R2 API Token:
 2. Create token with **Object Read & Write** permission
 3. Note the **Access Key ID** and **Secret Access Key**
 
-### Vercel (only if `web_platform = "vercel"`)
-
-> Skip this section if you're deploying the web app to Cloudflare Workers. **Important**: Do not set
-> `vercel_api_token` or `vercel_team_id` to empty strings in your `terraform.tfvars` — leave them
-> unset so the dummy defaults are used. The Vercel Terraform provider validates the token on init
-> even when no Vercel resources are created.
+### Vercel
 
 1. Go to [Vercel Account Settings → Tokens](https://vercel.com/account/tokens)
 2. Create a new token with full access
@@ -264,10 +255,8 @@ GitHub OAuth sign-in, but its client pair is optional when Google is the only si
 4. If enabling GitHub sign-in, configure **Identifying and authorizing users** (OAuth):
    - **Callback URL**: `{your-web-app-url}/api/auth/callback/github`
 
-   Your web app URL depends on `web_platform`:
-   - **Vercel**: `https://open-inspect-{deployment_name}.vercel.app`
-   - **Cloudflare**: `https://open-inspect-web-{deployment_name}.{your-subdomain}.workers.dev`
-   - **Cloudflare with `CLOUDFLARE_CUSTOM_DOMAIN` set**: `https://{your-custom-domain}`
+   Your web app URL is `https://open-inspect-{deployment_name}.vercel.app`, or
+   `https://{your-custom-domain}` with `VERCEL_CUSTOM_DOMAIN` set.
 
    > **Important**: The callback URL must match your deployed web app URL exactly. The
    > `{deployment_name}` is the unique value you set in `terraform.tfvars` (e.g., your GitHub
@@ -396,11 +385,7 @@ cloudflare_api_token        = "your-cloudflare-api-token"
 cloudflare_account_id       = "your-account-id"
 cloudflare_worker_subdomain = "your-subdomain"  # e.g., "twilight-unit-b2cf" (without .workers.dev)
 
-# Web platform: "vercel" (default) or "cloudflare" (OpenNext)
-web_platform                = "vercel"
-
-# Vercel (only required when web_platform = "vercel")
-# If using Cloudflare, do NOT set these — leave them out so the dummy defaults are used.
+# Vercel (web app)
 vercel_api_token            = "your-vercel-token"
 vercel_team_id              = "team_xxxxx"       # Your Vercel ID (even personal accounts have one)
 modal_token_id              = "your-modal-token-id"
@@ -471,8 +456,8 @@ cp scripts/cloudflare-deploy/deploy.env.example deploy.env
 ```
 
 Repeat the shared values (`DEPLOYMENT_NAME`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKER_SUBDOMAIN`,
-`WEB_PLATFORM`, `SANDBOX_PROVIDER`, the `MODAL_*` names, `MODAL_API_SECRET`, `ENABLE_*_BOT`, ...)
-and add the Worker-only settings:
+`SANDBOX_PROVIDER`, the `MODAL_*` names, `MODAL_API_SECRET`, `ENABLE_*_BOT`, ...) and add the
+Worker-only settings:
 
 ```bash
 # GitHub App repository access (required in every deployment)
@@ -488,10 +473,6 @@ GH_OAUTH_CLIENT_SECRET=your-client-secret
 # Google OAuth sign-in (optional pair; may be used alone or with GitHub)
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
-
-# Optional custom domain for the web app (only when WEB_PLATFORM=cloudflare)
-# CLOUDFLARE_ZONE_ID=your-zone-id
-# CLOUDFLARE_CUSTOM_DOMAIN=app.example.com
 
 # Bots (see the optional bot sections)
 # SLACK_BOT_TOKEN= / SLACK_SIGNING_SECRET=
@@ -602,9 +583,8 @@ CLOUDFLARE_API_TOKEN=your-cloudflare-api-token \
   node --env-file=deploy.env scripts/cloudflare-deploy/deploy.mjs   # add --dry-run to preview
 ```
 
-The deploy builds and deploys the control plane, the enabled bots, and (with
-`WEB_PLATFORM=cloudflare`) the web Worker. It applies D1 migrations before the control plane and
-applies Durable Object migrations automatically.
+The deploy builds and deploys the control plane and the enabled bots. It applies D1 migrations
+before the control plane and applies Durable Object migrations automatically.
 
 On the first deploy keep `ENABLE_SERVICE_BINDINGS=false`, because the bots and control plane bind
 each other. After it succeeds, set `ENABLE_SERVICE_BINDINGS=true` and run the deploy again.
@@ -613,20 +593,10 @@ each other. After it succeeds, set `ENABLE_SERVICE_BINDINGS=true` and run the de
 
 ## Step 7: Deploy the Web App
 
-### If using Cloudflare (`web_platform = "cloudflare"`)
-
-The Cloudflare deploy from Step 6 builds the web app with OpenNext and deploys it as a Cloudflare
-Worker. No manual step needed.
-
-To serve the web app on your own hostname, see
-[Custom Domain for the Web App (Optional)](#custom-domain-for-the-web-app-optional).
-
-### If using Vercel (`web_platform = "vercel"`)
-
 Terraform creates the Vercel project and configures environment variables, but does **not** deploy
 the code. You have two options:
 
-#### Option A: Deploy via CLI (Recommended for First Deploy)
+### Option A: Deploy via CLI (Recommended for First Deploy)
 
 ```bash
 # From the repository root (replace {deployment_name} with your value from terraform.tfvars)
@@ -640,7 +610,7 @@ npx vercel --prod
 > - Install: `cd ../.. && npm install && npm run build -w @open-inspect/shared`
 > - Build: `npm run build` (also generates the isolated Mermaid renderer)
 
-#### Option B: Link Git Repository (For Automatic Deployments)
+### Option B: Link Git Repository (For Automatic Deployments)
 
 1. Go to [Vercel Dashboard](https://vercel.com/dashboard)
 2. Find the `open-inspect-{deployment_name}` project
@@ -1246,24 +1216,17 @@ For day-to-day workflows, see [GitHub Integration](./integrations/GITHUB.md).
 
 ## Custom Domain for the Web App (Optional)
 
-Custom domains require `web_platform = "cloudflare"`. By default the web app is served from
-`https://open-inspect-web-{deployment_name}.YOUR-SUBDOMAIN.workers.dev`. To use your own hostname,
-set both of these in `deploy.env` and rerun the Cloudflare deploy, which attaches the domain:
+By default the web app is served from `https://open-inspect-{deployment_name}.vercel.app`. To use
+your own hostname, add it to the Vercel project, then set it in `deploy.env` and rerun the
+Cloudflare deploy:
 
 ```bash
-CLOUDFLARE_ZONE_ID=your-zone-id             # zone that owns the hostname
-CLOUDFLARE_CUSTOM_DOMAIN=app.example.com    # bare hostname, no scheme
+VERCEL_CUSTOM_DOMAIN=app.example.com    # bare hostname, no scheme
 ```
 
-Cloudflare provisions the DNS record and edge certificate automatically. Notes:
-
-- The canonical browser-auth origin and the links the bots send become
-  `https://{your-custom-domain}`, and the workers.dev route for the web Worker is disabled so the
-  app has a single canonical origin.
-- Update the GitHub App callback URL (and the Google redirect URI, if Google login is enabled) to
-  the new hostname, or sign-in will fail with a redirect URI mismatch.
-- The Cloudflare API token needs zone-level **Workers Routes: Edit** permission to attach the
-  domain.
+The control plane then trusts `https://{your-custom-domain}` for sign-in, and the links the bots
+send use it. Update the GitHub App callback URL (and the Google redirect URI, if Google login is
+enabled) to the new hostname, or sign-in will fail with a redirect URI mismatch.
 
 ---
 
@@ -1278,7 +1241,6 @@ features you use):
 ```text
 # Deployment and Cloudflare
 DEPLOYMENT_NAME
-WEB_PLATFORM
 SANDBOX_PROVIDER
 CLOUDFLARE_ACCOUNT_ID
 CLOUDFLARE_WORKER_SUBDOMAIN
@@ -1290,11 +1252,12 @@ SANDBOX_BOOT_TIMEOUT_MS
 SESSION_DO_LOCATION_HINT
 ENABLE_SERVICE_BINDINGS
 CLOUDFLARE_ZONE_ID
-CLOUDFLARE_CUSTOM_DOMAIN
+CONTROL_PLANE_CUSTOM_DOMAIN
 
 # Vercel web app
 VERCEL_TEAM_ID
 VERCEL_PROJECT_ID
+VERCEL_CUSTOM_DOMAIN
 
 # Modal
 MODAL_WORKSPACE
@@ -1380,10 +1343,9 @@ Secrets for credentials:
 | `TEAMS_ENFORCEMENT`                        | Session enforcement: `off`, `shadow` (default), or `on`; prefer a repository variable                                             |
 | `R2_ACCESS_KEY_ID`                         | R2 access key ID                                                                                                                  |
 | `R2_SECRET_ACCESS_KEY`                     | R2 secret access key                                                                                                              |
-| `WEB_PLATFORM`                             | `vercel` or `cloudflare`                                                                                                          |
-| `VERCEL_API_TOKEN`                         | Vercel API token _(only if `web_platform = "vercel"`)_                                                                            |
-| `VERCEL_TEAM_ID`                           | Vercel team/account ID _(only if `web_platform = "vercel"`)_                                                                      |
-| `VERCEL_PROJECT_ID`                        | Vercel project ID _(only if `web_platform = "vercel"`)_                                                                           |
+| `VERCEL_API_TOKEN`                         | Vercel API token                                                                                                                  |
+| `VERCEL_TEAM_ID`                           | Vercel team/account ID                                                                                                            |
+| `VERCEL_PROJECT_ID`                        | Vercel project ID                                                                                                                 |
 | `MODAL_TOKEN_ID`                           | Modal token ID                                                                                                                    |
 | `MODAL_TOKEN_SECRET`                       | Modal token secret                                                                                                                |
 | `MODAL_WORKSPACE`                          | Modal workspace name                                                                                                              |
@@ -1475,7 +1437,6 @@ For non-secret settings, create a `.variables` file:
 ```dotenv
 CLOUDFLARE_ACCOUNT_ID=your-account-id
 DEPLOYMENT_NAME=my-deployment
-WEB_PLATFORM=cloudflare
 ENABLE_SLACK_BOT=false
 ```
 
@@ -1562,9 +1523,8 @@ app_icon_url = "/branding/acme-logo.svg"   # or "https://cdn.example.com/logo.sv
 ```
 
 Set `APP_NAME` and `APP_ICON_URL` to the same values in `deploy.env`. After changing any of these
-values, run `terraform apply` and the Cloudflare deploy, and (for Vercel) redeploy the web app so
-the new build picks up the `NEXT_PUBLIC_APP_NAME` and `NEXT_PUBLIC_APP_ICON_URL` env vars (the
-Cloudflare deploy rebuilds the Cloudflare web Worker).
+values, run `terraform apply` and the Cloudflare deploy, and redeploy the web app so the new build
+picks up the `NEXT_PUBLIC_APP_NAME` and `NEXT_PUBLIC_APP_ICON_URL` env vars.
 
 > **Note**: `NEXT_PUBLIC_*` vars are inlined into the client bundle at build time, so changes
 > require a fresh web build. The bot/control-plane workers read `APP_NAME` at request time, so they
@@ -1636,10 +1596,8 @@ terraform init -backend-config=backend.tfvars
 The callback URL in your GitHub App settings doesn't match your deployed URL. Update the callback
 URL to match your web app URL:
 
-- **Vercel**: `https://open-inspect-{deployment_name}.vercel.app/api/auth/callback/github`
-- **Cloudflare**:
-  `https://open-inspect-web-{deployment_name}.YOUR-SUBDOMAIN.workers.dev/api/auth/callback/github`
-- **Cloudflare with a custom domain**: `https://{your-custom-domain}/api/auth/callback/github`
+- `https://open-inspect-{deployment_name}.vercel.app/api/auth/callback/github`
+- With `VERCEL_CUSTOM_DOMAIN`: `https://{your-custom-domain}/api/auth/callback/github`
 
 ### GitHub sign-in returns to the login page with an email permission error
 
@@ -1772,15 +1730,6 @@ and `CLASSIFICATION_REASONING_EFFORT` variables are no longer read; the deploy d
 copies. Delete them from `deploy.env` and your GitHub secrets and variables, connect an API key
 under **Settings > Model Providers**, and pick a classification model in Slack and Linear settings
 (see [Slack and Linear Classification](#slack-and-linear-classification)).
-
-### Vercel provider error when using `web_platform = "cloudflare"`
-
-The Vercel Terraform provider validates its API token on initialization, even when no Vercel
-resources are created. If you set `vercel_api_token = ""` in your `terraform.tfvars`, the provider
-will reject it. **Fix**: Remove the `vercel_api_token` and `vercel_team_id` lines from your
-`terraform.tfvars` entirely — the built-in defaults (`"unused"`) satisfy the provider's non-empty
-validation. This is a known Terraform limitation (providers validate credentials on init regardless
-of whether any resources use them).
 
 ### Durable Objects / Service Binding errors
 

@@ -8,7 +8,6 @@ import "server-only";
  */
 
 import { dispatchWebServiceRequest } from "./control-plane-service";
-import { getCorrelationLogFields } from "./request-correlation";
 import { getRequestCorrelation } from "./request-context";
 
 /** Response headers for every OAuth endpoint answer: never cached, readable cross-origin. */
@@ -30,7 +29,6 @@ export async function forwardToControlPlane(
     path,
     ...(body === undefined ? {} : { body, headers: { "Content-Type": "application/json" } }),
     traceId: correlation.traceId,
-    correlationFields: getCorrelationLogFields(correlation),
     transportOptions: { redirect: "manual", cache: "no-store" },
   });
 }

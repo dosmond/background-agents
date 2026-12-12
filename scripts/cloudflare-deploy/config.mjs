@@ -22,7 +22,6 @@ export class ConfigError extends Error {
 // Defaults for settings Terraform no longer reads. Unset and empty values both
 // take the default, as the old `vars.X || secrets.X || 'default'` expressions did.
 export const DEFAULTS = Object.freeze({
-  WEB_PLATFORM: "vercel",
   SANDBOX_PROVIDER: "modal",
   ENABLE_SLACK_BOT: "true",
   ENABLE_GITHUB_BOT: "false",
@@ -93,7 +92,6 @@ const MIGRATIONS_WITH_SCHEDULER_RETIREMENT = [
 export const CONTROL_PLANE_CRONS = Object.freeze(["* * * * *", "7,37 * * * *", "23 * * * *"]);
 
 const COMPATIBILITY_DATE = "2024-09-23";
-const WEB_COMPATIBILITY_DATE = "2025-08-15";
 
 // workers_dev and observability match what modules/cloudflare-worker sets on
 // create, so Terraform and the deploy agree on the Worker's settings.
@@ -154,11 +152,9 @@ export function readSettings(env) {
     accountId: required("CLOUDFLARE_ACCOUNT_ID").trim(),
     workerSubdomain: required("CLOUDFLARE_WORKER_SUBDOMAIN").trim(),
     zoneId: trimmed("CLOUDFLARE_ZONE_ID"),
-    customDomain: trimmed("CLOUDFLARE_CUSTOM_DOMAIN"),
     controlPlaneCustomDomain: trimmed("CONTROL_PLANE_CUSTOM_DOMAIN"),
     vercelCustomDomain: trimmed("VERCEL_CUSTOM_DOMAIN"),
     r2MediaBucketName: trimmed("R2_MEDIA_BUCKET_NAME"),
-    webPlatform: trimmed("WEB_PLATFORM"),
     sandboxProvider: trimmed("SANDBOX_PROVIDER"),
     appName: str("APP_NAME"),
     appIconUrl: str("APP_ICON_URL"),
@@ -277,7 +273,6 @@ function derived(s) {
     githubAdmission,
     admissionAllowlist,
     unsafeAllowAllEffective: s.unsafeAllowAllUsers && !admissionAllowlist,
-    customDomainEnabled: s.webPlatform === "cloudflare" && s.customDomain !== "" && s.zoneId !== "",
     controlPlaneCustomDomainEnabled: s.controlPlaneCustomDomain !== "" && s.zoneId !== "",
   };
 }
@@ -290,24 +285,11 @@ function validate(s, errors) {
   const isModal = s.sandboxProvider === "modal" || s.sandboxProvider === "modal-vm";
 
   fail(
-    ["vercel", "cloudflare"].includes(s.webPlatform),
-    "WEB_PLATFORM must be 'vercel' or 'cloudflare'."
-  );
-  fail(
     SANDBOX_PROVIDERS.includes(s.sandboxProvider),
     `SANDBOX_PROVIDER must be one of ${SANDBOX_PROVIDERS.join(", ")}.`
   );
 
-  // Custom domain (was cloudflare_custom_domain's validation and the custom-domain gate)
-  fail(
-    s.customDomain === "" || HOSTNAME.test(s.customDomain),
-    "CLOUDFLARE_CUSTOM_DOMAIN must be a bare hostname such as 'app.example.com' — no scheme, port, path, trailing dot, or whitespace."
-  );
-  fail(
-    s.customDomain === "" || d.customDomainEnabled,
-    'CLOUDFLARE_CUSTOM_DOMAIN is set but would be silently ignored: it requires WEB_PLATFORM = "cloudflare" and a non-empty CLOUDFLARE_ZONE_ID.'
-  );
-
+  // Custom domains
   fail(
     s.controlPlaneCustomDomain === "" || HOSTNAME.test(s.controlPlaneCustomDomain),
     "CONTROL_PLANE_CUSTOM_DOMAIN must be a bare hostname such as 'api.example.com' — no scheme, port, path, trailing dot, or whitespace."
@@ -316,18 +298,10 @@ function validate(s, errors) {
     s.controlPlaneCustomDomain === "" || d.controlPlaneCustomDomainEnabled,
     "CONTROL_PLANE_CUSTOM_DOMAIN is set but would be silently ignored: it requires a non-empty CLOUDFLARE_ZONE_ID."
   );
-  fail(
-    s.controlPlaneCustomDomain === "" || s.controlPlaneCustomDomain !== s.customDomain,
-    "CONTROL_PLANE_CUSTOM_DOMAIN and CLOUDFLARE_CUSTOM_DOMAIN must be different hostnames."
-  );
 
   fail(
     s.vercelCustomDomain === "" || HOSTNAME.test(s.vercelCustomDomain),
     "VERCEL_CUSTOM_DOMAIN must be a bare hostname such as 'app.example.com' — no scheme, port, path, trailing dot, or whitespace."
-  );
-  fail(
-    s.vercelCustomDomain === "" || s.webPlatform === "vercel",
-    'VERCEL_CUSTOM_DOMAIN is set but would be silently ignored: it requires WEB_PLATFORM = "vercel".'
   );
 
   // Sign-in providers and admission (were checks.tf gates)
@@ -507,7 +481,6 @@ export function resourceNames(s) {
     slackBot: `open-inspect-slack-bot-${suffix}`,
     githubBot: `open-inspect-github-bot-${suffix}`,
     linearBot: `open-inspect-linear-bot-${suffix}`,
-    web: `open-inspect-web-${suffix}`,
     d1Database: `open-inspect-${suffix}`,
     mediaBucket: s.r2MediaBucketName !== "" ? s.r2MediaBucketName : `open-inspect-media-${suffix}`,
     kv: {
@@ -589,9 +562,6 @@ export function controlPlaneMigrations(currentTag) {
 export function urls(s) {
   const names = resourceNames(s);
   const controlPlaneHost = `${names.controlPlane}.${s.workerSubdomain}.workers.dev`;
-  const webCloudflareHost = s.customDomainEnabled
-    ? s.customDomain
-    : `${names.web}.${s.workerSubdomain}.workers.dev`;
   return {
     controlPlaneUrl: `https://${controlPlaneHost}`,
     // The control plane's own address: the custom domain when one is attached. The hosted MCP
@@ -601,10 +571,7 @@ export function urls(s) {
       ? `https://${s.controlPlaneCustomDomain}`
       : `https://${controlPlaneHost}`,
     wsUrl: `wss://${controlPlaneHost}`,
-    webAppUrl:
-      s.webPlatform === "cloudflare"
-        ? `https://${webCloudflareHost}`
-        : `https://${s.vercelCustomDomain || `open-inspect-${s.deploymentName}.vercel.app`}`,
+    webAppUrl: `https://${s.vercelCustomDomain || `open-inspect-${s.deploymentName}.vercel.app`}`,
     linearBotUrl: `https://${names.linearBot}.${s.workerSubdomain}.workers.dev`,
   };
 }
@@ -940,52 +907,6 @@ export function planWorkers(s, resources) {
   }
 
   return { workers, sandboxArtifact: artifact };
-}
-
-/** Build-time environment for the OpenNext web build (NEXT_PUBLIC_* is inlined). */
-export function webBuildEnv(s) {
-  return {
-    NEXT_PUBLIC_WS_URL: urls(s).wsUrl,
-    NEXT_PUBLIC_SANDBOX_PROVIDER: s.sandboxProvider,
-    NEXT_PUBLIC_APP_NAME: s.appName,
-    NEXT_PUBLIC_APP_ICON_URL: s.appIconUrl,
-  };
-}
-
-/** The Cloudflare web Worker, or null when the web app is on Vercel. */
-export function planWeb(s) {
-  if (s.webPlatform !== "cloudflare") return null;
-  const n = resourceNames(s);
-  const u = urls(s);
-  return {
-    key: "web",
-    packageDir: "packages/web",
-    wrangler: {
-      name: n.web,
-      main: ".open-next/worker.js",
-      compatibility_date: WEB_COMPATIBILITY_DATE,
-      compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"],
-      // Keep-names makes esbuild emit __name() calls, which leak into
-      // next-themes' inline script and throw in the browser.
-      keep_names: false,
-      // A custom-domain deployment has one canonical browser origin.
-      workers_dev: !s.customDomainEnabled,
-      ...(s.customDomainEnabled
-        ? { routes: [{ pattern: s.customDomain, zone_id: s.zoneId, custom_domain: true }] }
-        : {}),
-      vars: {
-        CONTROL_PLANE_URL: u.controlPlaneUrl,
-        ...webBuildEnv(s),
-      },
-      assets: { directory: ".open-next/assets", binding: "ASSETS" },
-      services: [{ binding: "CONTROL_PLANE_WORKER", service: n.controlPlane }],
-    },
-    secrets: {
-      SERVICE_AUTH_SECRET: secret(s.serviceAuthSecretWeb, "preserve"),
-    },
-    // Earlier web-auth secrets, removed whenever present.
-    retiredSecrets: ["GITHUB_CLIENT_SECRET", "GOOGLE_CLIENT_SECRET", "NEXTAUTH_SECRET"],
-  };
 }
 
 /**

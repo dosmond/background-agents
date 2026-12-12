@@ -6,9 +6,9 @@ configuration are deployed by [`scripts/cloudflare-deploy`](../scripts/cloudflar
 with Wrangler, as Cloudflare
 [recommends for Workers with Durable Objects](https://developers.cloudflare.com/workers/platform/infrastructure-as-code/#considerations-with-durable-objects).
 
-| Terraform (provisioning)                                                                                                                                                     | Cloudflare deploy (code)                                                                                                                                                                  |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1 database, KV namespaces, R2 bucket, Queues, Worker scripts (no code), Vercel projects, sandbox artifacts (Modal, Daytona, E2B, Boat, Vercel snapshots), generated secrets | Worker versions and deployments, bindings, vars and secrets, crons, queue consumers, Durable Object and D1 migrations, the Cloudflare web Worker and its custom domain, Boat base pruning |
+| Terraform (provisioning)                                                                                                                                                     | Cloudflare deploy (code)                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| D1 database, KV namespaces, R2 bucket, Queues, Worker scripts (no code), Vercel projects, sandbox artifacts (Modal, Daytona, E2B, Boat, Vercel snapshots), generated secrets | Worker versions and deployments, bindings, vars and secrets, crons, queue consumers, Durable Object and D1 migrations, Boat base pruning |
 
 ## Architecture Overview
 
@@ -314,9 +314,8 @@ R2_ACCESS_KEY_ID
 R2_SECRET_ACCESS_KEY
 R2_MEDIA_LOCATION # Optional; defaults to ENAM
 R2_MEDIA_BUCKET_NAME # Optional; name of the Terraform-created media bucket (import an existing one first)
-WEB_PLATFORM # Optional; defaults to vercel
 
-# Vercel web app (only if WEB_PLATFORM=vercel)
+# Vercel web app
 VERCEL_API_TOKEN
 VERCEL_TEAM_ID
 VERCEL_PROJECT_ID
@@ -433,17 +432,17 @@ locations, independently of the web functions and session objects.
 
 Two settings let you reduce distance along this path without changing the defaults:
 
-| Setting                                                  | Actions repository variable | Default | Scope                                       |
-| -------------------------------------------------------- | --------------------------- | ------- | ------------------------------------------- |
-| Terraform input `web_serverless_region`                  | `WEB_SERVERLESS_REGION`     | `iad1`  | Vercel web project functions only, not docs |
-| Deploy setting `SESSION_DO_LOCATION_HINT` (`deploy.env`) | `SESSION_DO_LOCATION_HINT`  | `""`    | New session Durable Objects                 |
+| Setting                                                  | Actions repository variable | Default | Scope                             |
+| -------------------------------------------------------- | --------------------------- | ------- | --------------------------------- |
+| Terraform input `web_serverless_region`                  | `WEB_SERVERLESS_REGION`     | `iad1`  | Vercel web project functions only |
+| Deploy setting `SESSION_DO_LOCATION_HINT` (`deploy.env`) | `SESSION_DO_LOCATION_HINT`  | `""`    | New session Durable Objects       |
 
 Set these in `terraform.tfvars` and `deploy.env`, or use the Actions repository variables for CI
 deployments. Choose a supported Vercel region near your users and D1's primary, balancing distance
-to each. The web region must match `^[a-z]{3}[0-9]$`; it has no effect when
-`web_platform = "cloudflare"`. Choose the session hint for D1's region: `wnam`, `enam`, `sam`,
-`weur`, `eeur`, `apac`, `apac-ne`, `apac-se`, `oc`, `afr`, or `me`. Prefer `apac` for general
-Asia-Pacific placement; use `apac-ne` or `apac-se` for the northeast or southeast subregion. See
+to each. The web region must match `^[a-z]{3}[0-9]$`. Choose the session hint for D1's region:
+`wnam`, `enam`, `sam`, `weur`, `eeur`, `apac`, `apac-ne`, `apac-se`, `oc`, `afr`, or `me`. Prefer
+`apac` for general Asia-Pacific placement; use `apac-ne` or `apac-se` for the northeast or southeast
+subregion. See
 [Cloudflare's location hints](https://developers.cloudflare.com/durable-objects/reference/data-location/#provide-a-location-hint).
 An empty hint preserves automatic placement. Terraform and the deploy reject invalid values; if an
 invalid hint reaches the Worker outside Terraform, it logs a warning and ignores it rather than
@@ -637,8 +636,7 @@ Earlier releases built and uploaded every Worker from one `terraform apply` of
   them in `terraform.tfvars` only produces "undeclared variable" warnings; move them to `deploy.env`
   under the names in [deploy.env.example](../scripts/cloudflare-deploy/deploy.env.example), and run
   the deploy after each apply.
-- **Outputs.** `terraform output` names are unchanged. For `web_platform = "cloudflare"`,
-  `web_app_url` reports the workers.dev URL; the deploy serves `CLOUDFLARE_CUSTOM_DOMAIN` when set.
+- **Outputs.** `terraform output` names are unchanged.
 
 ## Security Considerations
 
