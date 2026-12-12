@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   ANTHROPIC_OAUTH_USAGE_URL,
+  CLAUDE_USAGE_CACHE_MS,
+  CLAUDE_USAGE_MAX_BACKOFF_MS,
+  CLAUDE_USAGE_RATE_LIMIT_BACKOFF_MS,
   createClaudeUsageReader,
   fetchClaudeUsage,
   parseClaudeCodeCredentials,
@@ -10,7 +13,7 @@ import {
 
 const NOW = 1_800_000_000_000;
 const CREDENTIALS = JSON.stringify({
-  claudeAiOauth: { accessToken: "tok", refreshToken: "ref", expiresAt: NOW + 60_000 },
+  claudeAiOauth: { accessToken: "tok", refreshToken: "ref", expiresAt: NOW + 86_400_000 },
 });
 const BODY = {
   five_hour: { utilization: 8, resets_at: "2027-01-15T10:00:00Z" },
@@ -35,7 +38,7 @@ function deps(fetchImpl: typeof fetch, raw: string | null = CREDENTIALS) {
 describe("parseClaudeCodeCredentials", () => {
   it("takes the access token, and notices an expired one", () => {
     expect(parseClaudeCodeCredentials(CREDENTIALS, NOW)).toEqual({ accessToken: "tok" });
-    expect(parseClaudeCodeCredentials(CREDENTIALS, NOW + 120_000)).toEqual({ expired: true });
+    expect(parseClaudeCodeCredentials(CREDENTIALS, NOW + 86_400_001)).toEqual({ expired: true });
     expect(parseClaudeCodeCredentials(undefined, NOW)).toBeNull();
     expect(parseClaudeCodeCredentials("not json", NOW)).toBeNull();
     expect(parseClaudeCodeCredentials("{}", NOW)).toBeNull();
@@ -97,5 +100,48 @@ describe("createClaudeUsageReader", () => {
     await Promise.all([read(), read()]);
     await read();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the last reading and backs off while rate-limited", async () => {
+    let now = NOW;
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(BODY))
+      .mockResolvedValue(new Response("", { status: 429 }));
+    const read = createClaudeUsageReader({ ...deps(fetchImpl), now: () => now });
+    const first = await read();
+    expect(first.status).toBe("available");
+
+    now += CLAUDE_USAGE_CACHE_MS;
+    expect(await read()).toBe(first);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    // Inside the first backoff: no new request.
+    now += CLAUDE_USAGE_RATE_LIMIT_BACKOFF_MS - 1;
+    await read();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    now += 1;
+    expect(await read()).toBe(first);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    // Backoff doubles, capped.
+    now += CLAUDE_USAGE_RATE_LIMIT_BACKOFF_MS * 2 - 1;
+    await read();
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    for (let i = 0; i < 5; i++) {
+      now += CLAUDE_USAGE_MAX_BACKOFF_MS;
+      await read();
+    }
+    now += CLAUDE_USAGE_MAX_BACKOFF_MS - 1;
+    const calls = fetchImpl.mock.calls.length;
+    await read();
+    expect(fetchImpl).toHaveBeenCalledTimes(calls);
+  });
+
+  it("reports rate limiting when there is no reading to fall back on", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 429 }));
+    const read = createClaudeUsageReader(deps(fetchImpl));
+    expect(await read()).toMatchObject({ status: "unavailable", reason: "rate_limited" });
   });
 });

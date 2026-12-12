@@ -18,8 +18,15 @@ export const ANTHROPIC_OAUTH_BETA_HEADER = "oauth-2025-04-20";
 export const CLAUDE_CODE_KEYCHAIN_SERVICE = "Claude Code-credentials";
 export const CLAUDE_USAGE_TIMEOUT_MS = 10_000;
 export const KEYCHAIN_READ_TIMEOUT_MS = 5_000;
-/** Readings are reused this long, however often pages ask. */
-export const CLAUDE_USAGE_CACHE_MS = 60_000;
+/**
+ * Readings are reused this long, however often pages ask. Anthropic rate-limits the usage
+ * endpoint per sign-in, and other tools on the computer (Claude Code, Paradev) read it too.
+ */
+export const CLAUDE_USAGE_CACHE_MS = 3 * 60_000;
+/** The first wait after Anthropic answers 429; each further 429 doubles it. */
+export const CLAUDE_USAGE_RATE_LIMIT_BACKOFF_MS = 5 * 60_000;
+/** The longest wait between attempts while rate-limited. */
+export const CLAUDE_USAGE_MAX_BACKOFF_MS = 30 * 60_000;
 
 export interface UsageWindow {
   /** Percent of the window used, 0-100. */
@@ -193,17 +200,40 @@ export async function fetchClaudeUsage(deps: ClaudeUsageDeps): Promise<ClaudeUsa
   };
 }
 
-/** One reading per CLAUDE_USAGE_CACHE_MS, shared by every page that asks. */
+/**
+ * One reading per CLAUDE_USAGE_CACHE_MS, shared by every page that asks. While Anthropic is
+ * rate-limiting or failing, the last good reading (with its own `fetchedAt`) is returned and
+ * attempts back off from CLAUDE_USAGE_RATE_LIMIT_BACKOFF_MS up to CLAUDE_USAGE_MAX_BACKOFF_MS.
+ */
 export function createClaudeUsageReader(deps: ClaudeUsageDeps): () => Promise<ClaudeUsageResult> {
   let cached: { value: ClaudeUsageResult; expiresAt: number } | null = null;
+  let lastAvailable: ClaudeUsageResult | null = null;
+  let backoffMs = 0;
   let inFlight: Promise<ClaudeUsageResult> | null = null;
+
+  function settle(result: ClaudeUsageResult): ClaudeUsageResult {
+    const now = deps.now();
+    if (result.status === "available") {
+      lastAvailable = result;
+      backoffMs = 0;
+      cached = { value: result, expiresAt: now + CLAUDE_USAGE_CACHE_MS };
+      return result;
+    }
+    const transient = result.reason === "rate_limited" || result.reason === "upstream_error";
+    if (result.reason === "rate_limited") {
+      backoffMs = backoffMs
+        ? Math.min(backoffMs * 2, CLAUDE_USAGE_MAX_BACKOFF_MS)
+        : CLAUDE_USAGE_RATE_LIMIT_BACKOFF_MS;
+    }
+    const value = transient && lastAvailable ? lastAvailable : result;
+    cached = { value, expiresAt: now + Math.max(backoffMs, CLAUDE_USAGE_CACHE_MS) };
+    return value;
+  }
+
   return () => {
     if (cached && cached.expiresAt > deps.now()) return Promise.resolve(cached.value);
     inFlight ??= fetchClaudeUsage(deps)
-      .then((value) => {
-        cached = { value, expiresAt: deps.now() + CLAUDE_USAGE_CACHE_MS };
-        return value;
-      })
+      .then(settle)
       .finally(() => {
         inFlight = null;
       });
