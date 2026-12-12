@@ -410,3 +410,9 @@ describe("sandbox boot phase in the subscribe snapshot", () => {
     expect(serverMessageSchema.safeParse({ type: "sandbox_ready" }).success).toBe(false);
   });
 });
+
+describe("canvas_changed server message", () => {
+  it("parses, so clients are told to reload the session's design canvas", () => {
+    expect(serverMessageSchema.safeParse({ type: "canvas_changed" }).success).toBe(true);
+  });
+});
