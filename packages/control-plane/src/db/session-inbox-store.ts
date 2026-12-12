@@ -260,7 +260,7 @@ export class SessionInboxStore {
     return result.meta.changes ?? 0;
   }
 
-  /** The filtered, viewer-visible, unarchived sessions with viewer-specific unread state. */
+  /** The filtered, viewer-visible, unarchived, sent sessions with viewer-specific unread state. */
   private eligibleSessionsCte(
     options: InboxFilterOptions,
     materialized: boolean
@@ -278,7 +278,10 @@ export class SessionInboxStore {
               LEFT JOIN session_read_states read_state
                 ON read_state.session_id = sessions.id
                AND read_state.user_id = viewer.id
+              -- A person's top-level draft (never sent a prompt, warming a sandbox while it is
+              -- typed) is not a session yet. An agent's unprompted child still shows under its parent.
               WHERE sessions.status != 'archived'
+                AND NOT (sessions.status = 'created' AND sessions.parent_session_id IS NULL)
                 AND sessions.root_session_id IS NOT NULL
                 ${options.excludeAutomatedSessions ? "AND sessions.spawn_source NOT IN ('automation', 'github-bot')" : ""}
             )`,
