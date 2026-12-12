@@ -87,6 +87,7 @@ export const SessionInternalPaths = {
   promptRequest: "/internal/prompt-request",
   autofix: "/internal/autofix",
   stop: "/internal/stop",
+  retrySandboxStart: "/internal/retry-sandbox-start",
   sandboxEvent: "/internal/sandbox-event",
   sandboxError: "/internal/sandbox-error",
   createMediaArtifact: "/internal/create-media-artifact",
