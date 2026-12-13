@@ -1,0 +1,35 @@
+packages/shared/src/types/session-archive.ts
+  s_3e245be56df099::t_6a1b0536aa3c83 48
+packages/control-plane/src/routes/session-children.test.ts
+  s_3e245be56df099::t_f07a1f95cf2377 518,541,546,555-602
+  s_3e245be56df099::t_9bfc97e565787a 603-606
+packages/control-plane/src/routes/session-batch-archive.ts
+  s_3e245be56df099::t_7a7ff965f94326 80-88
+  s_3e245be56df099::t_36d59582685e8f 8
+packages/control-plane/src/routes/session-runtime-proxy.ts
+  s_3e245be56df099::t_06eba5f53bf6fd 43
+  s_3e245be56df099::t_672c30fa0bb96f 503
+packages/control-plane/src/routes/session-close-guard.ts
+  s_3e245be56df099::t_788de6248bc80f 1-123
+packages/control-plane/src/routes/session-children.ts
+  s_3e245be56df099::t_2fce37796bb3e8 47,356,362-368,388-390
+packages/control-plane/test/integration/child-ownership.test.ts
+  s_3e245be56df099::t_2fce37796bb3e8 3-4,10,16,128-217
+  s_3e245be56df099::t_6d08c0b0c6a3f8 218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f5949b1fb2ded0d152f88351adb1c091379436e2",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

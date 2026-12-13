@@ -1,0 +1,21 @@
+apps/mobile/src/app/sessions/[id]/index.tsx
+  s_3e245be56df099::t_a99ada2135d6bc 229-230,235
+apps/mobile/src/lib/auth.tsx
+  s_3e245be56df099::t_ce512553b167ec 88-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d6979af50993f29618925add4df0c3dbb77a2406",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
