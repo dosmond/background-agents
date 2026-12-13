@@ -3,7 +3,7 @@ import * as SplashScreen from "expo-splash-screen";
 import Stack from "expo-router/stack";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo } from "react";
-import { View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { ActionSheetProvider } from "@/components/action-sheet";
 import { PushNotifications } from "@/components/push-notifications";
@@ -38,13 +38,13 @@ function noteTouch(): boolean {
 
 export default function RootLayout() {
   return (
-    <View style={{ flex: 1 }} onStartShouldSetResponderCapture={noteTouch}>
+    <GestureHandlerRootView style={{ flex: 1 }} onStartShouldSetResponderCapture={noteTouch}>
       <AppThemeProvider>
         <AuthProvider>
           <RootStack />
         </AuthProvider>
       </AppThemeProvider>
-    </View>
+    </GestureHandlerRootView>
   );
 }
 

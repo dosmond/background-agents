@@ -29,6 +29,8 @@ export interface SheetOptions {
   message?: string;
   actions: SheetAction[];
   cancelLabel?: string;
+  /** Runs after the sheet closes without an action: Cancel, the backdrop, or Back. */
+  onCancel?(): void;
 }
 
 interface ActionSheetApi {
@@ -41,6 +43,7 @@ interface ActionSheetApi {
     confirmLabel: string;
     icon?: IconName;
     onConfirm(): void;
+    onCancel?(): void;
   }): void;
 }
 
@@ -112,10 +115,11 @@ export function ActionSheetProvider({ children }: { children: ReactNode }) {
   );
 
   const confirm = useCallback<ActionSheetApi["confirm"]>(
-    ({ title, message, confirmLabel, icon, onConfirm }) =>
+    ({ title, message, confirmLabel, icon, onConfirm, onCancel }) =>
       show({
         title,
         message,
+        onCancel,
         actions: [{ label: confirmLabel, icon, destructive: true, onPress: onConfirm }],
       }),
     [show]
@@ -132,7 +136,7 @@ export function ActionSheetProvider({ children }: { children: ReactNode }) {
         animationType="none"
         statusBarTranslucent
         navigationBarTranslucent
-        onRequestClose={() => close()}
+        onRequestClose={() => close(sheet?.onCancel)}
       >
         {sheet ? <Sheet options={sheet} progress={progress} onClose={close} /> : null}
       </Modal>
@@ -162,7 +166,7 @@ function Sheet({
       <Animated.View style={[styles.backdrop, { opacity: progress }]}>
         <Pressable
           style={StyleSheet.absoluteFill}
-          onPress={() => onClose()}
+          onPress={() => onClose(options.onCancel)}
           accessibilityRole="button"
           accessibilityLabel="Dismiss"
         />
@@ -215,7 +219,7 @@ function Sheet({
         </View>
         <Pressable
           accessibilityRole="button"
-          onPress={() => onClose()}
+          onPress={() => onClose(options.onCancel)}
           style={({ pressed }) => [styles.cancel, pressed && styles.actionPressed]}
         >
           <Text style={styles.cancelLabel}>{options.cancelLabel ?? "Cancel"}</Text>
