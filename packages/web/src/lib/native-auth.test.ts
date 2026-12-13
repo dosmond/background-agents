@@ -41,6 +41,17 @@ describe("cliClientMetadata", () => {
     expect(metadata.scope.split(" ")).not.toContain("sessions.sandbox_access");
   });
 
+  it("asks for automations: read, create and run, but not change", () => {
+    const scopes = cliClientMetadata(ORIGIN, "Acme").scope.split(" ");
+    expect(scopes).toEqual(
+      expect.arrayContaining(["automations.read", "automations.create", "automations.trigger.own"])
+    );
+    expect(scopes.filter((scope) => scope.startsWith("automations.manage"))).toEqual([]);
+    expect(cliAuthConfig(ORIGIN, "Acme", "https://cp.example.workers.dev").scope).toBe(
+      cliClientMetadata(ORIGIN, "Acme").scope
+    );
+  });
+
   it("is named apart from the mobile app", () => {
     expect(cliClientMetadata(ORIGIN, "Acme").client_id).not.toBe(
       mobileClientMetadata(ORIGIN, "Acme").client_id
@@ -83,6 +94,8 @@ describe("mobileAuthConfig", () => {
     expect(config.scope.split(" ")).not.toContain("sessions.sandbox_access");
     // The usage rings.
     expect(config.scope.split(" ")).toContain("provider_accounts.read");
+    // Automations are the command-line tool's alone.
+    expect(config.scope).not.toContain("automations.");
   });
 });
 
