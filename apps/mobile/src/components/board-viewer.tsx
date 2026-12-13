@@ -15,7 +15,7 @@ import {
   usePanGesture,
 } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { WebView } from "react-native-webview";
+import { WebView, type WebViewProps } from "react-native-webview";
 
 import { Button, IconButton, InlineSpinner } from "@/components/ui";
 import { useApi } from "@/lib/auth";
@@ -40,6 +40,9 @@ import { makeStyles, useColors } from "@/lib/theme-context";
  * app's own links.
  */
 const EVERY_ORIGIN = ["*"];
+
+/** No phone numbers, addresses or links detected in a board's text. */
+const DATA_DETECTOR_TYPES: WebViewProps["dataDetectorTypes"] = ["none"];
 
 /** New windows are refused natively once a listener is set; there is nothing to do with one. */
 function refuseNewWindow() {}
@@ -100,7 +103,9 @@ function LiveBoard({
       mediaCapturePermissionGrantType="deny"
       // iOS: no previews of a link's address, and no phone numbers turned into links.
       allowsLinkPreview={false}
-      dataDetectorTypes="none"
+      // Always an array: only iOS wraps a single type in one, and Android's native props parser
+      // crashes the app on a bare string.
+      dataDetectorTypes={DATA_DETECTOR_TYPES}
       // A sideways drag turns to the neighbouring board, not back through a history.
       allowsBackForwardNavigationGestures={false}
       // Fitted to the width, and pinched to zoom. The document names the board's width as its
