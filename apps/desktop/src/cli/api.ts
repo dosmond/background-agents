@@ -67,6 +67,42 @@ export interface CreateSessionInput {
   sandboxBackend?: "cloud" | "local";
 }
 
+/** The automation fields the tool shows; the control plane sends more. */
+export interface Automation {
+  id: string;
+  name: string;
+  instructions: string;
+  triggerType: string;
+  scheduleCron: string | null;
+  scheduleOnceAt: number | null;
+  scheduleTz: string;
+  harness: string;
+  model: string;
+  enabled: boolean;
+  nextRunAt: number | null;
+  consecutiveFailures: number;
+  repositories: { repoOwner: string; repoName: string; baseBranch: string | null }[];
+}
+
+/** A scheduled automation, as `POST /automations` takes it (a subset of its fields). */
+export interface CreateAutomationInput {
+  name: string;
+  instructions: string;
+  triggerType: "schedule";
+  scheduleCron?: string;
+  scheduleOnceAt?: number;
+  scheduleTz: string;
+  harness?: string;
+  model?: string;
+  repositories?: { repoOwner: string; repoName: string; baseBranch?: string }[];
+}
+
+export interface AutomationRun {
+  id: string;
+  sessionId: string | null;
+  status: string;
+}
+
 /** An integration's global settings; the tool edits only `defaults` and passes the rest through. */
 export interface IntegrationSettings {
   defaults?: Record<string, unknown>;
@@ -156,6 +192,23 @@ export function createApi(connection: ApiConnection, fetcher: typeof fetch = fet
     },
     listRepos() {
       return json<{ repos: Repository[] }>("GET", "/repos");
+    },
+    listAutomations() {
+      return json<{ automations: Automation[]; hasMore: boolean }>("GET", "/automations");
+    },
+    getAutomation(automationId: string) {
+      return json<{ automation: Automation }>("GET", `/automations/${id(automationId)}`);
+    },
+    createAutomation(input: CreateAutomationInput) {
+      return json<{ automation: Automation; warning?: string }>("POST", "/automations", input);
+    },
+    /** Runs the automation now, outside its schedule. */
+    triggerAutomation(automationId: string) {
+      return json<{ invocationId: string; runs: AutomationRun[] }>(
+        "POST",
+        `/automations/${id(automationId)}/trigger`,
+        {}
+      );
     },
   };
 }

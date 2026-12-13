@@ -10,6 +10,12 @@ import { parseArgs } from "node:util";
 import { defaultHarness, parseRepo } from "./args";
 import { ApiError, createApi, type Api, type SessionStatus } from "./api";
 import {
+  automationUrl,
+  createAutomationInput,
+  formatAutomation,
+  formatAutomationList,
+} from "./automations";
+import {
   adminCredentialsPath,
   deleteCredentials,
   desktopAppOrigin,
@@ -64,13 +70,22 @@ Usage:
   danstack stop <id>                               Stop the agent's current work
   danstack archive <id>                            Archive a session
   danstack open <id>                               Open the session in the browser
+  danstack automations [list]                      List automations
+  danstack automations show <id>                   An automation's schedule and instructions
+  danstack automations create --name <n> (--cron "<expr>" | --at <time>)
+               [--tz <zone>] [--repo <owner/name>] [--branch <b>] [--model <m>]
+               [--harness <h>] [-m <text> | -f <file> | stdin]
+                                                   Create a scheduled automation; -m/-f/stdin
+                                                   are its instructions. --tz defaults to this
+                                                   computer's time zone
+  danstack automations run <id>                    Run an automation now
   danstack settings sandbox [--cpu <cores>] [--memory <MiB>]
                [--cpu-limit <cores>] [--memory-limit <MiB>]
                                                    Show or change what each cloud sandbox
                                                    reserves ("default" clears a value)
 
 Options:
-  --json      Print machine-readable JSON (list, show, new, send, wait, repos)
+  --json      Print machine-readable JSON (list, show, new, send, wait, repos, automations)
   --harness   claude (default), opencode or codex
   --local     Run the session on this computer (needs the desktop app with local sessions on)
 
@@ -230,6 +245,78 @@ async function settingsCommand(
   }
 }
 
+const AUTOMATIONS_SIGN_IN_HINT =
+  "Your sign-in predates automation access. Run `danstack login` again to add it.";
+
+async function automationsCommand(
+  api: Api,
+  credentials: Credentials,
+  positionals: string[],
+  values: Parameters<typeof createAutomationInput>[0] & { message?: string; file?: string },
+  json: boolean
+): Promise<void> {
+  const [action = "list", automationId] = positionals;
+  const idArg = () => {
+    if (!automationId) throw new UsageError(`\`danstack automations ${action}\` needs an id`);
+    return automationId;
+  };
+  try {
+    switch (action) {
+      case "list":
+      case "ls": {
+        const { automations } = await api.listAutomations();
+        if (json) printJson(automations);
+        else out(formatAutomationList(automations));
+        return;
+      }
+      case "show": {
+        const { automation } = await api.getAutomation(idArg());
+        if (json) printJson(automation);
+        else out(formatAutomation(automation, credentials.webOrigin));
+        return;
+      }
+      case "create": {
+        let input;
+        try {
+          input = createAutomationInput(values, await messageFrom(values), {
+            now: Date.now(),
+            localTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          });
+        } catch (error) {
+          throw new UsageError(error instanceof Error ? error.message : String(error));
+        }
+        const { automation, warning } = await api.createAutomation(input);
+        const url = automationUrl(credentials.webOrigin, automation.id);
+        if (json) {
+          printJson({ automation, url, warning });
+          return;
+        }
+        out(`${automation.id}\n${url}`);
+        if (warning) err(warning);
+        return;
+      }
+      case "run":
+      case "trigger": {
+        const { invocationId, runs } = await api.triggerAutomation(idArg());
+        const sessions = runs.flatMap((r) => (r.sessionId ? [r.sessionId] : []));
+        if (json) printJson({ invocationId, runs });
+        else if (sessions.length === 0) out(`Started ${invocationId}.`);
+        else out(sessions.map((s) => `${s}\n${sessionUrl(credentials.webOrigin, s)}`).join("\n"));
+        return;
+      }
+      default:
+        throw new UsageError(
+          `Unknown automations command "${action}". Use list, show, create or run.`
+        );
+    }
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) {
+      throw new ExitError(`${error.message}\n${AUTOMATIONS_SIGN_IN_HINT}`, 1);
+    }
+    throw error;
+  }
+}
+
 async function run(argv: string[]): Promise<void> {
   const [command, ...rest] = argv;
   if (!command || command === "help" || command === "--help" || command === "-h") {
@@ -259,6 +346,10 @@ async function run(argv: string[]): Promise<void> {
         model: { type: "string" },
         harness: { type: "string" },
         title: { type: "string" },
+        name: { type: "string" },
+        cron: { type: "string" },
+        at: { type: "string" },
+        tz: { type: "string" },
         local: { type: "boolean" },
         message: { type: "string", short: "m" },
         file: { type: "string", short: "f" },
@@ -337,6 +428,11 @@ async function run(argv: string[]): Promise<void> {
   const api = createApi(credentials);
 
   switch (command) {
+    case "automations":
+    case "automation": {
+      await automationsCommand(api, credentials, positionals, values, json);
+      return;
+    }
     case "repos": {
       const { repos } = await api.listRepos();
       if (json) printJson(repos);

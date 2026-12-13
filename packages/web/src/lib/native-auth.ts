@@ -39,7 +39,7 @@ function cliRemoteRedirectUri(origin: string): string {
  * token rather than refused, and a sign-in made before a permission was added here lacks it until
  * the person signs in again.
  */
-const NATIVE_APP_SCOPE = [
+const NATIVE_APP_PERMISSIONS = [
   "sessions.read",
   "sessions.create",
   "sessions.collaborate",
@@ -50,6 +50,19 @@ const NATIVE_APP_SCOPE = [
   "sessions.local_start",
   // The usage rings: percentages and reset times only, never a credential.
   "provider_accounts.read",
+];
+const NATIVE_APP_SCOPE = NATIVE_APP_PERMISSIONS.join(" ");
+
+/**
+ * The command-line tool also sets up and runs automations: list and read them, create them (as
+ * the signed-in person, who becomes their executor), and run its owner's automations by hand.
+ * Changing, pausing or deleting one stays on the web.
+ */
+const CLI_SCOPE = [
+  ...NATIVE_APP_PERMISSIONS,
+  "automations.read",
+  "automations.create",
+  "automations.trigger.own",
 ].join(" ");
 
 export const NATIVE_AUTH_RESPONSE_HEADERS = {
@@ -122,7 +135,7 @@ export function cliClientMetadata(origin: string, appName: string) {
     grant_types: ["authorization_code"],
     response_types: ["code"],
     token_endpoint_auth_method: "none",
-    scope: NATIVE_APP_SCOPE,
+    scope: CLI_SCOPE,
   };
 }
 
@@ -136,7 +149,7 @@ export function cliAuthConfig(origin: string, appName: string, controlPlaneUrl: 
     remoteRedirectUri: cliRemoteRedirectUri(origin),
     authorizationEndpoint: `${origin}/oauth/authorize`,
     tokenEndpoint: `${origin}/oauth/token`,
-    scope: NATIVE_APP_SCOPE,
+    scope: CLI_SCOPE,
   };
 }
 
