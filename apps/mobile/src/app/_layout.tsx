@@ -3,9 +3,11 @@ import * as SplashScreen from "expo-splash-screen";
 import Stack from "expo-router/stack";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo } from "react";
+import { View } from "react-native";
 
 import { ActionSheetProvider } from "@/components/action-sheet";
 import { PushNotifications } from "@/components/push-notifications";
+import { noteInteraction } from "@/lib/attention";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { AppThemeProvider, useColors } from "@/lib/theme-context";
 
@@ -28,13 +30,21 @@ function AuthGate() {
   return null;
 }
 
+/** Sees every touch on its way down (and never claims it), so polling knows the app is in use. */
+function noteTouch(): boolean {
+  noteInteraction();
+  return false;
+}
+
 export default function RootLayout() {
   return (
-    <AppThemeProvider>
-      <AuthProvider>
-        <RootStack />
-      </AuthProvider>
-    </AppThemeProvider>
+    <View style={{ flex: 1 }} onStartShouldSetResponderCapture={noteTouch}>
+      <AppThemeProvider>
+        <AuthProvider>
+          <RootStack />
+        </AuthProvider>
+      </AppThemeProvider>
+    </View>
   );
 }
 

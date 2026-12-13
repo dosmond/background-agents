@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 import { ApiError } from "./api";
+import { currentInterval, noteInteraction, onAttentionReturn } from "./attention";
 import type {
   ChildSessionSummary,
   SessionDiffFile,
@@ -43,7 +44,8 @@ interface PolledResource<T> {
 
 /**
  * Load `load` now, then again every `intervalFor(data)` milliseconds while the screen is focused
- * and the app is in the foreground. A 401 signs the user out: the token was revoked or expired.
+ * and the app is in the foreground, slowed down while nobody is using the app (see attention.ts).
+ * A 401 signs the user out: the token was revoked or expired.
  *
  * `intervalFor` may return `null` to stop polling. A change of `wakeKey` loads again at once and
  * resumes polling without clearing the data (a change of `key` clears it).
@@ -99,22 +101,28 @@ function usePolledResource<T>(
         if (foreground) await fetchOnce();
         if (cancelled) return;
         const interval = intervalRef.current(dataRef.current);
-        if (interval !== null) timer = setTimeout(tick, interval);
+        if (interval !== null) timer = setTimeout(tick, currentInterval(interval));
       };
       void tick();
 
+      const tickNow = () => {
+        if (timer) clearTimeout(timer);
+        void tick();
+      };
       const subscription = AppState.addEventListener("change", (next) => {
         const wasForeground = foreground;
         foreground = next === "active";
         if (foreground && !wasForeground) {
-          if (timer) clearTimeout(timer);
-          void tick();
+          noteInteraction();
+          tickNow();
         }
       });
+      const stopWaking = onAttentionReturn(tickNow);
       return () => {
         cancelled = true;
         if (timer) clearTimeout(timer);
         subscription.remove();
+        stopWaking();
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [fetchOnce, key, wakeKey])
