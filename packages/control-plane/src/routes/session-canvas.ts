@@ -22,7 +22,6 @@ import {
   error,
   SCM_AGNOSTIC_HUMAN_USER_ROUTE,
   SCM_AGNOSTIC_SANDBOX_FALLBACK_ROUTE,
-  SCM_AGNOSTIC_USER_OR_SERVICE_ROUTE,
   requireSession,
 } from "./shared";
 
@@ -188,13 +187,14 @@ export async function handleCanvasComment(
 }
 
 /**
- * Design canvas routes. The agent's sandbox draws (create, change, remove) with its session
- * token; people read, undo and comment. Reads accept personal access tokens for the mobile app.
+ * Design canvas routes. The agent's sandbox draws (create, change, remove) and reads back with
+ * its session token; people read, undo and comment. Reads accept personal access tokens for the
+ * mobile app.
  */
 export const sessionCanvasRoutes = new Hono<ControlPlaneHonoEnv>();
 
 const CANVAS_READ = admit({
-  ...SCM_AGNOSTIC_USER_OR_SERVICE_ROUTE,
+  ...SCM_AGNOSTIC_SANDBOX_FALLBACK_ROUTE,
   authorization: requireSession("read"),
   personalAccessTokens: "accept",
 });

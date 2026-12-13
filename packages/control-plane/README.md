@@ -186,9 +186,9 @@ review beside the conversation. All routes are under `/sessions/:id/canvas`.
 
 | Endpoint                       | Method | Who                                     | Description                                      |
 | ------------------------------ | ------ | --------------------------------------- | ------------------------------------------------ |
-| `/canvas`                      | GET    | user or service, `read`                 | Boards without HTML, comments on current version |
+| `/canvas`                      | GET    | sandbox, user or service, `read`        | Boards without HTML, comments on current version |
 | `/canvas/boards`               | POST   | sandbox, user or service, `collaborate` | Create a board at version 1                      |
-| `/canvas/boards/:boardId`      | GET    | user or service, `read`                 | One board with its HTML                          |
+| `/canvas/boards/:boardId`      | GET    | sandbox, user or service, `read`        | One board with its HTML                          |
 | `/canvas/boards/:boardId`      | PUT    | sandbox, user or service, `collaborate` | Change a board                                   |
 | `/canvas/boards/:boardId`      | DELETE | sandbox, user or service, `collaborate` | Remove a board and its comments                  |
 | `/canvas/boards/:boardId/undo` | POST   | user, `collaborate`                     | Swap a board's HTML with the HTML it replaced    |
