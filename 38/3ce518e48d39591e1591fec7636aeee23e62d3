@@ -1,0 +1,81 @@
+packages/control-plane/src/session/components.ts
+  s_e4d5f89ffa49bf::t_e3076e605e640c 93-94,181,298,544-550,849,1146-1152
+packages/control-plane/src/session/http/handlers/canvas.handler.test.ts
+  s_e4d5f89ffa49bf::t_f866175af094be 2-5,98
+  s_e4d5f89ffa49bf::t_d49b4c139a8e90 184-186,267-281
+  s_e4d5f89ffa49bf::t_f4ba92284b63ea 1,6-97,99-183,187-266,282-293
+packages/control-plane/src/routes/sessions.ts
+  s_e4d5f89ffa49bf::t_0d5b06075952e8 16,37
+packages/control-plane/src/session/http/handlers/canvas.handler.ts
+  s_e4d5f89ffa49bf::t_187665ee7b3186 1-64,66-162
+  s_e4d5f89ffa49bf::t_d49b4c139a8e90 65
+packages/control-plane/src/session/services/message.service.ts
+  s_e4d5f89ffa49bf::t_073597e427ce9e 124-128
+packages/control-plane/src/session/canvas-service.test.ts
+  s_e4d5f89ffa49bf::t_c5a6199c65d0f8 1-203
+packages/control-plane/src/session/contracts.ts
+  s_e4d5f89ffa49bf::t_e3076e605e640c 132-139
+packages/control-plane/src/session/http/handlers/messages.handler.ts
+  s_e4d5f89ffa49bf::t_073597e427ce9e 29-73,93-94
+  s_e4d5f89ffa49bf::t_3803f65d9c45da 28
+packages/control-plane/src/routes/session-prompt.ts
+  s_e4d5f89ffa49bf::t_4c498369a5a07a 28,53-115,174-175,184,188-190,196,205
+packages/control-plane/src/router.policy.test.ts
+  s_e4d5f89ffa49bf::t_a0286522c26616 66,69-70,737-739,803-837,1125-1126
+packages/control-plane/src/session/schema.ts
+  s_e4d5f89ffa49bf::t_cc2596552f106d 84-112,296-300,334,888-894
+  s_e4d5f89ffa49bf::t_fa47c8d5a0be1e 895
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_e4d5f89ffa49bf::t_a7e3faf76a7453 50
+packages/control-plane/src/session/http/routes.ts
+  s_e4d5f89ffa49bf::t_e3076e605e640c 72-78,197-219
+packages/control-plane/src/session/schema.test.ts
+  s_e4d5f89ffa49bf::t_c5a6199c65d0f8 581-625
+packages/control-plane/src/session/enqueue-prompt-contract.ts
+  s_e4d5f89ffa49bf::t_187665ee7b3186 45-56
+packages/control-plane/src/routes/body.ts
+  s_e4d5f89ffa49bf::t_9fdc03563df3f3 2,27-43
+  s_e4d5f89ffa49bf::t_256be72b84bc5d 44-48
+packages/control-plane/src/routes/session-diffs.ts
+  s_e4d5f89ffa49bf::t_9fdc03563df3f3 12
+packages/control-plane/README.md
+  s_e4d5f89ffa49bf::t_ce00e7ce895986 183-221,607,656,944-945
+packages/control-plane/src/session/canvas-repository.ts
+  s_e4d5f89ffa49bf::t_bf89bc4a304f99 1-144,152-227,229-243,245-250,252-255,258-264,267-283
+  s_e4d5f89ffa49bf::t_4629e121257589 145-151,228,244,251,256-257,265-266
+packages/control-plane/src/session/canvas-repository.test.ts
+  s_e4d5f89ffa49bf::t_c5a6199c65d0f8 1-220
+packages/control-plane/src/session/canvas-contract.ts
+  s_e4d5f89ffa49bf::t_187665ee7b3186 1-16
+packages/control-plane/src/session/canvas-service.ts
+  s_e4d5f89ffa49bf::t_9789a879aeb145 1-22,26-99,101-111,113-127,129-130,132-133
+  s_e4d5f89ffa49bf::t_e3076e605e640c 23-25
+  s_e4d5f89ffa49bf::t_4ff2367ce97a4c 100
+  s_e4d5f89ffa49bf::t_4629e121257589 112,128,131
+packages/control-plane/src/routes/session-canvas.ts
+  s_e4d5f89ffa49bf::t_0f16010cf3d499 1-232
+packages/control-plane/test/integration/session-canvas.test.ts
+  s_e4d5f89ffa49bf::t_d49b4c139a8e90 1-405
+packages/control-plane/src/session/canvas-errors.ts
+  s_e4d5f89ffa49bf::t_3c761308c141fd 1-33
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_e4d5f89ffa49bf::t_fc38502438fff7 81-103,106,108-113,116,119-125,128-130,139-152,154-162,164,166-178,184-185,190-191,196-206,209-212,215-220,240,246-250,253-254,259-261,268-274,277,279-280,283-288,299,303-304,308
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_e4d5f89ffa49bf::t_46fcf9aa2b80e2 12-14,125-131,405-411,752-758,810-816
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "383ce518e48d39591e1591fec7636aeee23e62d3",
+  "prompts": {},
+  "sessions": {
+    "s_e4d5f89ffa49bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6962dc0d-5e29-4038-ad5c-58637a435e65",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

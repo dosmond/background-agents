@@ -1,0 +1,30 @@
+apps/mobile/src/lib/haptics.ts
+  s_3e245be56df099::t_09636c08a8845f 1-26
+apps/mobile/src/lib/theme.ts
+  s_3e245be56df099::t_cf08949d83074d 1-2,4-5,11,13,16,19-20,22,25,27,29,32,35,40,42,47-67
+apps/mobile/src/components/icons.tsx
+  s_3e245be56df099::t_ccbd9b3bf6f36e 66-68
+  s_3e245be56df099::t_b308e0d1f76235 1-65,69-106
+apps/mobile/src/components/ui.tsx
+  s_3e245be56df099::t_cde7b2d0d74db7 6,10,16-18,60-64,86,94,103,110-114,118,125-128,134-275,292-336,340,345,350-354,362-372,374-375,377-391,398-399,405-425,427-428,431-433,436,439-486,488-500,502-505,507-508,511-512,515,518-519,522-523
+apps/mobile/src/lib/keyboard.ts
+  s_3e245be56df099::t_bd19e75028037c 49
+  s_3e245be56df099::t_ce5db2e0b073da 1-2,4-12,14-19,21-22,24-30,32-36,40-43,50
+  s_3e245be56df099::t_06c7b73562cf95 3,13,20,23,31,37-39,44-48,51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "05d2ab7db133407675199e6aedb9bba2c7bf1907",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

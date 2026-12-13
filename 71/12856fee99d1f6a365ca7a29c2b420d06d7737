@@ -1,0 +1,248 @@
+packages/shared/src/canvas/frame.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-184
+packages/web/src/components/canvas/canvas-play.test.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-126
+packages/preview/src/scenarios.ts
+  s_ea076a8bc51c4f::t_62444063066096 29-88,135-143
+packages/web/src/hooks/use-session-canvas.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-178
+packages/shared/src/canvas/schema.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-107
+apps/mobile/src/lib/canvas.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-222
+packages/web/src/app/api/sessions/[id]/canvas/route.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-11
+packages/web/src/hooks/use-session-canvas-pane.test.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-55
+packages/control-plane/src/session/canvas-contract.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-16
+packages/control-plane/src/session/schema.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 581-625
+apps/mobile/src/app/_layout.tsx
+  s_ea076a8bc51c4f::t_62444063066096 89
+packages/control-plane/src/session/components.ts
+  s_ea076a8bc51c4f::t_62444063066096 93-94,181,298,543-549,844,1141-1147
+packages/control-plane/test/integration/session-canvas.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-405
+packages/sandbox-runtime/tests/test_tools.py
+  s_ea076a8bc51c4f::t_62444063066096 4,10,15-16,18-19,25,529-934,951-952,954,1019-1023,1048-1050
+packages/shared/src/canvas/frame.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-175
+packages/web/src/components/canvas/canvas-comment.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-369
+packages/web/src/components/session-header.tsx
+  s_ea076a8bc51c4f::t_62444063066096 12,144-145,170,321-334
+packages/web/src/lib/timeline-items.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-112
+packages/shared/package.json
+  s_ea076a8bc51c4f::t_62444063066096 165-180
+packages/web/src/lib/tool-formatters.ts
+  s_ea076a8bc51c4f::t_62444063066096 414-443
+packages/web/src/components/session-desktop-layout.tsx
+  s_ea076a8bc51c4f::t_62444063066096 4-15,23,31-34,41,45-93
+packages/control-plane/src/session/http/handlers/messages.handler.ts
+  s_ea076a8bc51c4f::t_62444063066096 29-73,93-94
+  s_ea076a8bc51c4f::t_a46e563e553a0f 28
+packages/web/src/components/canvas/canvas-view.test.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-281
+apps/mobile/src/lib/tool-labels.ts
+  s_ea076a8bc51c4f::t_62444063066096 206-218
+packages/control-plane/src/routes/session-canvas.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-230
+packages/control-plane/src/session/http/handlers/canvas.handler.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-162
+apps/mobile/src/components/board-viewer.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-424
+apps/mobile/src/lib/board-viewer.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-78
+packages/control-plane/src/session/enqueue-prompt-contract.ts
+  s_ea076a8bc51c4f::t_62444063066096 45-56
+docs/plans/design-canvas.md
+  s_ea076a8bc51c4f::t_62444063066096 1-364
+apps/mobile/src/lib/tool-labels.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 101-120
+apps/mobile/src/app/sessions/[id]/canvas.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-135
+packages/web/src/lib/session-canvas.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-27
+packages/web/src/components/canvas/canvas-view.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-981
+packages/control-plane/README.md
+  s_ea076a8bc51c4f::t_62444063066096 182-220,606,648,936-937
+apps/mobile/src/components/icons.tsx
+  s_ea076a8bc51c4f::t_62444063066096 19-21
+packages/control-plane/src/routes/sessions.ts
+  s_ea076a8bc51c4f::t_62444063066096 16,37
+apps/mobile/src/lib/timeline.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 446-546
+packages/web/src/app/api/sessions/[id]/canvas/route.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-51
+packages/control-plane/src/session/services/message.service.ts
+  s_ea076a8bc51c4f::t_62444063066096 124-128
+packages/web/src/hooks/use-session-canvas.test.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-221
+packages/control-plane/src/session/http/routes.ts
+  s_ea076a8bc51c4f::t_62444063066096 72-78,197-219
+docs/verification/authenticated-preview.md
+  s_ea076a8bc51c4f::t_62444063066096 54-56
+packages/web/src/app/api/sessions/[id]/canvas/comments/route.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-84
+packages/control-plane/src/routes/session-diffs.ts
+  s_ea076a8bc51c4f::t_62444063066096 12
+packages/control-plane/src/session/canvas-service.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-133
+packages/shared/src/canvas/schema.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-198
+packages/web/src/components/canvas/canvas-pins.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-118
+packages/control-plane/src/session/http/handlers/canvas.handler.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-293
+packages/shared/src/types/server-messages.ts
+  s_ea076a8bc51c4f::t_62444063066096 239-240
+packages/web/src/components/canvas/session-canvas-pane.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-141
+docs/plans/design-canvas-implementation.md
+  s_ea076a8bc51c4f::t_62444063066096 1-384
+apps/mobile/src/app/sessions/[id]/index.tsx
+  s_ea076a8bc51c4f::t_62444063066096 19-20,53,161-162,168-170,186-195,501,510-515,613-619,634,777-778,981-988
+  s_ea076a8bc51c4f::t_8cb52ed97a9418 989
+packages/control-plane/src/session/schema.ts
+  s_ea076a8bc51c4f::t_62444063066096 84-112,296-300,334,888-894
+  s_ea076a8bc51c4f::t_0bb97ad9a3086c 895
+packages/preview/src/backend.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 177-184
+packages/web/src/lib/session-socket/swr-revalidation.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-24
+packages/web/src/components/canvas/canvas.css
+  s_ea076a8bc51c4f::t_62444063066096 1-110
+packages/web/src/lib/tool-formatters.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 302-331
+docs/CLAUDE_AGENT.md
+  s_ea076a8bc51c4f::t_62444063066096 310-311
+packages/web/src/hooks/use-session-canvas-pane.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-58
+apps/mobile/src/lib/board-viewer.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-97
+packages/web/src/app/api/sessions/[id]/canvas/comments/route.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-36
+packages/control-plane/src/session/contracts.ts
+  s_ea076a8bc51c4f::t_62444063066096 132-139
+packages/control-plane/src/session/canvas-errors.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-33
+packages/web/src/app/api/sessions/[id]/canvas/boards/[boardId]/undo/route.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-54
+packages/web/src/components/ui/icons.tsx
+  s_ea076a8bc51c4f::t_62444063066096 989-1091
+apps/mobile/src/components/canvas-card.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-74
+apps/mobile/src/lib/hooks.ts
+  s_ea076a8bc51c4f::t_62444063066096 16,30-34,256-270
+  s_ea076a8bc51c4f::t_a3ae9805667a89 271-272
+packages/web/src/components/canvas/canvas-pins.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-69
+packages/control-plane/src/session/canvas-service.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-203
+packages/control-plane/src/session/canvas-repository.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-283
+packages/web/src/lib/session-socket/swr-revalidation.ts
+  s_ea076a8bc51c4f::t_62444063066096 45-47,51
+packages/shared/src/canvas/comment.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-45
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 50
+packages/web/src/components/canvas/board-detail.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-55
+packages/web/src/components/canvas/canvas-board-event.test.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-88
+packages/web/src/components/canvas/canvas-board-event.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-57
+packages/web/src/components/canvas/use-camera.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-211
+apps/mobile/src/lib/canvas.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-262
+packages/web/src/lib/timeline-items.ts
+  s_ea076a8bc51c4f::t_62444063066096 5,75-93,132,136-137,298-300,306,317
+packages/web/src/components/canvas/use-camera.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-58
+packages/shared/src/canvas/tools.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-23
+packages/web/src/components/canvas/board-detail.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-78
+CHANGELOG.md
+  s_ea076a8bc51c4f::t_62444063066096 5-12
+packages/control-plane/src/routes/body.ts
+  s_ea076a8bc51c4f::t_62444063066096 2,27-43
+  s_ea076a8bc51c4f::t_b1deccc7a338bf 44-48
+packages/web/src/components/session-desktop-layout.test.tsx
+  s_ea076a8bc51c4f::t_62444063066096 5,8-23,112-162
+packages/web/src/lib/canvas-proxy.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-40
+packages/sandbox-runtime/src/sandbox_runtime/harness/tools.py
+  s_ea076a8bc51c4f::t_62444063066096 4-5,28,55-64,275-446,1015-1156,1596-1699
+packages/shared/src/canvas/comment.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-31
+packages/shared/src/types/server-messages.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 413-418
+packages/web/src/components/canvas/canvas-comment.test.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-147
+packages/control-plane/src/session/canvas-repository.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-220
+packages/web/src/app/api/sessions/[id]/canvas/boards/[boardId]/route.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-11
+apps/mobile/src/lib/api.ts
+  s_ea076a8bc51c4f::t_62444063066096 17,269-282
+apps/mobile/package.json
+  s_ea076a8bc51c4f::t_62444063066096 3,36
+packages/control-plane/src/router.policy.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 66,69-70,737-739,803-837,1125-1126
+packages/web/src/components/canvas/canvas-play.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-221
+packages/shared/src/canvas/tools.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-22
+packages/control-plane/src/routes/session-prompt.ts
+  s_ea076a8bc51c4f::t_62444063066096 28,53-115,174-175,184,188-190,196,205
+apps/mobile/src/lib/timeline.ts
+  s_ea076a8bc51c4f::t_62444063066096 8,34-35,55-67,100,104-105,112-126,227-233,241-243
+packages/web/src/components/canvas/board-frame.tsx
+  s_ea076a8bc51c4f::t_62444063066096 1-165
+packages/web/src/components/tool-call-renderers.tsx
+  s_ea076a8bc51c4f::t_62444063066096 7-8,10,27
+packages/web/src/app/(app)/(sidebar)/session/[id]/page.tsx
+  s_ea076a8bc51c4f::t_62444063066096 49-54,353-431,473-486,625-627,726-732,812-816
+  s_ea076a8bc51c4f::t_b5761c10b28241 817-820
+docs/DESIGN_CANVAS.md
+  s_ea076a8bc51c4f::t_182cb5afe4ebc0 1-114
+apps/mobile/README.md
+  s_ea076a8bc51c4f::t_62444063066096 19-23,146-160
+packages/web/src/app/api/sessions/[id]/canvas/boards/[boardId]/undo/route.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-11
+packages/sandbox-runtime/tests/test_event_forwarder_retirement.py
+  s_ea076a8bc51c4f::t_62444063066096 11-12,27-38
+  s_ea076a8bc51c4f::t_f5a875bad513d5 39-40
+apps/mobile/app.json
+  s_ea076a8bc51c4f::t_62444063066096 5
+packages/web/src/app/api/sessions/[id]/canvas/boards/[boardId]/route.test.ts
+  s_ea076a8bc51c4f::t_62444063066096 1-48
+apps/mobile/package-lock.json
+  s_ea076a8bc51c4f::t_0e6ea2da0e8c8d 3,9,41,11025-11050
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_ea076a8bc51c4f::t_03210ed365abb6 81-103,106,108-113,116,119-125,128-130,139-152,154-162,164,166-178,184-185,190-191,196-206,209-212,215-220,240,246-250,253-254,259-261,268-274,277,279-280,283-288,299,303-304,308
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_ea076a8bc51c4f::t_96074803086d7c 12-14,125-131,405-411,752-758,810-816
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7112856fee99d1f6a365ca7a29c2b420d06d7737",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}
