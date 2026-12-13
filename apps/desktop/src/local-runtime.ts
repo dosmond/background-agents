@@ -304,8 +304,20 @@ export async function prepareFolders(folders: SessionFolders): Promise<boolean> 
   return resuming;
 }
 
+/** The sessions that have folders in `sessionsDir`, by session id. */
+export async function listSessionFolders(sessionsDir: string): Promise<string[]> {
+  const entries = await readdir(sessionsDir, { withFileTypes: true }).catch(() => []);
+  return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+}
+
+/** A closed session's folders go entirely, its checkout included. */
+export async function removeSessionFolders(folders: SessionFolders): Promise<void> {
+  await rm(folders.root, { recursive: true, force: true });
+}
+
 export async function cleanUpFolders(folders: SessionFolders): Promise<void> {
-  // Credentials and tokens go when the runtime does; the checkout stays until the next launch.
+  // Credentials and tokens go when the runtime does; the checkout stays for a relaunch, until the
+  // session is closed (LocalHost.removeClosedSessions).
   await rm(folders.secrets, { recursive: true, force: true });
   await rm(folders.home, { recursive: true, force: true });
 }

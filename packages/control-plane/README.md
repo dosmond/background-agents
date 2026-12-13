@@ -937,7 +937,9 @@ Routes that accept tokens today are the ones the MCP server's tools and the nati
   `/sessions/:id/canvas/boards/:boardId`
 - reading a session's screenshots and videos: `GET /sessions/:id/media/:artifactId`
 - a computer collecting the sessions it should run (`POST /local-host/check-in`, which needs
-  `sessions.sandbox_access`), and asking whether it is online (`GET /local-host/status`)
+  `sessions.sandbox_access`), asking which of its sessions are closed so it can remove their folders
+  (`POST /local-host/closed-sessions`, same permission), and asking whether it is online
+  (`GET /local-host/status`)
 - the mobile app's push notifications, with `sessions.read`: registering and removing a device
   (`POST /push-devices`, `DELETE /push-devices/:token`) and reading and saving which kinds to send
   (`GET` and `PUT /notification-preferences`)

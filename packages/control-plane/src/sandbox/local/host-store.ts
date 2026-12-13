@@ -1,3 +1,5 @@
+import { isSessionPromptable } from "@open-inspect/shared/types/session-activity";
+import type { SessionStatus } from "@open-inspect/shared/types/sessions";
 import type { SqlDatabase } from "../../db/sql-database";
 
 /** A computer counts as online for this long after it last checked in. */
@@ -13,6 +15,8 @@ export const LOCAL_COMMAND_TTL_MS = 15 * 60_000;
 /** Longest host name stored; the desktop app sends the computer's name. */
 const HOST_NAME_MAX_LENGTH = 120;
 const RUNNER_VERSION_MAX_LENGTH = 64;
+/** Most sessions one closed-sessions request may ask about; under D1's bound-parameter limit. */
+export const CLOSED_SESSIONS_MAX_IDS = 90;
 
 export type LocalSandboxCommand =
   | {
@@ -120,6 +124,29 @@ export class LocalSandboxHostStore {
       .sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id))
       .map(toCommand)
       .filter((command): command is LocalSandboxCommand => command !== null);
+  }
+
+  /**
+   * Of the sessions the computer keeps folders for, the owner's that are closed (archived or
+   * cancelled), whose folders it may now remove. A session that is missing or another person's is
+   * never reported: the computer keeps what it cannot account for.
+   */
+  async closedSessions(userId: string, sessionIds: string[]): Promise<string[]> {
+    const ids = [...new Set(sessionIds)].slice(0, CLOSED_SESSIONS_MAX_IDS);
+    if (ids.length === 0) return [];
+    const rows = await this.db
+      .prepare(
+        `SELECT id, status FROM sessions
+         WHERE user_id = ? AND id IN (${ids.map(() => "?").join(", ")})`
+      )
+      .bind(userId, ...ids)
+      .all<{ id: string; status: SessionStatus }>();
+    return (
+      (rows.results ?? [])
+        // Strictly false: a status this build doesn't know is not taken as closed.
+        .filter((row) => isSessionPromptable(row.status) === false)
+        .map((row) => row.id)
+    );
   }
 }
 

@@ -22,6 +22,17 @@ export const CHECK_IN_TIMEOUT_MS = 15_000;
 export const CHECK_IN_INTERVAL_MS = 5_000;
 /** After the server refuses the token, check again this rarely until it is replaced. */
 export const REFUSED_CHECK_IN_INTERVAL_MS = 60_000;
+/** How often the computer asks which of its sessions are closed, to remove their folders. */
+export const CLOSED_SESSIONS_SWEEP_INTERVAL_MS = 10 * 60_000;
+/** Sessions per closed-sessions request; the control plane's CLOSED_SESSIONS_MAX_IDS bounds it. */
+export const CLOSED_SESSIONS_BATCH_SIZE = 90;
+
+/** The closed sessions in a closed-sessions response; anything malformed is dropped. */
+export function parseClosedSessions(body: unknown): string[] {
+  if (!body || typeof body !== "object") return [];
+  const closed = (body as { closed?: unknown }).closed;
+  return Array.isArray(closed) ? closed.filter(isText) : [];
+}
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 
