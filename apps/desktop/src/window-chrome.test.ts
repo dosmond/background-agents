@@ -15,4 +15,10 @@ describe("window chrome", () => {
     expect(css).toMatch(/\[data-window-inset\] \{ margin-left: \d+px; \}/);
     expect(windowChromeCss("win32")).toBeNull();
   });
+
+  it("keeps dialogs and menus clickable where they cover a header", () => {
+    expect(windowChromeCss("darwin")).toMatch(
+      /\[role="dialog"\], \[role="menu"\], \[role="listbox"\] \{ -webkit-app-region: no-drag; \}/
+    );
+  });
 });

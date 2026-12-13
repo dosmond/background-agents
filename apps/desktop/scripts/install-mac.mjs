@@ -61,9 +61,14 @@ function run(command, args, options = {}) {
   execFileSync(command, args, { stdio: "inherit", ...options });
 }
 
-/** Any copy of the app, wherever it was opened from. */
+/**
+ * Any copy of the app, wherever it was opened from. `-a` counts this script's own ancestors,
+ * which pgrep otherwise skips: run from a session on this Mac, the app is one of them.
+ */
 function isRunning() {
-  return spawnSync("pgrep", ["-f", `${APP_NAME}.app/Contents/MacOS/${APP_NAME}$`]).status === 0;
+  return (
+    spawnSync("pgrep", ["-a", "-f", `${APP_NAME}.app/Contents/MacOS/${APP_NAME}$`]).status === 0
+  );
 }
 
 function sleep(ms) {

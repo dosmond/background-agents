@@ -20,6 +20,9 @@ export function windowChromeOptions(platform: NodeJS.Platform): BrowserWindowCon
  * Styles the desktop app adds to the web app on macOS. Page headers and the sidebar's top row
  * drag the window, their controls stay clickable, and whatever the page marks with
  * `data-window-inset` moves clear of the window controls.
+ *
+ * A drag area takes the click from anything drawn over it, not only from its own children, so
+ * dialogs and menus opt out too: otherwise a button in one that covers a header cannot be clicked.
  */
 export function windowChromeCss(platform: NodeJS.Platform): string | null {
   if (platform !== "darwin") return null;
@@ -29,6 +32,7 @@ export function windowChromeCss(platform: NodeJS.Platform): string | null {
     [data-window-drag] :is(a, button, input, textarea, select, label, [role="button"], [role="combobox"]) {
       -webkit-app-region: no-drag;
     }
+    [role="dialog"], [role="menu"], [role="listbox"] { -webkit-app-region: no-drag; }
     [data-window-inset] { margin-left: ${TRAFFIC_LIGHT_INSET_PX}px; }
   `;
 }
