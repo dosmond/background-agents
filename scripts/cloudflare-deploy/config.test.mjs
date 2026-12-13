@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   ConfigError,
   CONTROL_PLANE_CRONS,
+  TRACE_SAMPLING_RATE,
   controlPlaneMigrations,
   planWorkers,
   readSettings,
@@ -115,6 +116,10 @@ test("Workers keep the settings Terraform gives the script", () => {
     enabled: true,
     head_sampling_rate: 1,
     invocation_logs: true,
+  });
+  assert.deepEqual(cp.observability.traces, {
+    enabled: true,
+    head_sampling_rate: TRACE_SAMPLING_RATE,
   });
   assert.deepEqual(cp.triggers.crons, [...CONTROL_PLANE_CRONS]);
 });

@@ -77,8 +77,17 @@ export const CONTROL_PLANE_CRONS = Object.freeze(["* * * * *", "7,37 * * * *", "
 
 const COMPATIBILITY_DATE = "2024-09-23";
 
+/**
+ * Share of requests that record a trace: a timeline of the request's D1, Durable Object, KV and
+ * outbound calls. Each span is billed as an observability event, so traces are sampled while logs
+ * keep every request.
+ */
+export const TRACE_SAMPLING_RATE = 0.1;
+
 // workers_dev and observability match what modules/cloudflare-worker sets on
-// create, so Terraform and the deploy agree on the Worker's settings.
+// create, so Terraform and the deploy agree on the Worker's settings. Traces
+// are the exception: Terraform ignores later observability changes, so only
+// the deploy sets them.
 const WORKER_BASE = Object.freeze({
   main: "dist/index.js",
   no_bundle: true,
@@ -89,6 +98,7 @@ const WORKER_BASE = Object.freeze({
     enabled: true,
     head_sampling_rate: 1,
     logs: { enabled: true, head_sampling_rate: 1, invocation_logs: true },
+    traces: { enabled: true, head_sampling_rate: TRACE_SAMPLING_RATE },
   },
 });
 
