@@ -1,0 +1,27 @@
+packages/sandbox-runtime/src/sandbox_runtime/image_build_callback_env.json
+  s_ea076a8bc51c4f::t_8d826a40ad9aa4 2
+packages/modal-infra/src/sandbox/build_session.py
+  s_ea076a8bc51c4f::t_8d826a40ad9aa4 47-48
+packages/control-plane/src/sandbox/local/local-provider.ts
+  s_ea076a8bc51c4f::t_fb3cebcf93cb81 19
+packages/control-plane/src/sandbox/sandbox-env.ts
+  s_ea076a8bc51c4f::t_0a9616adb1970a 117,119
+packages/modal-infra/tests/test_build_sandbox_lifecycle.py
+  s_ea076a8bc51c4f::t_8d826a40ad9aa4 114,116,148-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "941004629909c8082335ec591650757201e3bdcb",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}
