@@ -178,19 +178,20 @@ Two versions of a board at the HTML limit stay well under the Durable Object SQL
 All under `/sessions/:id/canvas`, in a new `routes/session-canvas.ts`, each dispatched to a handler
 in `session/http/handlers/canvas.handler.ts`:
 
-| Route                               | Authentication                          | Authorization | Does                                                            |
-| ----------------------------------- | --------------------------------------- | ------------- | --------------------------------------------------------------- |
-| `GET /canvas`                       | user or service; personal access tokens | `read`        | Board summaries (no HTML) and the comments on current versions. |
-| `GET /canvas/boards/:boardId`       | user or service; personal access tokens | `read`        | One board with its HTML.                                        |
-| `POST /canvas/boards`               | user or service, with sandbox fallback  | `collaborate` | Creates a board at version 1 with a server-generated id.        |
-| `PUT /canvas/boards/:boardId`       | user or service, with sandbox fallback  | `collaborate` | Changes a board. Counts the version up if the HTML changed.     |
-| `DELETE /canvas/boards/:boardId`    | user or service, with sandbox fallback  | `collaborate` | Removes a board and its comments.                               |
-| `POST /canvas/boards/:boardId/undo` | user                                    | `collaborate` | Swaps HTML with previous HTML as a new version.                 |
-| `POST /canvas/comments`             | user                                    | `collaborate` | Stores the comment and enqueues its message in one DO call.     |
+| Route                               | Authentication                                                 | Authorization | Does                                                            |
+| ----------------------------------- | -------------------------------------------------------------- | ------------- | --------------------------------------------------------------- |
+| `GET /canvas`                       | user or service, with sandbox fallback; personal access tokens | `read`        | Board summaries (no HTML) and the comments on current versions. |
+| `GET /canvas/boards/:boardId`       | user or service, with sandbox fallback; personal access tokens | `read`        | One board with its HTML.                                        |
+| `POST /canvas/boards`               | user or service, with sandbox fallback                         | `collaborate` | Creates a board at version 1 with a server-generated id.        |
+| `PUT /canvas/boards/:boardId`       | user or service, with sandbox fallback                         | `collaborate` | Changes a board. Counts the version up if the HTML changed.     |
+| `DELETE /canvas/boards/:boardId`    | user or service, with sandbox fallback                         | `collaborate` | Removes a board and its comments.                               |
+| `POST /canvas/boards/:boardId/undo` | user                                                           | `collaborate` | Swaps HTML with previous HTML as a new version.                 |
+| `POST /canvas/comments`             | user                                                           | `collaborate` | Stores the comment and enqueues its message in one DO call.     |
 
-The write routes use `SCM_AGNOSTIC_SANDBOX_FALLBACK_ROUTE` with `requireSession("collaborate")`, the
-same shape `POST /sessions/:id/media` uses, since a canvas has nothing to do with the source control
-provider. `PUT` answers `404` for a board that is not on the canvas and never creates one.
+The read and write routes use `SCM_AGNOSTIC_SANDBOX_FALLBACK_ROUTE` with `requireSession("read")` or
+`requireSession("collaborate")`, the same shape `POST /sessions/:id/media` uses, since a canvas has
+nothing to do with the source control provider. `PUT` answers `404` for a board that is not on the
+canvas and never creates one.
 
 `POST /canvas/comments` takes `{ boardId, boardVersion, anchor, body, model?, reasoningEffort? }`;
 the model fields are the composer's current selection, as a prompt carries. The handler checks the

@@ -800,10 +800,10 @@ describe("route policy table", () => {
     );
   });
 
-  it("lets the agent draw on the canvas but only a person undo or comment", () => {
+  it("lets the agent draw on the canvas and read it back but only a person undo or comment", () => {
     for (const path of ["/sessions/session-1/canvas", "/sessions/session-1/canvas/boards/b-1"]) {
       expect(routeFor("GET", path)).toMatchObject({
-        authentication: { kind: "user-or-service" },
+        authentication: { kind: "user-or-service-with-sandbox-fallback" },
         authorization: { allOf: [{ kind: "session", action: "read" }] },
         supportedScmProviders: "all",
         personalAccessTokens: "accept",

@@ -136,12 +136,21 @@ describe("session canvas routes", () => {
     expect(state.boards).toEqual([expect.objectContaining({ id: board.id, version: 1 })]);
   });
 
-  it("keeps reading, undo and comments away from the sandbox token", async () => {
+  it("lets the sandbox token read the canvas back but keeps undo and comments from it", async () => {
     const { asSandbox, draw } = await canvasSession("scope");
     const board = await draw("Settings", "<main>one</main>");
 
-    expect((await asSandbox("", "GET")).status).toBe(401);
-    expect((await asSandbox(`/boards/${board.id}`, "GET")).status).toBe(401);
+    const state = await asSandbox("", "GET");
+    expect(state.status).toBe(200);
+    expect(canvasStateSchema.parse(await state.json()).boards).toEqual([
+      expect.objectContaining({ id: board.id, version: 1 }),
+    ]);
+    const one = await asSandbox(`/boards/${board.id}`, "GET");
+    expect(one.status).toBe(200);
+    expect(canvasBoardSchema.parse(await one.json())).toMatchObject({
+      id: board.id,
+      html: "<main>one</main>",
+    });
     expect((await asSandbox(`/boards/${board.id}/undo`, "POST")).status).toBe(401);
     expect(
       (
