@@ -7,13 +7,10 @@
 # Includes every bundled source file, including skill Markdown and companion
 # assets, plus dependency and deployment inputs.
 data "external" "modal_source_hash" {
-  count = local.use_modal_backend ? 1 : 0
-
   program = ["python3", "${var.project_root}/packages/sandbox-images/cli.py", "hash", "--root", var.project_root, "--provider", "modal"]
 }
 
 module "modal_app" {
-  count  = local.use_modal_backend ? 1 : 0
   source = "../modal-app"
 
   modal_token_id     = var.modal_token_id
@@ -25,7 +22,7 @@ module "modal_app" {
   modal_environment_web_suffix = var.modal_environment_web_suffix
   deploy_path                  = "${var.project_root}/packages/modal-infra"
   deploy_module                = "deploy"
-  source_hash                  = data.external.modal_source_hash[0].result.hash
+  source_hash                  = data.external.modal_source_hash.result.hash
   build_vm_image               = var.sandbox_provider == "modal-vm"
 
   secrets = [
@@ -37,4 +34,10 @@ module "modal_app" {
       }
     }
   ]
+}
+
+# Keeps state recorded while the module was conditional.
+moved {
+  from = module.modal_app[0]
+  to   = module.modal_app
 }

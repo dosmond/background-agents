@@ -196,28 +196,12 @@ describe("sandbox resource limit validation", () => {
       }
     }
   );
-
-  it.each(["vercel", "daytona", "e2b", "boat"] as const)(
-    "does not compare unused caps for %s",
-    (provider) => {
-      expect(
-        validateSandboxResourceLimits(
-          { cpuCores: 4, cpuLimitCores: 2, memoryMib: 8192, memoryLimitMib: 4096 },
-          provider
-        )
-      ).toBeUndefined();
-    }
-  );
 });
 
 describe("sandbox provider settings capabilities", () => {
   it.each([
     { provider: "modal", resources: true, resourceLimits: true, timeout: true },
     { provider: "modal-vm", resources: true, resourceLimits: true, timeout: true },
-    { provider: "daytona", resources: false, resourceLimits: false, timeout: false },
-    { provider: "vercel", resources: true, resourceLimits: false, timeout: true },
-    { provider: "e2b", resources: false, resourceLimits: false, timeout: true },
-    { provider: "boat", resources: true, resourceLimits: false, timeout: true },
   ])("resolves canonical capabilities for $provider", ({ provider, ...capabilities }) => {
     expect(sandboxSettingCapabilities(provider)).toEqual(capabilities);
     expect(sandboxSettingCapabilities(` ${provider.toUpperCase()} `)).toEqual(capabilities);
@@ -232,31 +216,15 @@ describe("sandbox provider settings capabilities", () => {
     expect(omitUnsupportedSandboxSettings(settings, provider)).toEqual(settings);
   });
 
-  it.each(["vercel", "daytona", "e2b", "boat", "test-provider"])(
-    "ignores resource caps for %s",
-    (provider) => {
-      expect(supportsConfigurableSandboxResourceLimits(provider)).toBe(false);
-      expect(
-        omitUnsupportedSandboxSettings(
-          { cpuLimitCores: 2, memoryLimitMib: null, terminalEnabled: true },
-          provider
-        )
-      ).toEqual({ terminalEnabled: true });
-    }
-  );
-  it.each(["modal", "vercel", "boat"])("allows resource overrides for %s", (provider) => {
-    expect(supportsConfigurableSandboxResources(provider)).toBe(true);
+  it.each(["local", "test-provider"])("ignores resource caps for %s", (provider) => {
+    expect(supportsConfigurableSandboxResourceLimits(provider)).toBe(false);
+    expect(
+      omitUnsupportedSandboxSettings(
+        { cpuLimitCores: 2, memoryLimitMib: null, terminalEnabled: true },
+        provider
+      )
+    ).toEqual({ terminalEnabled: true });
   });
-
-  it.each(["daytona", "e2b"])("does not expose resource overrides for %s", (provider) => {
-    expect(supportsConfigurableSandboxResources(provider)).toBe(false);
-  });
-
-  it("does not expose session timeout overrides for Daytona", () => {
-    expect(supportsConfigurableSandboxTimeout("daytona")).toBe(false);
-    expect(supportsConfigurableSandboxTimeout("modal")).toBe(true);
-  });
-
   it("uses the explicit permissive fallback for unvalidated provider names", () => {
     expect(sandboxSettingCapabilities("test-provider")).toEqual({
       resources: true,
@@ -266,21 +234,6 @@ describe("sandbox provider settings capabilities", () => {
     expect(supportsConfigurableSandboxResources("test-provider")).toBe(true);
     expect(supportsConfigurableSandboxResourceLimits("test-provider")).toBe(false);
     expect(supportsConfigurableSandboxTimeout("test-provider")).toBe(true);
-  });
-
-  it("drops unsupported Daytona settings while preserving supported settings", () => {
-    expect(
-      omitUnsupportedSandboxSettings(
-        {
-          cpuCores: 2,
-          memoryMib: 4096,
-          sandboxTimeoutMs: 14_400_000,
-          buildTimeoutSeconds: 2400,
-          terminalEnabled: true,
-        },
-        "daytona"
-      )
-    ).toEqual({ buildTimeoutSeconds: 2400, terminalEnabled: true });
   });
 });
 

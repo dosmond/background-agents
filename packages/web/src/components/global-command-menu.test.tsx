@@ -18,16 +18,11 @@ Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
 });
 
 const mocks = vi.hoisted(() => ({
-  repoImagesEnabled: true,
   allowedPermissions: null as Set<string> | null,
 }));
 
 vi.mock("@/hooks/use-keyboard-shortcuts", () => ({
   useKeyboardShortcuts: () => ({ labels: { "new-session": "Cmd/Ctrl+Shift+O" } }),
-}));
-
-vi.mock("@/lib/sandbox-provider", () => ({
-  supportsRepoImages: () => mocks.repoImagesEnabled,
 }));
 
 vi.mock("@/hooks/use-current-user-authorization", () => ({
@@ -50,7 +45,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  mocks.repoImagesEnabled = true;
   mocks.allowedPermissions = null;
   vi.unstubAllGlobals();
 });
@@ -262,13 +256,6 @@ describe("GlobalCommandMenu", () => {
     rerender(<GlobalCommandMenu open {...props} />);
 
     await waitFor(() => expect(screen.getByText("Source control")).toBeInTheDocument());
-  });
-
-  it("omits unavailable settings destinations", () => {
-    mocks.repoImagesEnabled = false;
-    renderMenu();
-
-    expect(screen.queryByText("Images")).not.toBeInTheDocument();
   });
 
   it("omits settings destinations the user cannot view", () => {

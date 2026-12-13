@@ -277,8 +277,8 @@ export default defineConfig({
       rules: { "no-unused-vars": ["error", { argsIgnorePattern: "^_" }] },
     },
 
-    // Plain Node scripts that run outside a bundler: the compose smoke's driver
-    // and its stand-in sandbox host.
+    // Plain Node scripts that run outside a bundler, such as the preview's fake
+    // Modal server.
     {
       files: ["**/*.mjs"],
       env: { node: true, es2022: true },
@@ -452,7 +452,7 @@ export default defineConfig({
 
     // React-specific configuration for browser packages
     {
-      files: ["packages/{docs,web}/**/*.{ts,tsx}"],
+      files: ["packages/web/**/*.{ts,tsx}"],
       plugins: ["typescript", "react"],
       env: { browser: true },
       rules: {

@@ -44,11 +44,8 @@ DEFAULT_BUILD_TIMEOUT_SECONDS = 1800
 MAX_BUILD_TIMEOUT_SECONDS = 3600
 LAUNCH_PROTOCOL_TAG = "openinspect_launch_protocol"
 
-# Keys scrubbed from user env vars before a build sandbox launches — the
-# Python sibling of the control plane's RESERVED_REPO_IMAGE_CALLBACK_ENV_KEYS
-# (packages/control-plane/src/sandbox/sandbox-env.ts). The intended divergence
-# between the two sets is pinned by a contract test in
-# tests/test_build_sandbox_lifecycle.py.
+# Keys scrubbed from user env vars before a build sandbox launches, pinned by a
+# contract test in tests/test_build_sandbox_lifecycle.py.
 RESERVED_USER_ENV_KEYS = (
     BUILD_ID_ENV,
     CALLBACK_URL_ENV,

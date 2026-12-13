@@ -344,7 +344,7 @@ def inspect_image(plan: dict[str, Any], tools: dict[str, Any], *, services: bool
         ).returncode
         == 0
     )
-    if not video and plan["provider"] != "vercel":
+    if not video:
         raise RuntimeError("Required video encoder missing")
     if services:
         probe.run(["python3", "-c", PNPM_GLOBAL_PROBE])

@@ -115,10 +115,9 @@ delegate as, so it runs without personal servers and gets no warning: reconnecti
 that.
 
 A launch from the provider's base image assumes the current runtime, which holds when Terraform
-builds the base from the deployed commit. An operator-pinned base (for example
-`VERCEL_BASE_SNAPSHOT_ID`) can be older: such a sandbox receives its personal servers, but once it
-reports its runtime at readiness the control plane stops preparing and proxying them and the warning
-explains why.
+builds the base from the deployed commit. An operator-pinned base can be older: such a sandbox
+receives its personal servers, but once it reports its runtime at readiness the control plane stops
+preparing and proxying them and the warning explains why.
 
 ### Actors
 
@@ -625,15 +624,8 @@ npm install
 
 ```bash
 npm run build
-# Outputs the Worker bundle to dist/index.js and the Node host to dist/node/main.js
+# Outputs the Worker bundle to dist/index.js
 ```
-
-### Run as a container
-
-The control plane also runs as a Node process on a container, with SQLite on a volume and an
-S3-compatible bucket for media. See
-[docs/CONTROL_PLANE_CONTAINER.md](../../docs/CONTROL_PLANE_CONTAINER.md) for `docker compose up` and
-the image build.
 
 ### Deploy
 
@@ -964,7 +956,7 @@ token issued through sign-in that lacks a permission the tool needs, which its o
 answers `403` with `error="insufficient_scope"` and the full scope set instead of running. Each tool
 call is then a request to this same app, made in-process with the same bearer token, so the route it
 reaches admits, narrows, and audits it exactly as a direct API call. Tool arguments are never
-logged. The local stdio server in `packages/mcp-server` registers the same tools and is deprecated.
+logged.
 
 Five rules reach past route admission:
 

@@ -29,7 +29,8 @@ variables {
   modal_workspace    = "test-workspace"
   modal_api_secret   = "test-api-secret"
 
-  web_platform      = "cloudflare"
+  vercel_api_token  = "test-vercel-token"
+  vercel_team_id    = "test-team"
   project_root      = "../../../"
   enable_github_bot = false
   enable_slack_bot  = false

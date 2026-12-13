@@ -26,9 +26,9 @@ describe("getSafeExternalUrl", () => {
   });
 
   it("keeps a provider access token in the query of a protected tunnel url", () => {
-    // Boat tunnel routes answer only with their `_token`; the link must carry it.
-    expect(getSafeExternalUrl("https://sub-3000.on.boat.dev?_token=abc")).toBe(
-      "https://sub-3000.on.boat.dev/?_token=abc"
+    // A tunnel route that answers only with its `_token`; the link must carry it.
+    expect(getSafeExternalUrl("https://sub-3000.tunnel.example?_token=abc")).toBe(
+      "https://sub-3000.tunnel.example/?_token=abc"
     );
   });
 

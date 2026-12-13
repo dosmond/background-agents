@@ -111,12 +111,9 @@ def test_finalization_grace_matches_control_plane_contract():
 
 
 def _load_callback_env_manifest() -> dict:
-    """Language-neutral manifest of the cross-plane image-build env-key contract.
+    """Language-neutral manifest of the image-build env-key contract.
 
-    The same file is pinned by value on the TypeScript side
-    (packages/control-plane/src/sandbox/sandbox-env.test.ts), so neither plane
-    can drift without failing its own test suite. Tests-only consumption: the
-    runtime constants stay as code.
+    Tests-only consumption: the runtime constants stay as code.
     """
     manifest_path = (
         Path(__file__).resolve().parents[2]
@@ -148,17 +145,11 @@ def test_runtime_callback_env_constants_match_manifest():
 def test_reserved_user_env_scrub_matches_manifest():
     """Pin the reserved-key scrub — the hijack-prevention half of the contract.
 
-    Modal's RESERVED_USER_ENV_KEYS (ModalBuildSessionService.create) and the
-    control plane's RESERVED_REPO_IMAGE_CALLBACK_ENV_KEYS both scrub user env
-    vars before a build sandbox launches. They intentionally diverge at the
-    edges; each side pins its own half against the manifest so neither can
-    silently drop a scrubbed key. Intended divergence:
-    - the legacy pre-token secret key and the execution-timeout key are
-      scrubbed only in TS (the timeout scrub is safe on Modal only because
-      create() unconditionally re-sets the key after the scrub — asserted in
-      test_create_build_sandbox_runs_gated_entrypoint_and_scrubs_callback_env);
-    - the Modal stdin-launch sandbox-id key is scrubbed only in Python
-      (meaningless off-Modal).
+    Modal's RESERVED_USER_ENV_KEYS (ModalBuildSessionService.create) scrubs
+    user env vars before a build sandbox launches: every callback key plus the
+    stdin-launch sandbox-id key. The execution-timeout key is not scrubbed
+    because create() unconditionally re-sets it (asserted in
+    test_create_build_sandbox_runs_gated_entrypoint_and_scrubs_callback_env).
     """
     manifest = _load_callback_env_manifest()
     callback_env_values = set(manifest["callback_env"].values())
@@ -166,9 +157,6 @@ def test_reserved_user_env_scrub_matches_manifest():
 
     assert python_reserved == callback_env_values | set(manifest["reserved_only_modal"])
     assert set(manifest["reserved_only_modal"]) == {MODAL_SANDBOX_ID_ENV}
-    # The TS-only extras never enter the Python scrub set.
-    assert set(manifest["reserved_only_control_plane"]) & python_reserved == set()
-    assert IMAGE_BUILD_EXECUTION_TIMEOUT_ENV_VAR in manifest["reserved_only_control_plane"]
 
 
 @pytest.mark.asyncio

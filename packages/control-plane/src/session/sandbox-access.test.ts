@@ -76,11 +76,7 @@ describe("decryptStoredAccessValue", () => {
 });
 
 describe("resolveSandboxDashboardUrl", () => {
-  const modal = {
-    sandboxProvider: "modal",
-    modalWorkspace: "acme",
-    modalEnvironment: "prod",
-  };
+  const modal = { modalWorkspace: "acme", modalEnvironment: "prod" };
 
   it("builds a Modal dashboard URL for the provider object", () => {
     expect(resolveSandboxDashboardUrl(modal, "sb-123")).toBe(
@@ -89,39 +85,7 @@ describe("resolveSandboxDashboardUrl", () => {
   });
 
   it("does not link a pending VM reference to the Modal dashboard", () => {
-    const vm = { ...modal, sandboxProvider: "modal-vm" };
-    expect(resolveSandboxDashboardUrl(vm, 'modal-vm-session:["session","sandbox"]')).toBeNull();
-    expect(resolveSandboxDashboardUrl(vm, "sb-123")).toContain("sandboxId=sb-123");
-  });
-
-  it("builds a Boat dashboard URL selecting the sandbox, without Modal settings", () => {
-    const boat = {
-      sandboxProvider: "boat",
-      modalWorkspace: undefined,
-      modalEnvironment: undefined,
-    };
-    expect(resolveSandboxDashboardUrl(boat, "sbx_A1-b2")).toBe(
-      "https://boat.dev/dashboard?tab=sandboxes&sandbox=sbx_A1-b2"
-    );
-    expect(resolveSandboxDashboardUrl(boat, "a b&c")).toBe(
-      "https://boat.dev/dashboard?tab=sandboxes&sandbox=a%20b%26c"
-    );
-    expect(resolveSandboxDashboardUrl(boat, null)).toBeNull();
-    expect(resolveSandboxDashboardUrl(boat, undefined)).toBeNull();
-    expect(resolveSandboxDashboardUrl(boat, "")).toBeNull();
-  });
-
-  it("returns null for backends without a dashboard link", () => {
-    expect(resolveSandboxDashboardUrl({ ...modal, sandboxProvider: "e2b" }, "sb-123")).toBeNull();
-    expect(
-      resolveSandboxDashboardUrl({ ...modal, sandboxProvider: "daytona" }, "sb-123")
-    ).toBeNull();
-  });
-
-  it("treats an unset provider as the Modal default", () => {
-    expect(resolveSandboxDashboardUrl({ ...modal, sandboxProvider: undefined }, "sb-123")).toBe(
-      "https://modal.com/apps/acme/prod/deployed/open-inspect?activeTab=sandboxes&sandboxId=sb-123"
-    );
+    expect(resolveSandboxDashboardUrl(modal, 'modal-vm-session:["session","sandbox"]')).toBeNull();
   });
 
   it("returns null without a workspace or without a provider object id", () => {

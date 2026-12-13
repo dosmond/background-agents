@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   parseRepositoryFullName,
   type RepositoryInput,
@@ -22,7 +22,6 @@ import { useResourceTeams } from "@/hooks/use-resource-teams";
 import { ResourceTeamField } from "@/components/resource-team-field";
 import { RepositoryMultiSelect } from "@/components/repository-multi-select";
 import { repositorySelectionKey } from "@/lib/repository-selection";
-import { getRepoImageProviders, supportsRepoImages } from "@/lib/sandbox-provider";
 
 export interface EnvironmentFormValues {
   teamId?: string | null;
@@ -65,7 +64,6 @@ export function EnvironmentForm({
       !scope.error &&
       (teamId ? scope.teams.some((team) => team.id === teamId) : scope.allowWorkspace));
   const { repos, loading: loadingRepos } = useRepos(true, teamId);
-  const prebuildsSupported = supportsRepoImages();
 
   const [name, setName] = useState(initialValues?.name ?? "");
   const [description, setDescription] = useState(initialValues?.description ?? "");
@@ -257,34 +255,19 @@ export function EnvironmentForm({
       )}
 
       <div className="flex items-center gap-3">
-        {prebuildsSupported ? (
-          <>
-            <Switch
-              checked={prebuildEnabled}
-              onCheckedChange={setPrebuildEnabled}
-              disabled={submitting}
-              aria-label="Toggle prebuilt images"
-            />
-            <div>
-              <p className="text-sm font-medium text-foreground">Prebuild images</p>
-              <p className="text-xs text-muted-foreground">
-                Build an image with all repositories cloned and setup complete, so sessions start in
-                seconds. Saving with prebuilds enabled starts a build.
-              </p>
-            </div>
-          </>
-        ) : (
+        <Switch
+          checked={prebuildEnabled}
+          onCheckedChange={setPrebuildEnabled}
+          disabled={submitting}
+          aria-label="Toggle prebuilt images"
+        />
+        <div>
+          <p className="text-sm font-medium text-foreground">Prebuild images</p>
           <p className="text-xs text-muted-foreground">
-            Prebuilt images are only available when{" "}
-            {getRepoImageProviders().map((provider, index, all) => (
-              <Fragment key={provider}>
-                {index > 0 && (index === all.length - 1 ? ", or " : ", ")}
-                <code>{index === 0 ? `SANDBOX_PROVIDER=${provider}` : provider}</code>
-              </Fragment>
-            ))}
-            .
+            Build an image with all repositories cloned and setup complete, so sessions start in
+            seconds. Saving with prebuilds enabled starts a build.
           </p>
-        )}
+        </div>
       </div>
 
       <div className="flex items-center gap-2">

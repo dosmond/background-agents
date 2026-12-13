@@ -1,16 +1,12 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { controlPlaneUserFetch } from "@/lib/control-plane";
-import { rejectUnsupportedRepoImages } from "@/lib/repo-images-unsupported";
 
 export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ owner: string; name: string }> }
 ) {
   try {
-    const rejection = await rejectUnsupportedRepoImages();
-    if (rejection) return rejection;
-
     const { owner, name } = await params;
     const response = await controlPlaneUserFetch(
       `/image-builds/trigger/repo/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,

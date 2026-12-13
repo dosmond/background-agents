@@ -13,7 +13,7 @@ const { archiveSessionBatch } = await import(batchModulePath);
 
 vi.mock("@/lib/control-plane", () => ({
   controlPlaneUserFetch: (path: string, options: RequestInit) =>
-    dispatchControlPlaneFetch(`https://cp.test${path}`, options, {}),
+    dispatchControlPlaneFetch(`https://cp.test${path}`, options),
 }));
 import { POST } from "./route";
 

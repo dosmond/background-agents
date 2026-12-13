@@ -42,11 +42,8 @@ be resolved from it.
 On Cloudflare, the deploy setting `TEAMS_ENFORCEMENT` sets the control-plane value. Accepted values
 are `off`, `shadow`, and `on`, with **`shadow` as the default**. For a fresh deployment, explicitly
 set `TEAMS_ENFORCEMENT=on` in `deploy.env` (as in Step 5) so the control plane runs with
-`TEAMS_ENFORCEMENT=on` and enforces non-private Team-visibility reads. AWS production is separate
-and defaults to `shadow`: add `TEAMS_ENFORCEMENT = "on"` to its `config` map in
-`terraform/environments/aws-production/terraform.tfvars` to opt in, then apply Terraform and restart
-the service as described in [AWS Bring-Up](AWS_BRING_UP.md). Do not assume a deployed instance has
-full team read isolation simply because it includes Teams.
+`TEAMS_ENFORCEMENT=on` and enforces non-private Team-visibility reads. Do not assume a deployed
+instance has full team read isolation simply because it includes Teams.
 
 For an existing deployment, review its production `shadow_denied:*` authorization audit entries
 before opting into `on`. Resolve unexpected would-deny decisions and verify membership, repository
@@ -69,21 +66,17 @@ repositories.
 
 Open-Inspect uses Terraform to automate deployment across multiple cloud providers:
 
-| Provider                                                             | Purpose                          | What Terraform Creates                                                                                  |
-| -------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| **Cloudflare**                                                       | Control plane, session state     | Workers, KV namespaces, Durable Objects, D1 Database                                                    |
-| **Vercel** _or_ **Cloudflare Workers**                               | Web application                  | Project + env vars (Vercel) _or_ Worker via OpenNext (Cloudflare)                                       |
-| **Modal**, **Daytona**, **Vercel Sandboxes**, **E2B**, _or_ **Boat** | Sandbox execution infrastructure | Modal app deployment, Daytona/Vercel API config, E2B template/API config, _or_ Boat snapshot/API config |
-
-> **Web platform choice**: Set `web_platform` in your `terraform.tfvars` to `"vercel"` (default) or
-> `"cloudflare"`. The Cloudflare option deploys the Next.js app as a Cloudflare Worker using
-> [OpenNext](https://opennext.js.org/cloudflare), so you don't need a Vercel account.
+| Provider       | Purpose                          | What Terraform Creates                               |
+| -------------- | -------------------------------- | ---------------------------------------------------- |
+| **Cloudflare** | Control plane, session state     | Workers, KV namespaces, Durable Objects, D1 Database |
+| **Vercel**     | Web application                  | Project + env vars                                   |
+| **Modal**      | Sandbox execution infrastructure | Modal app deployment                                 |
 
 **Your job**: Create accounts, gather credentials, and configure two files (`terraform.tfvars` for
 infrastructure and `deploy.env` for Worker settings). **Terraform's job**: Create all infrastructure
 and configure services.
 
-**How this guide is organized**: Steps 1–10 are the minimal deploy path: one web platform, the
+**How this guide is organized**: Steps 1–10 are the minimal deploy path: the web app on Vercel, the
 default Modal sandbox provider, a GitHub App for repository access and sign-in, and the Slack,
 Linear, and GitHub bots turned off. The [Optional Sections](#optional-sections) after Step 10 cover
 alternative sandbox providers, Google login, Slack, Linear, the GitHub bot, a custom domain, CI/CD,
@@ -98,19 +91,15 @@ branding, updating, and troubleshooting.
 Create accounts on these services before continuing. Rows marked _(optional)_ are only needed for
 the matching optional section:
 
-| Service                                             | Purpose                                                        |
-| --------------------------------------------------- | -------------------------------------------------------------- |
-| [Cloudflare](https://dash.cloudflare.com)           | Control plane hosting (+ web app if using Cloudflare platform) |
-| [Vercel](https://vercel.com) _(optional)_           | Web application hosting (only if `web_platform = "vercel"`)    |
-| [Modal](https://modal.com)                          | Sandbox infrastructure (default `sandbox_provider = "modal"`)  |
-| [GitHub](https://github.com/settings/developers)    | OAuth + repository access                                      |
-| [Daytona](https://app.daytona.io) _(optional)_      | Sandbox infrastructure when `sandbox_provider = "daytona"`     |
-| [Vercel Sandboxes](https://vercel.com) _(optional)_ | Sandbox infrastructure when `sandbox_provider = "vercel"`      |
-| [E2B](https://e2b.dev) _(optional)_                 | Sandbox infrastructure when `sandbox_provider = "e2b"`         |
-| [Boat](https://boat.dev) _(optional)_               | Sandbox infrastructure when `sandbox_provider = "boat"`        |
-| [Slack](https://api.slack.com/apps) _(optional)_    | Slack bot integration                                          |
-| [Linear](https://linear.app) _(optional)_           | Linear Agent integration                                       |
-| GitHub App Webhooks _(optional)_                    | GitHub bot (PR reviews)                                        |
+| Service                                          | Purpose                                                       |
+| ------------------------------------------------ | ------------------------------------------------------------- |
+| [Cloudflare](https://dash.cloudflare.com)        | Control plane hosting                                         |
+| [Vercel](https://vercel.com)                     | Web application hosting                                       |
+| [Modal](https://modal.com)                       | Sandbox infrastructure (default `sandbox_provider = "modal"`) |
+| [GitHub](https://github.com/settings/developers) | OAuth + repository access                                     |
+| [Slack](https://api.slack.com/apps) _(optional)_ | Slack bot integration                                         |
+| [Linear](https://linear.app) _(optional)_        | Linear Agent integration                                      |
+| GitHub App Webhooks _(optional)_                 | GitHub bot (PR reviews)                                       |
 
 ### Required Tools
 
@@ -201,12 +190,7 @@ Create an R2 API Token:
 2. Create token with **Object Read & Write** permission
 3. Note the **Access Key ID** and **Secret Access Key**
 
-### Vercel (only if `web_platform = "vercel"`)
-
-> Skip this section if you're deploying the web app to Cloudflare Workers. **Important**: Do not set
-> `vercel_api_token` or `vercel_team_id` to empty strings in your `terraform.tfvars` — leave them
-> unset so the dummy defaults are used. The Vercel Terraform provider validates the token on init
-> even when no Vercel resources are created.
+### Vercel
 
 1. Go to [Vercel Account Settings → Tokens](https://vercel.com/account/tokens)
 2. Create a new token with full access
@@ -218,9 +202,7 @@ Create an R2 API Token:
 ### Modal
 
 > Only required when `sandbox_provider = "modal"` (the default, used by the core path) or
-> `"modal-vm"`. Select `modal-vm` for Docker-capable VMs; see [Modal VM setup](MODAL_DOCKER.md). To
-> use Daytona, Vercel Sandboxes, E2B, or Boat instead, skip this section and follow
-> [Alternative Sandbox Providers](#alternative-sandbox-providers-optional).
+> `"modal-vm"`. Select `modal-vm` for Docker-capable VMs; see [Modal VM setup](MODAL_DOCKER.md).
 
 1. Go to [Modal Settings](https://modal.com/settings)
 2. **Create a new API token**: Settings -> API Tokens -> New Token
@@ -264,10 +246,8 @@ GitHub OAuth sign-in, but its client pair is optional when Google is the only si
 4. If enabling GitHub sign-in, configure **Identifying and authorizing users** (OAuth):
    - **Callback URL**: `{your-web-app-url}/api/auth/callback/github`
 
-   Your web app URL depends on `web_platform`:
-   - **Vercel**: `https://open-inspect-{deployment_name}.vercel.app`
-   - **Cloudflare**: `https://open-inspect-web-{deployment_name}.{your-subdomain}.workers.dev`
-   - **Cloudflare with `CLOUDFLARE_CUSTOM_DOMAIN` set**: `https://{your-custom-domain}`
+   Your web app URL is `https://open-inspect-{deployment_name}.vercel.app`, or
+   `https://{your-custom-domain}` with `VERCEL_CUSTOM_DOMAIN` set.
 
    > **Important**: The callback URL must match your deployed web app URL exactly. The
    > `{deployment_name}` is the unique value you set in `terraform.tfvars` (e.g., your GitHub
@@ -396,11 +376,7 @@ cloudflare_api_token        = "your-cloudflare-api-token"
 cloudflare_account_id       = "your-account-id"
 cloudflare_worker_subdomain = "your-subdomain"  # e.g., "twilight-unit-b2cf" (without .workers.dev)
 
-# Web platform: "vercel" (default) or "cloudflare" (OpenNext)
-web_platform                = "vercel"
-
-# Vercel (only required when web_platform = "vercel")
-# If using Cloudflare, do NOT set these — leave them out so the dummy defaults are used.
+# Vercel (web app)
 vercel_api_token            = "your-vercel-token"
 vercel_team_id              = "team_xxxxx"       # Your Vercel ID (even personal accounts have one)
 modal_token_id              = "your-modal-token-id"
@@ -409,29 +385,8 @@ modal_workspace             = "your-modal-workspace"
 modal_environment           = "your-modal-environment"
 modal_environment_web_suffix = "your-modal-web-suffix" # Lowercase letters, digits, dashes; empty for https://workspace--... endpoints
 
-# Sandbox provider: "modal" (default), "modal-vm", "daytona", "vercel", "e2b", or "boat"
+# Sandbox provider: "modal" (default) or "modal-vm"
 # sandbox_provider          = "modal"
-
-# Daytona (only required when sandbox_provider = "daytona")
-# daytona_api_url           = "https://app.daytona.io/api"
-# daytona_api_key           = "your-daytona-api-key"
-# daytona_base_snapshot     = "your-snapshot-name"
-# daytona_base_snapshot_memory_gib = 2
-
-# Vercel Sandboxes (only required when sandbox_provider = "vercel")
-# vercel_sandbox_token      = "your-vercel-token"
-# vercel_sandbox_project_id = "prj_xxxxx"
-# vercel_sandbox_team_id    = "team_xxxxx" # Optional
-# vercel_base_snapshot_id   = "snapshot_xxxxx" # Optional manual override; skips managed snapshot builds
-# vercel_sandbox_runtime    = "node24"
-
-# E2B (only required when sandbox_provider = "e2b")
-# e2b_api_key               = "your-e2b-api-key"        # runtime REST API key (also auths the build)
-# e2b_template_id           = "open-inspect-sandbox"
-
-# Boat (only required when sandbox_provider = "boat")
-# boat_api_key              = "boat_..."               # runtime REST API key (also auths the build)
-# boat_base_snapshot        = "open-inspect"           # prefix of the Terraform-managed saved snapshot
 
 # Bots: enable_* controls which bot Worker scripts Terraform provisions. Keep these in
 # sync with ENABLE_*_BOT in deploy.env. enable_slack_bot defaults to true.
@@ -471,8 +426,8 @@ cp scripts/cloudflare-deploy/deploy.env.example deploy.env
 ```
 
 Repeat the shared values (`DEPLOYMENT_NAME`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKER_SUBDOMAIN`,
-`WEB_PLATFORM`, `SANDBOX_PROVIDER`, the `MODAL_*` names, `MODAL_API_SECRET`, `ENABLE_*_BOT`, ...)
-and add the Worker-only settings:
+`SANDBOX_PROVIDER`, the `MODAL_*` names, `MODAL_API_SECRET`, `ENABLE_*_BOT`, ...) and add the
+Worker-only settings:
 
 ```bash
 # GitHub App repository access (required in every deployment)
@@ -488,10 +443,6 @@ GH_OAUTH_CLIENT_SECRET=your-client-secret
 # Google OAuth sign-in (optional pair; may be used alone or with GitHub)
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
-
-# Optional custom domain for the web app (only when WEB_PLATFORM=cloudflare)
-# CLOUDFLARE_ZONE_ID=your-zone-id
-# CLOUDFLARE_CUSTOM_DOMAIN=app.example.com
 
 # Bots (see the optional bot sections)
 # SLACK_BOT_TOKEN= / SLACK_SIGNING_SECRET=
@@ -602,9 +553,8 @@ CLOUDFLARE_API_TOKEN=your-cloudflare-api-token \
   node --env-file=deploy.env scripts/cloudflare-deploy/deploy.mjs   # add --dry-run to preview
 ```
 
-The deploy builds and deploys the control plane, the enabled bots, and (with
-`WEB_PLATFORM=cloudflare`) the web Worker. It applies D1 migrations before the control plane and
-applies Durable Object migrations automatically.
+The deploy builds and deploys the control plane and the enabled bots. It applies D1 migrations
+before the control plane and applies Durable Object migrations automatically.
 
 On the first deploy keep `ENABLE_SERVICE_BINDINGS=false`, because the bots and control plane bind
 each other. After it succeeds, set `ENABLE_SERVICE_BINDINGS=true` and run the deploy again.
@@ -613,20 +563,10 @@ each other. After it succeeds, set `ENABLE_SERVICE_BINDINGS=true` and run the de
 
 ## Step 7: Deploy the Web App
 
-### If using Cloudflare (`web_platform = "cloudflare"`)
-
-The Cloudflare deploy from Step 6 builds the web app with OpenNext and deploys it as a Cloudflare
-Worker. No manual step needed.
-
-To serve the web app on your own hostname, see
-[Custom Domain for the Web App (Optional)](#custom-domain-for-the-web-app-optional).
-
-### If using Vercel (`web_platform = "vercel"`)
-
 Terraform creates the Vercel project and configures environment variables, but does **not** deploy
 the code. You have two options:
 
-#### Option A: Deploy via CLI (Recommended for First Deploy)
+### Option A: Deploy via CLI (Recommended for First Deploy)
 
 ```bash
 # From the repository root (replace {deployment_name} with your value from terraform.tfvars)
@@ -640,7 +580,7 @@ npx vercel --prod
 > - Install: `cd ../.. && npm install && npm run build -w @open-inspect/shared`
 > - Build: `npm run build` (also generates the isolated Mermaid renderer)
 
-#### Option B: Link Git Repository (For Automatic Deployments)
+### Option B: Link Git Repository (For Automatic Deployments)
 
 1. Go to [Vercel Dashboard](https://vercel.com/dashboard)
 2. Find the `open-inspect-{deployment_name}` project
@@ -673,8 +613,6 @@ curl https://open-inspect-control-plane-{deployment_name}.YOUR-SUBDOMAIN.workers
 # Manual form: https://<workspace>[-<modal_environment_web_suffix>]--open-inspect-api-health.modal.run
 MODAL_WORKSPACE_SLUG="YOUR-WORKSPACE" # or "YOUR-WORKSPACE-YOUR-MODAL-WEB-SUFFIX"
 curl https://${MODAL_WORKSPACE_SLUG}--open-inspect-api-health.modal.run
-# Daytona, Vercel, and E2B use their provider APIs directly, so there is no
-# Open-Inspect shim health URL.
 
 # 3. Web app (should return 200)
 curl -I "$(terraform -chdir=terraform/environments/production output -raw web_app_url)"
@@ -775,8 +713,6 @@ reports service liveness, not Owner status.
 
 Your core deployment is complete. Everything below is optional; follow only the sections you need.
 
-- [Alternative Sandbox Providers](#alternative-sandbox-providers-optional): Daytona, Vercel
-  Sandboxes, E2B, or Boat instead of Modal
 - [Enable Google Login](#enable-google-login-optional)
 - [Slack Bot](#slack-bot-optional)
 - [Linear Agent](#linear-agent-optional)
@@ -786,153 +722,6 @@ Your core deployment is complete. Everything below is optional; follow only the 
 - [Customizing the App Name and Icon](#customizing-the-app-name-and-icon-optional)
 - [Updating Your Deployment](#updating-your-deployment)
 - [Troubleshooting](#troubleshooting)
-
----
-
-## Alternative Sandbox Providers (Optional)
-
-The core path uses Modal, the default `sandbox_provider`. To run sessions on another provider, set
-`sandbox_provider` in `terraform.tfvars` and follow the matching section below instead of the
-[Modal](#modal) credentials in Step 2. Terraform accepts `modal`, `modal-vm`, `daytona`, `vercel`,
-`e2b`, or `boat`. The `modal-vm` backend uses the same Modal credentials; see
-[Modal VM backend](MODAL_DOCKER.md).
-
-The Cloudflare deploy also needs the provider settings: set `SANDBOX_PROVIDER` and the same values
-under their uppercase names (for example `DAYTONA_API_KEY`, `E2B_TEMPLATE_ID`, `BOAT_API_KEY`) in
-`deploy.env`.
-
-### Daytona
-
-> Only required when `sandbox_provider = "daytona"`.
-
-1. Create a [Daytona](https://app.daytona.io) account and generate an **API key** with the following
-   permissions:
-   - **Sandboxes**: Read, Write (runtime sandbox management and preview URLs)
-   - **Snapshots**: Read, Write, Delete (automated snapshot builds via Terraform)
-2. Note the **API URL** (e.g., `https://app.daytona.io/api`) and optional **target**
-3. Terraform builds and verifies a new base snapshot before switching the Worker to it. See the
-   [sandbox image workflow](../packages/sandbox-images/README.md) for dependency updates and manual
-   builds.
-4. Set `sandbox_provider = "daytona"` in `terraform.tfvars`
-5. Set `daytona_api_url`, `daytona_api_key`, and `daytona_base_snapshot` in `terraform.tfvars`.
-   `daytona_base_snapshot_memory_gib` controls the memory inherited by sandboxes created from the
-   snapshot and defaults to `2`.
-
-The control plane calls the Daytona REST API directly — no shim service to deploy.
-
-Two optional settings:
-
-- `DAYTONA_TOOLBOX_API_URL` (deploy setting) overrides the per-sandbox toolbox proxy. Leave it empty
-  on a deployment whose sandboxes report their own.
-- `DAYTONA_PREBUILDS_ENABLED` (deploy setting) admits new Daytona prebuilt-image builds and lets
-  fresh sessions boot from one. It defaults to `false`; see
-  [Daytona prebuilds](IMAGE_PREBUILD.md#daytona-prebuilds) for the gates an operator should clear
-  against their own organization and target before turning it on.
-
-> **Important**: model credentials are not tied to the sandbox provider. After deploying, connect
-> the providers you plan to use under **Settings > Model Providers**. See
-> [Secrets Management](SECRETS.md) for details.
-
-### Vercel Sandboxes
-
-> Only required when `sandbox_provider = "vercel"`.
-
-1. Create a [Vercel API token](https://vercel.com/account/tokens) that can access your sandbox
-   project.
-2. Note the **Project ID** for the project that will own sandbox sessions.
-3. Note the **Team/Account ID** if you use a Vercel team. Leave it unset for personal accounts where
-   the token can access the project directly.
-4. Set `sandbox_provider = "vercel"` in `terraform.tfvars`.
-5. Set `vercel_sandbox_token`, `vercel_sandbox_project_id`, and optionally `vercel_sandbox_team_id`
-   in `terraform.tfvars`.
-
-The control plane calls the Vercel Sandbox API directly from Cloudflare Workers. No Modal-style shim
-service is deployed. Vercel supports filesystem snapshots and prebuilt images; if you have a
-reusable base snapshot, set `vercel_base_snapshot_id` to use it instead of Terraform's managed base
-snapshot build.
-
-When Terraform runs with `sandbox_provider = "vercel"`, it builds a managed immutable Vercel
-base-runtime snapshot from the checked-out sandbox runtime and Vercel bootstrap source, then passes
-a deterministic snapshot name into the Worker deployment. The control plane resolves that name to
-the latest created Vercel snapshot at sandbox creation time. The `vercel_base_snapshot_id` setting
-is still available as a manual override. See [Vercel Sandbox Provider](VERCEL_SANDBOX_PROVIDER.md)
-for the full runtime, snapshot, and resource configuration model.
-
-> **Important**: model credentials are not tied to the sandbox provider. After deploying, connect
-> the providers you plan to use under **Settings > Model Providers**. See
-> [Secrets Management](SECRETS.md) for details.
-
-### E2B
-
-> Only required when `sandbox_provider = "e2b"`.
-
-E2B needs a single credential — the **API key** (`e2b_api_key`). The control plane uses it at
-runtime for the E2B REST API, and the `e2b-infra` module uses it to build the sandbox template (via
-the E2B Template SDK). Create it at the [E2B dashboard](https://e2b.dev) → API Keys.
-
-1. Set `sandbox_provider = "e2b"` in `terraform.tfvars`.
-2. Set `e2b_api_key` and `e2b_template_id` (e.g. `open-inspect-sandbox`).
-3. Terraform's `e2b-infra` module builds the template automatically on `terraform apply`, and
-   rebuilds it when `packages/e2b-infra` or `packages/sandbox-runtime` change. To build manually:
-   ```bash
-   cd packages/e2b-infra
-   uv sync --frozen
-   E2B_API_KEY=e2b_… E2B_TEMPLATE_ID=open-inspect-sandbox uv run python build-template.py
-   ```
-
-The control plane calls the E2B REST API directly from Cloudflare Workers. Each session runs in a
-single long-lived sandbox: when its TTL (deploy setting `E2B_SANDBOX_TIMEOUT_SECONDS`, default 7200)
-expires the sandbox is **paused** rather than killed (`E2B_AUTO_PAUSE`, default true), so sessions
-survive idle gaps; the next prompt resumes it through the control plane. On the **Hobby** tier (~1h
-runtime cap) lower `E2B_SANDBOX_TIMEOUT_SECONDS` to 3300. Set `E2B_AUTO_PAUSE=false` to kill on
-timeout instead.
-
-For the full runtime, lifecycle, and configuration model, see
-[E2B Sandbox Provider](E2B_SANDBOX_PROVIDER.md).
-
-> **Important**: model credentials are not tied to the sandbox provider. After deploying, connect
-> the providers you plan to use under **Settings > Model Providers**. See
-> [Secrets Management](SECRETS.md) for details.
-
-### Boat
-
-> Only required when `sandbox_provider = "boat"`.
-
-Boat needs a single credential — the **API key** (`boat_api_key`). The control plane uses it at
-runtime for the Boat REST API, and the `boat-infra` module uses it to build the base snapshot.
-Create it in the [Boat dashboard](https://boat.dev) under API keys.
-
-1. Set `sandbox_provider = "boat"` in `terraform.tfvars`.
-2. Set `boat_api_key` and `boat_base_snapshot` (a name prefix such as `open-inspect`).
-3. Terraform's `boat-infra` module builds the saved snapshot automatically on `terraform apply`, and
-   builds a new one when `packages/boat-infra`, `packages/sandbox-images` or
-   `packages/sandbox-runtime` change. To build manually:
-   ```bash
-   cd packages/boat-infra
-   uv sync --frozen
-   BOAT_API_KEY=boat_… BOAT_BASE_SNAPSHOT=open-inspect uv run python build-template.py
-   ```
-
-The control plane calls the Boat REST API directly from Cloudflare Workers. Each session runs in a
-single Boat VM: idle sessions are **stopped** (the disk is snapshotted and the machine released),
-and the next prompt resumes the same sandbox on a new machine with its files intact. Boat keeps a
-stopped sandbox's disk for 14 days. Sessions pick the smallest Boat machine size that satisfies
-their CPU and memory settings, or the deploy setting `BOAT_SANDBOX_TYPE` (default `default`) when
-they set none.
-
-For the full runtime, lifecycle, and configuration model, see
-[Boat Sandbox Provider](BOAT_SANDBOX_PROVIDER.md).
-
-> **Important**: model credentials are not tied to the sandbox provider. After deploying, connect
-> the providers you plan to use under **Settings > Model Providers**. See
-> [Secrets Management](SECRETS.md) for details.
-
-### EC2 (AWS-hosted control plane)
-
-When the control plane runs on AWS (see [AWS bring-up](AWS_BRING_UP.md)), sandboxes can run as EC2
-instances in the same account: one instance per session, stopped when idle and started again on the
-next prompt. Set `ec2_sandboxes` in the AWS Terraform environment, build the base AMI, and name it.
-See [EC2 Sandbox Provider](EC2_SANDBOX_PROVIDER.md).
 
 ---
 
@@ -1246,24 +1035,17 @@ For day-to-day workflows, see [GitHub Integration](./integrations/GITHUB.md).
 
 ## Custom Domain for the Web App (Optional)
 
-Custom domains require `web_platform = "cloudflare"`. By default the web app is served from
-`https://open-inspect-web-{deployment_name}.YOUR-SUBDOMAIN.workers.dev`. To use your own hostname,
-set both of these in `deploy.env` and rerun the Cloudflare deploy, which attaches the domain:
+By default the web app is served from `https://open-inspect-{deployment_name}.vercel.app`. To use
+your own hostname, add it to the Vercel project, then set it in `deploy.env` and rerun the
+Cloudflare deploy:
 
 ```bash
-CLOUDFLARE_ZONE_ID=your-zone-id             # zone that owns the hostname
-CLOUDFLARE_CUSTOM_DOMAIN=app.example.com    # bare hostname, no scheme
+VERCEL_CUSTOM_DOMAIN=app.example.com    # bare hostname, no scheme
 ```
 
-Cloudflare provisions the DNS record and edge certificate automatically. Notes:
-
-- The canonical browser-auth origin and the links the bots send become
-  `https://{your-custom-domain}`, and the workers.dev route for the web Worker is disabled so the
-  app has a single canonical origin.
-- Update the GitHub App callback URL (and the Google redirect URI, if Google login is enabled) to
-  the new hostname, or sign-in will fail with a redirect URI mismatch.
-- The Cloudflare API token needs zone-level **Workers Routes: Edit** permission to attach the
-  domain.
+The control plane then trusts `https://{your-custom-domain}` for sign-in, and the links the bots
+send use it. Update the GitHub App callback URL (and the Google redirect URI, if Google login is
+enabled) to the new hostname, or sign-in will fail with a redirect URI mismatch.
 
 ---
 
@@ -1278,7 +1060,6 @@ features you use):
 ```text
 # Deployment and Cloudflare
 DEPLOYMENT_NAME
-WEB_PLATFORM
 SANDBOX_PROVIDER
 CLOUDFLARE_ACCOUNT_ID
 CLOUDFLARE_WORKER_SUBDOMAIN
@@ -1290,16 +1071,12 @@ SANDBOX_BOOT_TIMEOUT_MS
 SESSION_DO_LOCATION_HINT
 ENABLE_SERVICE_BINDINGS
 CLOUDFLARE_ZONE_ID
-CLOUDFLARE_CUSTOM_DOMAIN
-CLOUDFLARE_STAGING_ENABLED
+CONTROL_PLANE_CUSTOM_DOMAIN
 
 # Vercel web app
 VERCEL_TEAM_ID
 VERCEL_PROJECT_ID
-
-# Documentation site (packages/docs)
-DOCS_SITE_ENABLED
-DOCS_CUSTOM_DOMAIN
+VERCEL_CUSTOM_DOMAIN
 
 # Modal
 MODAL_WORKSPACE
@@ -1326,36 +1103,6 @@ ALLOWED_GITHUB_ORGS
 UNSAFE_ALLOW_ALL_USERS
 APP_NAME
 APP_ICON_URL
-
-# Daytona
-DAYTONA_API_URL
-DAYTONA_BASE_SNAPSHOT
-DAYTONA_BASE_SNAPSHOT_MEMORY_GIB
-DAYTONA_TARGET
-DAYTONA_TOOLBOX_API_URL
-DAYTONA_PREBUILDS_ENABLED
-
-# Vercel Sandbox
-VERCEL_SANDBOX_PROJECT_ID
-VERCEL_SANDBOX_TEAM_ID
-VERCEL_SANDBOX_API_BASE_URL
-VERCEL_BASE_SNAPSHOT_ID
-VERCEL_SANDBOX_RUNTIME
-VERCEL_SNAPSHOT_EXPIRATION_MS
-
-# E2B
-E2B_TEMPLATE_ID
-E2B_API_URL
-E2B_SANDBOX_TIMEOUT_SECONDS
-E2B_AUTO_PAUSE
-E2B_TEMPLATE_CPU
-E2B_TEMPLATE_MEMORY_MB
-
-# Boat
-BOAT_BASE_SNAPSHOT
-BOAT_API_URL
-BOAT_ORG
-BOAT_SANDBOX_TYPE
 ```
 
 These settings resolve as **non-empty variable → same-named secret → existing default**, where a
@@ -1385,37 +1132,18 @@ Secrets for credentials:
 | `TEAMS_ENFORCEMENT`                        | Session enforcement: `off`, `shadow` (default), or `on`; prefer a repository variable                                             |
 | `R2_ACCESS_KEY_ID`                         | R2 access key ID                                                                                                                  |
 | `R2_SECRET_ACCESS_KEY`                     | R2 secret access key                                                                                                              |
-| `WEB_PLATFORM`                             | `vercel` or `cloudflare`                                                                                                          |
-| `VERCEL_API_TOKEN`                         | Vercel API token _(only if `web_platform = "vercel"`)_                                                                            |
-| `VERCEL_TEAM_ID`                           | Vercel team/account ID _(only if `web_platform = "vercel"`)_                                                                      |
-| `VERCEL_PROJECT_ID`                        | Vercel project ID _(only if `web_platform = "vercel"`)_                                                                           |
-| `DOCS_SITE_ENABLED`                        | `true` keeps the docs site Vercel project (default: `false`; see `packages/docs/README.md`)                                       |
-| `DOCS_CUSTOM_DOMAIN`                       | Optional docs site hostname, e.g. `docs.example.com` (default: the vercel.app URL only)                                           |
+| `VERCEL_API_TOKEN`                         | Vercel API token                                                                                                                  |
+| `VERCEL_TEAM_ID`                           | Vercel team/account ID                                                                                                            |
+| `VERCEL_PROJECT_ID`                        | Vercel project ID                                                                                                                 |
 | `MODAL_TOKEN_ID`                           | Modal token ID                                                                                                                    |
 | `MODAL_TOKEN_SECRET`                       | Modal token secret                                                                                                                |
 | `MODAL_WORKSPACE`                          | Modal workspace name                                                                                                              |
 | `MODAL_ENVIRONMENT`                        | Modal environment name (defaults to `main`)                                                                                       |
 | `MODAL_ENVIRONMENT_WEB_SUFFIX`             | Modal environment web suffix for endpoint URLs; lowercase letters, digits, dashes, or empty                                       |
-| `SANDBOX_PROVIDER`                         | `modal` (default), [`modal-vm`](MODAL_DOCKER.md), `daytona`, `vercel`, `e2b`, or `boat`                                           |
+| `SANDBOX_PROVIDER`                         | `modal` (default) or [`modal-vm`](MODAL_DOCKER.md)                                                                                |
 | `SANDBOX_INACTIVITY_TIMEOUT_MS`            | Regular sandbox idle timeout in milliseconds for user, Slack, and Linear sessions (defaults to `600000`)                          |
 | `SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS` | Sandbox idle timeout in milliseconds for automation, GitHub bot, and agent child sessions (defaults to `120000`, minimum `60000`) |
 | `SANDBOX_BOOT_TIMEOUT_MS`                  | Milliseconds a connected sandbox may keep booting before it fails (defaults to `1800000`)                                         |
-| `DAYTONA_API_URL`                          | Daytona API URL _(only if `sandbox_provider = "daytona"`)_                                                                        |
-| `DAYTONA_API_KEY`                          | Daytona API key _(only if `sandbox_provider = "daytona"`)_                                                                        |
-| `DAYTONA_BASE_SNAPSHOT`                    | Daytona base snapshot name prefix _(only if `sandbox_provider = "daytona"`)_                                                      |
-| `DAYTONA_BASE_SNAPSHOT_MEMORY_GIB`         | Base snapshot memory in GiB (defaults to `2`)                                                                                     |
-| `DAYTONA_TARGET`                           | Optional Daytona target name                                                                                                      |
-| `DAYTONA_TOOLBOX_API_URL`                  | Optional Daytona toolbox proxy override; empty uses the proxy each sandbox reports                                                |
-| `DAYTONA_PREBUILDS_ENABLED`                | `true` to admit new Daytona prebuilt-image builds and boot from them (default: `false`)                                           |
-| `VERCEL_SANDBOX_TOKEN`                     | Vercel API token _(only if `sandbox_provider = "vercel"`)_                                                                        |
-| `VERCEL_SANDBOX_PROJECT_ID`                | Vercel project ID for sandbox sessions _(only if `sandbox_provider = "vercel"`)_                                                  |
-| `VERCEL_SANDBOX_TEAM_ID`                   | Optional Vercel team/account ID for sandbox sessions                                                                              |
-| `VERCEL_BASE_SNAPSHOT_ID`                  | Optional manual Vercel base-runtime snapshot; skips Terraform-managed snapshot builds                                             |
-| `VERCEL_SANDBOX_RUNTIME`                   | Optional Vercel Sandbox runtime (defaults to `node24`)                                                                            |
-| `VERCEL_SNAPSHOT_EXPIRATION_MS`            | Optional Vercel runtime snapshot expiration in milliseconds (`0` means no expiration)                                             |
-| `VERCEL_SANDBOX_API_BASE_URL`              | Optional advanced Vercel Sandbox API base URL override                                                                            |
-| `E2B_API_KEY`                              | E2B API key _(only if `sandbox_provider = "e2b"`)_                                                                                |
-| `BOAT_API_KEY`                             | Boat API key _(only if `sandbox_provider = "boat"`)_                                                                              |
 | `GH_OAUTH_CLIENT_ID`                       | Optional GitHub sign-in client ID; set with `GH_OAUTH_CLIENT_SECRET`                                                              |
 | `GH_OAUTH_CLIENT_SECRET`                   | Optional GitHub sign-in client secret; set with `GH_OAUTH_CLIENT_ID`                                                              |
 | `GOOGLE_CLIENT_ID`                         | Optional Google sign-in client ID; set with `GOOGLE_CLIENT_SECRET`                                                                |
@@ -1445,7 +1173,6 @@ Secrets for credentials:
 | `ALLOWED_GITHUB_ORGS`                      | Comma-separated GitHub orgs whose active members can sign in                                                                      |
 | `UNSAFE_ALLOW_ALL_USERS`                   | `true` to allow any authenticated user when every allowlist is empty (defaults to `false`)                                        |
 | `ENABLE_SERVICE_BINDINGS`                  | Optional deploy flag; `false` only for the first deploy (defaults to `true`)                                                      |
-| `CLOUDFLARE_STAGING_ENABLED`               | Repository variable; `true` enables the pull-request staging deploy (`deploy-staging.yml`)                                        |
 | `ENABLE_GITHUB_BOT`                        | `true` to deploy GitHub bot worker (or empty to skip)                                                                             |
 | `GH_WEBHOOK_SECRET`                        | GitHub webhook secret (required if GitHub bot enabled)                                                                            |
 | `GH_BOT_USERNAME`                          | GitHub App bot username, e.g., `my-app[bot]` (required if GitHub bot enabled)                                                     |
@@ -1483,7 +1210,6 @@ For non-secret settings, create a `.variables` file:
 ```dotenv
 CLOUDFLARE_ACCOUNT_ID=your-account-id
 DEPLOYMENT_NAME=my-deployment
-WEB_PLATFORM=cloudflare
 ENABLE_SLACK_BOT=false
 ```
 
@@ -1520,9 +1246,8 @@ Once configured, the GitHub Actions workflows will:
   packages, D1 migrations, or `scripts/cloudflare-deploy`. When Terraform will apply for the push,
   the deploy waits for that apply to finish.
 
-Control-plane and shared sources are Terraform inputs only when `SANDBOX_PROVIDER` is `vercel` (they
-hash the managed Vercel snapshot); for other providers a code-only push deploys immediately. The
-deploy also checks that the sandbox artifact Terraform built exists before it binds the control
+Control-plane and shared sources are not Terraform inputs, so a code-only push deploys immediately.
+The deploy also checks that the sandbox artifact Terraform built exists before it binds the control
 plane to it. See [terraform/README.md](../terraform/README.md#cicd-pipeline) for the ordering
 limits.
 
@@ -1537,16 +1262,6 @@ node scripts/cloudflare-deploy/sync-generated-secrets.mjs --environment producti
 
 Existing deployments keep working without this step: Wrangler keeps secrets already on the Worker,
 and the deploy only fails if a needed generated secret is neither supplied nor already bound.
-
-**Staging (optional).** Set the repository variable `CLOUDFLARE_STAGING_ENABLED=true` and create a
-`staging` GitHub Environment with required reviewers, its own `DEPLOYMENT_NAME` and its own Modal
-environment (anything it leaves unset falls back to production's repository-level value). Each pull
-request that changes deployable paths then applies `terraform/environments/staging` and deploys to
-staging with `deploy-staging.yml`, after a reviewer approves the run; **Run workflow** on `main`
-deploys `main` the same way, for the first bring-up. Pull requests from forks are included, so the
-approval is the only gate: the fork's code runs with the staging secrets. Sync its generated secrets
-once with `--environment staging`, unless you have already set all six in the `staging` Environment.
-See [terraform/README.md](../terraform/README.md#staging).
 
 Terraform generates and persists `PROVIDER_ACCOUNTS_ENCRYPTION_KEY` when no override is configured.
 Existing local Terraform installations retain an existing key through the
@@ -1580,9 +1295,8 @@ app_icon_url = "/branding/acme-logo.svg"   # or "https://cdn.example.com/logo.sv
 ```
 
 Set `APP_NAME` and `APP_ICON_URL` to the same values in `deploy.env`. After changing any of these
-values, run `terraform apply` and the Cloudflare deploy, and (for Vercel) redeploy the web app so
-the new build picks up the `NEXT_PUBLIC_APP_NAME` and `NEXT_PUBLIC_APP_ICON_URL` env vars (the
-Cloudflare deploy rebuilds the Cloudflare web Worker).
+values, run `terraform apply` and the Cloudflare deploy, and redeploy the web app so the new build
+picks up the `NEXT_PUBLIC_APP_NAME` and `NEXT_PUBLIC_APP_ICON_URL` env vars.
 
 > **Note**: `NEXT_PUBLIC_*` vars are inlined into the client bundle at build time, so changes
 > require a fresh web build. The bot/control-plane workers read `APP_NAME` at request time, so they
@@ -1654,10 +1368,8 @@ terraform init -backend-config=backend.tfvars
 The callback URL in your GitHub App settings doesn't match your deployed URL. Update the callback
 URL to match your web app URL:
 
-- **Vercel**: `https://open-inspect-{deployment_name}.vercel.app/api/auth/callback/github`
-- **Cloudflare**:
-  `https://open-inspect-web-{deployment_name}.YOUR-SUBDOMAIN.workers.dev/api/auth/callback/github`
-- **Cloudflare with a custom domain**: `https://{your-custom-domain}/api/auth/callback/github`
+- `https://open-inspect-{deployment_name}.vercel.app/api/auth/callback/github`
+- With `VERCEL_CUSTOM_DOMAIN`: `https://{your-custom-domain}/api/auth/callback/github`
 
 ### GitHub sign-in returns to the login page with an email permission error
 
@@ -1772,9 +1484,8 @@ provider's card and complete the sign-in. There is no key to enter. See
 [Using OpenAI Models](OPENAI_MODELS.md), [Using Grok](GROK_MODELS.md), and
 [Claude Agent](CLAUDE_AGENT.md).
 
-Provider keys are installation-wide and stored encrypted. See
-[Model providers](../packages/docs/content/docs/models/provider-accounts.mdx) and
-[Secrets Management](SECRETS.md) for the reserved key names.
+Provider keys are installation-wide and stored encrypted. See [Secrets Management](SECRETS.md) for
+the reserved key names.
 
 ### Upgrading from deploy-time or scoped provider keys
 
@@ -1791,15 +1502,6 @@ and `CLASSIFICATION_REASONING_EFFORT` variables are no longer read; the deploy d
 copies. Delete them from `deploy.env` and your GitHub secrets and variables, connect an API key
 under **Settings > Model Providers**, and pick a classification model in Slack and Linear settings
 (see [Slack and Linear Classification](#slack-and-linear-classification)).
-
-### Vercel provider error when using `web_platform = "cloudflare"`
-
-The Vercel Terraform provider validates its API token on initialization, even when no Vercel
-resources are created. If you set `vercel_api_token = ""` in your `terraform.tfvars`, the provider
-will reject it. **Fix**: Remove the `vercel_api_token` and `vercel_team_id` lines from your
-`terraform.tfvars` entirely — the built-in defaults (`"unused"`) satisfy the provider's non-empty
-validation. This is a known Terraform limitation (providers validate credentials on init regardless
-of whether any resources use them).
 
 ### Durable Objects / Service Binding errors
 

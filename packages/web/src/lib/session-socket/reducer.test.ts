@@ -277,7 +277,7 @@ describe("sessionSocketReducer", () => {
   describe("sandboxError", () => {
     it("hydrates the spawn error from the snapshot and from subscribed", () => {
       const reason =
-        'Failed to create E2B sandbox: {"code":400,"message":"Timeout cannot be greater than 1 hours"}';
+        'Failed to create sandbox: {"code":400,"message":"Timeout cannot be greater than 1 hours"}';
 
       expect(createSessionSocketState(createSnapshot({ spawnError: reason })).sandboxError).toBe(
         reason
@@ -289,17 +289,17 @@ describe("sessionSocketReducer", () => {
     it("records the reason a live sandbox_error carries", () => {
       const state = reduce(
         subscribedState(),
-        serverMessage({ type: "sandbox_error", error: "E2B quota exceeded" })
+        serverMessage({ type: "sandbox_error", error: "Sandbox quota exceeded" })
       );
 
       expect(state.sessionState?.sandboxStatus).toBe("failed");
-      expect(state.sandboxError).toBe("E2B quota exceeded");
+      expect(state.sandboxError).toBe("Sandbox quota exceeded");
     });
 
     it("clears the reason once a fresh attempt starts or succeeds", () => {
       const failed = reduce(
         subscribedState(),
-        serverMessage({ type: "sandbox_error", error: "E2B quota exceeded" })
+        serverMessage({ type: "sandbox_error", error: "Sandbox quota exceeded" })
       );
 
       // A retry supersedes the previous failure, so the stale reason must not
@@ -314,11 +314,11 @@ describe("sessionSocketReducer", () => {
     it("keeps the reason when sandbox_status merely re-asserts failed", () => {
       const failed = reduce(
         subscribedState(),
-        serverMessage({ type: "sandbox_error", error: "E2B quota exceeded" }),
+        serverMessage({ type: "sandbox_error", error: "Sandbox quota exceeded" }),
         serverMessage({ type: "sandbox_status", status: "failed" })
       );
 
-      expect(failed.sandboxError).toBe("E2B quota exceeded");
+      expect(failed.sandboxError).toBe("Sandbox quota exceeded");
     });
   });
 

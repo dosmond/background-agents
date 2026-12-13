@@ -133,16 +133,11 @@ artifacts. Rollback to `modal` does not transparently resume VM sessions or prov
 stopped.
 
 After changing `sandbox_provider`, apply Terraform and ensure the web app is deployed with the new
-provider. The deployment step depends on `web_platform`:
-
-- **Cloudflare**: `terraform apply` rebuilds and deploys the web Worker with the new provider. No
-  separate redeploy step is needed.
-- **Vercel**: after the apply, create a new production deployment through your configured CLI,
-  Git-linked, or GitHub Actions deployment path. If using Actions, manually run **Deploy Web**;
-  Terraform-only changes do not trigger it, and it skips deployment unless `VERCEL_API_TOKEN` and
-  `VERCEL_PROJECT_ID` are configured in GitHub. See
-  [Deploy the Web App](GETTING_STARTED.md#step-7-deploy-the-web-app) for the CLI and Git-linked
-  paths.
+provider: after the apply, create a new Vercel production deployment through your configured CLI,
+Git-linked, or GitHub Actions deployment path. If using Actions, manually run **Deploy Web**;
+Terraform-only changes do not trigger it, and it skips deployment unless `VERCEL_API_TOKEN` and
+`VERCEL_PROJECT_ID` are configured in GitHub. See
+[Deploy the Web App](GETTING_STARTED.md#step-7-deploy-the-web-app) for the CLI and Git-linked paths.
 
 Terraform updates `NEXT_PUBLIC_SANDBOX_PROVIDER`, but Vercel environment changes apply only to new
 deployments and `NEXT_PUBLIC_*` values are fixed at build time. Until the new Vercel deployment is

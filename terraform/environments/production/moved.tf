@@ -37,6 +37,11 @@ moved {
 }
 
 moved {
+  from = module.environment.module.web_app[0]
+  to   = module.environment.module.web_app
+}
+
+moved {
   from = module.control_plane_worker
   to   = module.environment.module.control_plane_worker
 }
@@ -49,31 +54,6 @@ moved {
 moved {
   from = module.modal_app
   to   = module.environment.module.modal_app
-}
-
-moved {
-  from = module.daytona_infra
-  to   = module.environment.module.daytona_infra
-}
-
-moved {
-  from = module.e2b_infra
-  to   = module.environment.module.e2b_infra
-}
-
-moved {
-  from = module.boat_infra
-  to   = module.environment.module.boat_infra
-}
-
-moved {
-  from = module.vercel_sandbox_infra
-  to   = module.environment.module.vercel_sandbox_infra
-}
-
-moved {
-  from = module.docs_site
-  to   = module.environment.module.docs_site
 }
 
 moved {

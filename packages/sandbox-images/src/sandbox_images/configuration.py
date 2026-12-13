@@ -16,8 +16,7 @@ def runtime_environment(target: dict[str, str]) -> dict[str, str]:
     """The launch environment baked into every image.
 
     The image's own bin directory heads PATH so a substrate's preinstalled
-    copy of a pinned tool (Boat refreshes its npm-global coding agents under
-    /usr/local/bin at every boot) can never shadow the one the image verified.
+    copy of a pinned tool can never shadow the one the image verified.
     """
     home = target["home"]
     prefix = f"{home}/.npm-global"

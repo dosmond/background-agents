@@ -77,39 +77,14 @@ output "github_bot_worker_name" {
   value       = module.environment.github_bot_worker_name
 }
 
-output "web_worker_name" {
-  description = "Cloudflare web Worker name the deploy uploads when web_platform = \"cloudflare\""
-  value       = module.environment.web_worker_name
-}
-
 output "web_app_url" {
-  description = "Web app URL. For web_platform = \"cloudflare\" this is the workers.dev URL; the deploy serves CLOUDFLARE_CUSTOM_DOMAIN instead when one is configured."
+  description = "Web app URL (the Vercel project's production URL)"
   value       = module.environment.web_app_url
-}
-
-output "web_app_platform" {
-  description = "Web app deployment platform"
-  value       = module.environment.web_app_platform
 }
 
 output "sandbox_provider" {
   description = "Sandbox backend selected for this deployment"
   value       = module.environment.sandbox_provider
-}
-
-output "vercel_base_snapshot_id" {
-  description = "Vercel base runtime snapshot ID configured for sandbox creation"
-  value       = module.environment.vercel_base_snapshot_id
-}
-
-output "vercel_base_snapshot_name" {
-  description = "Managed Vercel base runtime snapshot sandbox name"
-  value       = module.environment.vercel_base_snapshot_name
-}
-
-output "boat_base_snapshot" {
-  description = "Managed Boat saved snapshot fresh sandboxes deploy from"
-  value       = module.environment.boat_base_snapshot
 }
 
 output "web_app_project_id" {
@@ -132,15 +107,6 @@ output "verification_commands" {
   value       = module.environment.verification_commands
 }
 
-output "docs_site_project_id" {
-  description = "Vercel project ID for the documentation site (null when docs_site_enabled = false)"
-  value       = module.environment.docs_site_project_id
-}
-
-output "docs_site_url" {
-  description = "Documentation site URL (null when docs_site_enabled = false)"
-  value       = module.environment.docs_site_url
-}
 
 output "generated_worker_secrets" {
   description = "Terraform-generated Worker secrets keyed by the GitHub Environment secret name the Cloudflare deploy reads"

@@ -164,76 +164,6 @@ describe("SandboxSettingsPage — tunnel ports editor", () => {
     }
   });
 
-  it("hides unsupported Daytona controls and preserves stored intent when saving", async () => {
-    vi.stubEnv("NEXT_PUBLIC_SANDBOX_PROVIDER", "daytona");
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "PUT") return new Response(JSON.stringify({}), { status: 200 });
-      throw new Error("unexpected fetch");
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    render(
-      <SWRConfig
-        value={{
-          provider: () => new Map(),
-          fallback: {
-            [SETTINGS_KEY]: {
-              integrationId: "sandbox",
-              settings: {
-                defaults: {
-                  cpuCores: 2,
-                  memoryMib: 4096,
-                  cpuLimitCores: 4,
-                  memoryLimitMib: null,
-                  sandboxTimeoutMs: 7_200_000,
-                  finalSnapshotBufferMs: 900_000,
-                  buildTimeoutSeconds: 2400,
-                },
-              },
-            },
-          },
-          dedupingInterval: Infinity,
-          revalidateOnFocus: false,
-          revalidateIfStale: false,
-          revalidateOnReconnect: false,
-        }}
-      >
-        <SandboxSettingsPage />
-      </SWRConfig>
-    );
-
-    expect(screen.queryByLabelText("CPU request (cores)")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Memory request (MiB)")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("CPU limit (cores)")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Memory limit (MiB)")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Session Timeout (minutes)")).not.toBeInTheDocument();
-    const finalSnapshotBuffer = screen.getByLabelText("Final snapshot buffer (minutes)");
-    expect(finalSnapshotBuffer).toHaveValue(15);
-    expect(screen.getByLabelText("Image Build Timeout")).toHaveValue(2400);
-    expect(
-      screen.getByText(/Per-session CPU and memory overrides are unavailable for daytona/)
-    ).toBeInTheDocument();
-
-    await user.clear(finalSnapshotBuffer);
-    await user.type(finalSnapshotBuffer, "20");
-    await user.click(screen.getByLabelText("Web Terminal"));
-    await user.click(screen.getByText("Save Settings"));
-
-    await waitFor(() => {
-      const request = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")?.[1];
-      const body = JSON.parse(String(request?.body));
-      expect(body.settings.defaults).toMatchObject({
-        terminalEnabled: true,
-        buildTimeoutSeconds: 2400,
-        cpuCores: 2,
-        memoryMib: 4096,
-        cpuLimitCores: 4,
-        memoryLimitMib: null,
-        sandboxTimeoutMs: 7_200_000,
-        finalSnapshotBufferMs: 1_200_000,
-      });
-    });
-  });
-
   it("displays session timeout in minutes and saves milliseconds", async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "PUT") return new Response(JSON.stringify({}), { status: 200 });
@@ -833,16 +763,6 @@ describe("SandboxSettingsPage — resource reservations editor", () => {
       expect(
         screen.getByText(/VM defaults: requests of 0.5 CPU cores and 2048 MiB/)
       ).toBeInTheDocument();
-    }
-  });
-
-  it.each(["vercel", "daytona", "e2b"])("hides caps for %s", (provider) => {
-    vi.stubEnv("NEXT_PUBLIC_SANDBOX_PROVIDER", provider);
-    renderWithSWR(globalSettings([]));
-    expect(screen.queryByLabelText("CPU limit (cores)")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Memory limit (MiB)")).not.toBeInTheDocument();
-    if (provider === "vercel") {
-      expect(screen.getByLabelText("CPU request (cores)")).toBeInTheDocument();
     }
   });
   const user = userEvent.setup();

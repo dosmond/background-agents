@@ -7,7 +7,6 @@ import { hashImageBuildCallbackToken, type ImageBuildCallbackAuthFailure } from 
 import { createImageBuildFinalizationJob } from "./finalization-job";
 import {
   errorMessage,
-  ImageBuildAdmissionClosedError,
   ImageBuildCallbackAuthRejectedError,
   ImageBuildCallbackAuthUnavailableError,
   ImageBuildCompletionNotAcceptedError,
@@ -26,7 +25,7 @@ import {
   type PlannedCallbackAuth,
   type ResolvedImageBuildTarget,
 } from "./planner";
-import { resolveImageBuildAdmission, resolveImageBuildProvider } from "./provider-policy";
+import { resolveImageBuildProvider } from "./provider-policy";
 import { createImageBuildAdapterFactory, type ImageBuildAdapterFactory } from "./provider-factory";
 import type {
   ImageBuildAdapter,
@@ -168,15 +167,6 @@ export class ImageBuildWorkflow {
     if (!this.env.WORKER_URL) {
       throw new ImageBuildWorkflowUnavailableError("WORKER_URL not configured");
     }
-    // Every trigger source converges here, so the deployment's admission
-    // control is enforced here too — manual rebuild, save hook and cron alike.
-    const admission = resolveImageBuildAdmission(this.env);
-    if (!admission.admitted) {
-      throw new ImageBuildAdmissionClosedError(
-        "Image builds are paused for this deployment",
-        admission.reason
-      );
-    }
     const { provider, planner } = this.providerDeps;
 
     // Validate provider configuration before any database work. This keeps a
@@ -184,7 +174,7 @@ export class ImageBuildWorkflow {
     // actionable configuration error when multiple bindings are absent.
     let adapter: ImageBuildAdapter;
     try {
-      adapter = this.adapterFactory.create(provider, "start");
+      adapter = this.adapterFactory.create(provider);
     } catch (e) {
       logger.error("image_build.adapter_config_error", {
         operation: "trigger_build",

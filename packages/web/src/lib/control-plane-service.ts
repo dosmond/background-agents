@@ -12,7 +12,6 @@ export interface WebServiceRequest {
   readonly headers?: HeadersInit;
   readonly body?: BodyInit | null;
   readonly traceId?: string;
-  readonly correlationFields?: Record<string, string>;
   readonly transportOptions?: Omit<RequestInit, "method" | "headers" | "body">;
   readonly streamResponse?: boolean;
   readonly timeoutMs?: number;
@@ -80,7 +79,6 @@ export async function dispatchWebServiceRequest(request: WebServiceRequest): Pro
       headers,
       body,
     },
-    request.correlationFields ?? {},
     request.streamResponse,
     request.timeoutMs
   );

@@ -19,7 +19,7 @@ Use TodoWrite to create a checklist tracking these phases:
 
 1. Initial setup questions
 2. Repository setup
-3. Credential collection (Cloudflare, Vercel if selected, Modal, Anthropic)
+3. Credential collection (Cloudflare, Vercel, Modal, Anthropic)
 4. GitHub App creation (+ Google OAuth if enabled)
 5. Slack App creation (if enabled)
 6. Security secrets generation
@@ -47,10 +47,9 @@ Use AskUserQuestion to gather:
 2. **GitHub account** - Which account/org hosts the private repo
 3. **Deployment name** - A unique identifier for deployment URLs (e.g., their GitHub username,
    company name, or the random suffix generated above); Vercel project URLs must be globally unique.
-4. **Web platform** - Vercel (default) or Cloudflare Workers. If Cloudflare, ask whether to use a
-   custom domain; if so, collect the hostname and Cloudflare zone ID. Derive one canonical web app
-   URL from this choice and the deployment name using Step 3 of `docs/GETTING_STARTED.md`; use it
-   for both OAuth callbacks and the GitHub App homepage.
+4. **Web app URL** - The web app runs on Vercel at
+   `https://open-inspect-{deployment_name}.vercel.app` (see Step 3 of `docs/GETTING_STARTED.md`);
+   use it for both OAuth callbacks and the GitHub App homepage.
 5. **Slack integration** - Yes or No
 6. **GitHub bot integration** - Yes or No (automated PR reviews and comment-triggered actions)
 7. **Sign-in providers** - GitHub, Google, or both. At least one is required.
@@ -58,8 +57,8 @@ Use AskUserQuestion to gather:
    email domains, and/or GitHub orgs) or explicitly open to any authenticated user (no allowlists).
    Validate the chosen providers and admission mode against the compatibility table and allowlist
    rules in Step 5 of `docs/GETTING_STARTED.md` before proceeding.
-9. **Prerequisites confirmation** - Confirm they have Cloudflare, Modal, Anthropic, and GitHub
-   accounts, plus Vercel only if selected above. Check the tools too, and install what is missing:
+9. **Prerequisites confirmation** - Confirm they have Cloudflare, Modal, Anthropic, and GitHub and
+   Vercel accounts. Check the tools too, and install what is missing:
 
 ```bash
 node --version       # must match .nvmrc (24 or newer): the deploy uses `node --env-file`
@@ -69,9 +68,7 @@ gh auth status       # creates the repository and, later, Actions secrets
 wrangler --version   # used below to create the Terraform state bucket
 ```
 
-This guide deploys one environment, production. The repository also contains
-`terraform/environments/staging` and `.github/workflows/deploy-staging.yml`; ignore them. Staging
-stays inert unless the repository variable `CLOUDFLARE_STAGING_ENABLED` is set to `true`.
+This guide deploys one environment, production.
 
 ## Phase 2: Repository Setup
 
@@ -102,8 +99,7 @@ Tell the user:
   `*.YOUR-SUBDOMAIN.workers.dev`
 - **API Token**: Create at https://dash.cloudflare.com/profile/api-tokens with template "Edit
   Cloudflare Workers" + permissions for Workers KV Storage (Edit), Workers R2 Storage (Edit), D1
-  (Edit), Queues (Edit). For a Cloudflare web app with a custom domain, also grant zone-level
-  Workers Routes (Edit).
+  (Edit), Queues (Edit).
 
 ### R2 Bucket
 
@@ -117,7 +113,7 @@ wrangler r2 bucket create open-inspect-terraform-state
 Tell user to create R2 API Token at R2 → Overview → Manage R2 API Tokens with "Object Read & Write"
 permission.
 
-### Vercel (Only If Selected In Phase 1)
+### Vercel
 
 - **API Token**: https://vercel.com/account/tokens
 - **Team/Account ID**: Settings → "Your ID" (even personal accounts have one, usually starts with
@@ -244,10 +240,8 @@ or paste `deploy.env`: it is gitignored and holds every secret in the deployment
 These values appear in both files and must be identical, because the deploy names the sandbox
 artifact Terraform builds from them: `deployment_name`/`DEPLOYMENT_NAME`,
 `cloudflare_account_id`/`CLOUDFLARE_ACCOUNT_ID`,
-`cloudflare_worker_subdomain`/`CLOUDFLARE_WORKER_SUBDOMAIN`, `web_platform`/`WEB_PLATFORM`,
-`sandbox_provider`/`SANDBOX_PROVIDER`, the Modal settings and `MODAL_API_SECRET`, the
-`enable_*_bot`/`ENABLE_*_BOT` flags, and the provider-specific names and sizes for Daytona, E2B and
-Boat.
+`cloudflare_worker_subdomain`/`CLOUDFLARE_WORKER_SUBDOMAIN`, `sandbox_provider`/`SANDBOX_PROVIDER`,
+the Modal settings and `MODAL_API_SECRET`, and the `enable_*_bot`/`ENABLE_*_BOT` flags.
 
 Create `terraform/environments/production/backend.tfvars`. The bucket is already fixed as
 `open-inspect-terraform-state` in `backend.tf`; do not override it here:
@@ -260,15 +254,10 @@ endpoints = {
 }
 ```
 
-Create `terraform/environments/production/terraform.tfvars` with the infrastructure values and
-`web_platform = "{vercel_or_cloudflare_from_phase_1}"`. If Vercel was not selected, leave
-`vercel_api_token` and `vercel_team_id` unset (not empty strings).
+Create `terraform/environments/production/terraform.tfvars` with the infrastructure values,
+including `vercel_api_token` and `vercel_team_id`.
 
 Create `deploy.env` with the deploy values and `ENABLE_SERVICE_BINDINGS=false` for the first deploy.
-
-If Phase 1 selected a Cloudflare custom domain, set `CLOUDFLARE_CUSTOM_DOMAIN` and
-`CLOUDFLARE_ZONE_ID` in `deploy.env` to the collected hostname and zone ID. Leave both unset
-otherwise.
 
 Set `enable_slack_bot = false` (tfvars) and `ENABLE_SLACK_BOT=false` (deploy.env) if Slack was
 declined in Phase 1; both default to `true`. If Slack was selected, set both to `true` and set
@@ -393,8 +382,7 @@ bot username is `my-inspect-app[bot]`. Confirm this matches `GH_BOT_USERNAME` in
 
 ## Phase 11: Web App Deployment
 
-For the Cloudflare choice from Phase 1, the Cloudflare deploy in Phase 8 deploys the web app; no
-manual step is needed. For Vercel, deploy from the repository root:
+Deploy the web app to Vercel from the repository root:
 
 ```bash
 npx vercel link --project open-inspect-{deployment_name}
@@ -416,14 +404,6 @@ From the repository root:
 curl https://open-inspect-control-plane-{deployment_name}.{subdomain}.workers.dev/health
 curl "$(terraform -chdir=terraform/environments/production output -raw modal_health_url)"
 curl -I "$(terraform -chdir=terraform/environments/production output -raw web_app_url)"
-```
-
-If Phase 1 chose a Cloudflare custom domain, `web_app_url` still prints the workers.dev address,
-which is disabled for the web Worker in that case. Check `https://{CLOUDFLARE_CUSTOM_DOMAIN}`
-instead:
-
-```bash
-curl -I https://{custom_domain}
 ```
 
 Present a deployment summary table. Instruct the user to test: visit the web app, sign in with each

@@ -3,15 +3,13 @@
  * the provider dashboard link.
  *
  * These read only platform scalars (the stored row, the encryption key, the
- * configured backend), never Durable Object state, so they are unit-testable
+ * Modal coordinates), never Durable Object state, so they are unit-testable
  * without a Workers runtime.
  */
 
 import { timingSafeEqual } from "@open-inspect/shared/auth";
 import { decryptToken, hashToken } from "../auth/crypto";
-import { buildBoatSandboxDashboardUrl } from "../sandbox/boat-lifecycle";
 import { buildModalSandboxDashboardUrl } from "../sandbox/client";
-import { resolveSandboxBackendName } from "../sandbox/provider-name";
 import type { Logger } from "../logger";
 import type { SandboxRow } from "./types";
 
@@ -66,32 +64,20 @@ export async function decryptStoredAccessValue(
   }
 }
 
-/** The configured sandbox backend plus the Modal coordinates a Modal dashboard link needs. */
+/** The Modal coordinates a Modal dashboard link needs. */
 export interface SandboxDashboardSettings {
-  sandboxProvider: string | undefined;
   modalWorkspace: string | undefined;
   modalEnvironment: string | undefined;
 }
 
-/**
- * The provider dashboard link for a sandbox, or null when the deployment runs a
- * backend with no such link (only Modal and Boat have one).
- */
+/** The Modal dashboard link for a sandbox, or null when it cannot be built. */
 export function resolveSandboxDashboardUrl(
   settings: SandboxDashboardSettings,
   providerObjectId: string | null | undefined
 ): string | null {
-  switch (resolveSandboxBackendName(settings.sandboxProvider)) {
-    case "modal":
-    case "modal-vm":
-      return buildModalSandboxDashboardUrl({
-        workspace: settings.modalWorkspace,
-        modalEnvironment: settings.modalEnvironment,
-        providerObjectId,
-      });
-    case "boat":
-      return buildBoatSandboxDashboardUrl(providerObjectId);
-    default:
-      return null;
-  }
+  return buildModalSandboxDashboardUrl({
+    workspace: settings.modalWorkspace,
+    modalEnvironment: settings.modalEnvironment,
+    providerObjectId,
+  });
 }

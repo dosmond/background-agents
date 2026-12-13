@@ -8,8 +8,7 @@ Next.js (React), Terraform.
 
 Three tiers connected by WebSockets:
 
-1. **Web Client** (Next.js on Vercel or Cloudflare Workers via OpenNext) — UI with GitHub OAuth,
-   session dashboard, real-time streaming
+1. **Web Client** (Next.js on Vercel) — UI with GitHub OAuth, session dashboard, real-time streaming
 2. **Control Plane** (Cloudflare Workers + Durable Objects) — session lifecycle, WebSocket hub,
    GitHub/auth integration. Each session is a Durable Object with SQLite storage. Uses D1 for the
    session index, repo metadata, environments, and encrypted secrets.
@@ -28,8 +27,8 @@ events back through the same WebSocket chain.
 ### Package Dependency Graph
 
 ```
-@open-inspect/shared  ←  control-plane, web, slack-bot, github-bot, linear-bot, mcp-server
-@open-inspect/control-plane  ←  preview, mcp-server (the tools in src/mcp-tools)
+@open-inspect/shared  ←  control-plane, web, slack-bot, github-bot, linear-bot
+@open-inspect/control-plane  ←  preview
 ```
 
 **Build `@open-inspect/shared` first** whenever you change shared types. Other packages import from
@@ -37,18 +36,16 @@ it at build time.
 
 ## Package Overview
 
-| Package         | Lang / Framework                   | Purpose                                                            |
-| --------------- | ---------------------------------- | ------------------------------------------------------------------ |
-| `shared`        | TypeScript                         | Shared types, auth utilities, model definitions                    |
-| `control-plane` | TypeScript / CF Workers + DO       | Session management, WebSocket streaming, GitHub integration        |
-| `web`           | TypeScript / Next.js 16 + React 19 | User-facing dashboard, OAuth, real-time UI                         |
-| `docs`          | TypeScript / Next.js 16 + Fumadocs | Public user documentation at docs.backgroundagents.dev             |
-| `slack-bot`     | TypeScript / CF Workers + Hono     | Slack event handler, session creation                              |
-| `github-bot`    | TypeScript / CF Workers + Hono     | PR review and @mention webhook handler                             |
-| `linear-bot`    | TypeScript / CF Workers + Hono     | Linear agent webhook handler                                       |
-| `mcp-server`    | TypeScript / Node + MCP SDK        | Deprecated local stdio MCP server; the control plane serves `/mcp` |
-| `preview`       | TypeScript / Node + Playwright     | Authenticated local preview of web + control plane (dev)           |
-| `modal-infra`   | Python 3.12 / Modal + FastAPI      | Sandbox lifecycle, WebSocket bridge to control plane               |
+| Package         | Lang / Framework                   | Purpose                                                     |
+| --------------- | ---------------------------------- | ----------------------------------------------------------- |
+| `shared`        | TypeScript                         | Shared types, auth utilities, model definitions             |
+| `control-plane` | TypeScript / CF Workers + DO       | Session management, WebSocket streaming, GitHub integration |
+| `web`           | TypeScript / Next.js 16 + React 19 | User-facing dashboard, OAuth, real-time UI                  |
+| `slack-bot`     | TypeScript / CF Workers + Hono     | Slack event handler, session creation                       |
+| `github-bot`    | TypeScript / CF Workers + Hono     | PR review and @mention webhook handler                      |
+| `linear-bot`    | TypeScript / CF Workers + Hono     | Linear agent webhook handler                                |
+| `preview`       | TypeScript / Node + Playwright     | Authenticated local preview of web + control plane (dev)    |
+| `modal-infra`   | Python 3.12 / Modal + FastAPI      | Sandbox lifecycle, WebSocket bridge to control plane        |
 
 ## Common Commands
 
@@ -67,12 +64,9 @@ npm run typecheck                                # tsc across all TS packages
 npm test -w @open-inspect/control-plane          # unit tests (node env)
 npm run test:integration -w @open-inspect/control-plane  # integration (workerd/Miniflare + real D1)
 npm test -w @open-inspect/web
-npm test -w @open-inspect/docs
-npm run build -w @open-inspect/docs
 npm test -w @open-inspect/github-bot
 npm test -w @open-inspect/slack-bot
 npm test -w @open-inspect/linear-bot
-npm test -w @open-inspect/mcp-server
 
 # Tests — Python (pytest)
 cd packages/modal-infra && pytest tests/ -v
@@ -103,7 +97,7 @@ All TypeScript packages use **Vitest**; Python uses **pytest** + pytest-asyncio.
 - **control-plane unit**: co-located as `src/**/*.test.ts` — run in Node environment
 - **control-plane integration**: separate `test/integration/*.test.ts` — run in workerd via
   `@cloudflare/vitest-plugin` with real D1 bindings
-- **web, slack-bot, linear-bot, mcp-server**: co-located `src/**/*.test.ts`
+- **web, slack-bot, linear-bot**: co-located `src/**/*.test.ts`
 - **github-bot**: separate `test/*.test.ts`
 - **modal-infra**: `tests/test_*.py`
 
@@ -162,11 +156,8 @@ under 72 characters. Use the PR body for details, not the commit message.
   build, because Modal can change the environment default and the `modal` client rejects versions it
   does not know. Raise it together with the client (Dependabot opens `modal` upgrades on their own);
   a test checks that the client knows it.
-- **Web platform choice**: set `web_platform = "cloudflare"` in Terraform variables and
-  `WEB_PLATFORM=cloudflare` in the deploy settings to deploy the web app to Cloudflare Workers via
-  OpenNext instead of Vercel. When using Cloudflare, Vercel credentials are not required (dummy
-  defaults are used). `NEXT_PUBLIC_WS_URL` must be available at build time since Next.js inlines
-  `NEXT_PUBLIC_*` vars into the client bundle.
+- **Web build-time variables**: `NEXT_PUBLIC_WS_URL` must be available at build time since Next.js
+  inlines `NEXT_PUBLIC_*` vars into the client bundle. Terraform sets them on the Vercel project.
 - **Repo owners can be nested namespaces**: a `repo_owner` is not always a single segment. GitHub
   owners are (`octocat`), but GitLab subgroups nest (`group/subgroup`), so an owner may contain `/`.
   Only `repo_name` is a single path segment (it's the checkout directory under `/workspace`); the
@@ -182,15 +173,11 @@ Pushing to `main` auto-deploys changed services:
 
 - **Terraform** → provisions D1, KV, R2, Queues, Worker scripts, Vercel projects and sandbox
   artifacts (`terraform-production.yml`; triggers: `terraform/`, sandbox packages)
-- **Cloudflare deploy** → Worker code and configuration, D1 migrations, and the web app if
-  `WEB_PLATFORM=cloudflare` (`deploy-production.yml`; triggers: Worker, web and shared packages, D1
-  migrations, `scripts/cloudflare-deploy/`). It runs after Terraform when Terraform will apply.
-- **Vercel** → web app when `web_platform = "vercel"` (triggers: `packages/web/`,
-  `packages/shared/`)
-- **Docs** → public documentation is deployed by Cloudflare, not by a GitHub Actions workflow
+- **Cloudflare deploy** → Worker code and configuration and D1 migrations (`deploy-production.yml`;
+  triggers: Worker, web and shared packages, D1 migrations, `scripts/cloudflare-deploy/`). It runs
+  after Terraform when Terraform will apply.
+- **Vercel** → web app (`deploy-web.yml`; triggers: `packages/web/`, `packages/shared/`)
 - **Modal** → data plane (triggers: `packages/modal-infra/`, deployed via Terraform apply)
-- **Staging** → deployed from pull requests, or a manual run on `main`, after `staging` Environment
-  approval (`deploy-staging.yml`); see [terraform/README.md](terraform/README.md#staging)
 
 CI is kept small on purpose; GitHub restricted Actions on this account after a day of ~400 jobs.
 
@@ -198,8 +185,8 @@ CI is kept small on purpose; GitHub restricted Actions on this account after a d
   only the suites the change can affect (everything when shared code, dependencies or `ci.yml`
   change). `CI (Python)` runs only when Python changes. A new push cancels the previous run.
 - **Main** is not re-tested after a merge; its pushes run only the deploys.
-- **Manual only** (Actions › workflow › Run workflow): coverage, compose smoke, authenticated
-  preview, sandbox images and the actions lockfile check. Run them when a change calls for it.
+- **Manual only** (Actions › workflow › Run workflow): coverage, authenticated preview, sandbox
+  images and the actions lockfile check. Run them when a change calls for it.
 - **Agents**: run the affected suites locally before pushing, batch commits into one push, and never
   push an empty commit to retrigger CI (use `gh workflow run` or re-run the failed job).
 

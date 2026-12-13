@@ -1,9 +1,8 @@
 # =============================================================================
-# Web App — Vercel (when web_platform = "vercel")
+# Web App — Vercel
 # =============================================================================
 
 module "web_app" {
-  count  = var.web_platform == "vercel" ? 1 : 0
   source = "../vercel-project"
 
   project_name      = "open-inspect-${local.name_suffix}"

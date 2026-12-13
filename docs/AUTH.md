@@ -806,9 +806,8 @@ then verify login and active administrative role. A corrupted/unavailable policy
 repair or restore first. Do not delete the singleton or enable allow-all as recovery. Baseline
 copies added for rollback remain until deliberately removed by a later reviewed deployment.
 
-See [container operations](CONTROL_PLANE_CONTAINER.md#sign-in-allowlist-operations) for access to
-the actual SQLite volume. These procedures are not claims that rollout or live-provider verification
-has already been completed.
+These procedures are not claims that rollout or live-provider verification has already been
+completed.
 
 ## Related Guides
 

@@ -54,7 +54,7 @@ describe("evaluateImageBuildRebuildPolicy", () => {
 
   it("ignores ready images from another provider", () => {
     expect(
-      evaluateImageBuildRebuildPolicy(unit, [row({ provider: "vercel" })], "modal")
+      evaluateImageBuildRebuildPolicy(unit, [row({ provider: "modal-vm" })], "modal")
     ).toMatchObject({ type: "rebuild", reason: "missing_image" });
   });
 
@@ -75,7 +75,7 @@ describe("evaluateImageBuildRebuildPolicy", () => {
   it("rebuilds each provider's pre-wraparound image and keeps the shared new generation", () => {
     const superseded: Array<[ImageBuildProvider, string]> = [
       ["modal", "v58-image-build-stdin-launch-vnc"],
-      ["vercel", "v57-vnc-opencode-1-18-11"],
+      ["modal-vm", "v57-vnc-opencode-1-18-11"],
     ];
     for (const [provider, runtimeVersion] of superseded) {
       expect(
@@ -85,7 +85,7 @@ describe("evaluateImageBuildRebuildPolicy", () => {
 
     const current: Array<[ImageBuildProvider, string]> = [
       ["modal", COMPATIBLE_RUNTIME_VERSION],
-      ["vercel", COMPATIBLE_RUNTIME_VERSION],
+      ["modal-vm", COMPATIBLE_RUNTIME_VERSION],
     ];
     for (const [provider, runtimeVersion] of current) {
       expect(

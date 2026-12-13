@@ -66,13 +66,9 @@ jobs:
           detect control-plane "${gate[@]}" "${typescript[@]}" \
             packages/control-plane \
             packages/sandbox-images \
-            packages/vercel-infra \
             packages/sandbox-runtime/src/sandbox_runtime/runtime_manifest.json \
             terraform/d1/migrations \
-            scripts/cloudflare-deploy/config.mjs \
-            .env.example \
-            docker-compose.yml \
-            docs/CONTROL_PLANE_CONTAINER.md
+            scripts/cloudflare-deploy/config.mjs
           detect web "${gate[@]}" "${typescript[@]}" \
             packages/web \
             packages/control-plane/src/session/batch-archive.ts \
@@ -83,8 +79,7 @@ jobs:
             packages/linear-bot \
             packages/slack-bot \
             scripts/check-coverage.test.mjs \
-            docs/AVAILABLE_MODELS.md \
-            packages/docs/content/docs/models/choosing-a-model.mdx
+            docs/AVAILABLE_MODELS.md
           detect python "${gate[@]}" \
             packages/modal-infra \
             packages/sandbox-runtime \

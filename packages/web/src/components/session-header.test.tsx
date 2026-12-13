@@ -349,7 +349,7 @@ describe("SessionHeader", () => {
       <SessionHeader
         sessionState={createSessionState({ sandboxStatus: "failed" })}
         sandboxError={
-          'Failed to create E2B sandbox: {"code":400,"message":"Timeout cannot be greater than 1 hours"}'
+          'Failed to create sandbox: {"code":400,"message":"Timeout cannot be greater than 1 hours"}'
         }
         fallbackSessionInfo={{ repoOwner: "acme", repoName: "web", title: "Failed sandbox" }}
         connected

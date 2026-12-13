@@ -52,7 +52,6 @@ npm test
 | `packages/web`             | Next.js web application              |
 | `packages/sandbox-runtime` | Shared in-sandbox agent runtime      |
 | `packages/modal-infra`     | Modal sandbox infrastructure         |
-| `packages/daytona-infra`   | Daytona snapshot infrastructure      |
 | `packages/shared`          | Shared types and utilities           |
 
 ## Making Changes
@@ -100,11 +99,6 @@ Use clear, descriptive commit messages:
 3. Ensure type checking passes: `npm run typecheck`
 4. Update documentation if needed
 5. Provide a clear description of your changes
-
-### Database Changes
-
-SQL in the control plane must stay inside the portable subset — see
-[docs/PORTABLE_SQL.md](docs/PORTABLE_SQL.md). `npm run lint:sql-portability` checks it.
 
 ### Source Control Provider Contributions
 

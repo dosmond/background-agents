@@ -7,11 +7,7 @@
 # moved to scripts/cloudflare-deploy/config.mjs.
 check "vercel_url_matches" {
   assert {
-    condition = (
-      var.web_platform != "vercel" ||
-      length(module.web_app) == 0 ||
-      module.web_app[0].production_url == local.web_app_url
-    )
-    error_message = "Vercel assigned URL '${var.web_platform == "vercel" && length(module.web_app) > 0 ? module.web_app[0].production_url : "n/a"}' but local.web_app_url is '${local.web_app_url}'. Update locals or set a custom domain."
+    condition     = module.web_app.production_url == local.web_app_url
+    error_message = "Vercel assigned URL '${module.web_app.production_url}' but local.web_app_url is '${local.web_app_url}'. Update locals or set a custom domain."
   }
 }

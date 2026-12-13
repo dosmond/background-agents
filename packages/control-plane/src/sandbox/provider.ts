@@ -333,7 +333,7 @@ export interface SnapshotResult {
  * Configuration for resuming a previously stopped sandbox.
  */
 export interface ResumeConfig {
-  /** Provider's internal object ID (e.g., Daytona sandbox ID) */
+  /** Provider's internal object ID */
   providerObjectId: string;
   /** Session ID for context */
   sessionId: string;
@@ -389,7 +389,7 @@ export type ResumeResult =
  * Configuration for explicitly stopping a sandbox.
  */
 export interface StopConfig {
-  /** Provider's internal object ID (e.g., Daytona sandbox ID) */
+  /** Provider's internal object ID */
   providerObjectId: string;
   /** Session ID for context */
   sessionId: string;
@@ -534,24 +534,6 @@ export class PrebuiltImageUnavailableError extends SandboxProviderError {
   constructor(message: string, cause?: Error) {
     super(message, "permanent", cause);
     this.name = "PrebuiltImageUnavailableError";
-  }
-}
-
-/**
- * A prebuilt image the provider could not confirm as usable right now: it is
- * still being brought back from cold storage, or the provider could not be
- * reached to say.
- *
- * Transient, and deliberately not a `PrebuiltImageUnavailableError`: only an
- * answer about the artifact itself — that it is missing, or in a state it
- * never leaves — may retire an image, so a slow activation or an unreachable
- * API does not throw away a perfectly good prebuild. The image is not proven
- * unusable, so it stays in rotation; this spawn fails transiently.
- */
-export class PrebuiltImageActivationPendingError extends SandboxProviderError {
-  constructor(message: string, cause?: Error) {
-    super(message, "transient", cause);
-    this.name = "PrebuiltImageActivationPendingError";
   }
 }
 

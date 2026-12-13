@@ -1,7 +1,5 @@
 # Background Agents: Open-Inspect
 
-[English](README.md) | [简体中文](README.zh-CN.md)
-
 An open-source background agents coding system inspired by
 [Ramp's Inspect](https://builders.ramp.com/post/why-we-built-our-background-agent).
 
@@ -139,13 +137,9 @@ ownership, bots, and member suspension.
 | [web](packages/web)                         | Next.js web client                          |
 | [sandbox-runtime](packages/sandbox-runtime) | Shared in-sandbox agent runtime             |
 | [modal-infra](packages/modal-infra)         | Modal sandbox infrastructure                |
-| [daytona-infra](packages/daytona-infra)     | Daytona snapshot infrastructure             |
-| [e2b-infra](packages/e2b-infra)             | E2B sandbox template infrastructure         |
-| [boat-infra](packages/boat-infra)           | Boat sandbox snapshot infrastructure        |
 | [slack-bot](packages/slack-bot)             | Slack integration (sessions from messages)  |
 | [github-bot](packages/github-bot)           | GitHub integration (auto-review, @mention)  |
 | [linear-bot](packages/linear-bot)           | Linear integration (issue → coding session) |
-| [mcp-server](packages/mcp-server)           | Local MCP server (deprecated; use `/mcp`)   |
 | [shared](packages/shared)                   | Shared types and utilities                  |
 
 ## Getting Started
@@ -247,7 +241,7 @@ Interact with agents from wherever your team already works:
 - **MCP Server** — The control plane serves MCP at `/mcp`, so Claude Code or another MCP client can
   read sessions and automation runs, and optionally start and steer sessions, create and run
   automations, or import skills, signing in with OAuth or with a personal access token. See
-  [MCP server](packages/mcp-server/README.md)
+  [Hosted MCP server](packages/control-plane/README.md#hosted-mcp-server)
 - **Webhooks** — Trigger sessions from any external system via authenticated HTTP POST
 
 ### Automations
@@ -342,10 +336,6 @@ Inspired by [Ramp's Inspect](https://builders.ramp.com/post/why-we-built-our-bac
 built with:
 
 - [Modal](https://modal.com) - Cloud sandbox infrastructure
-- [Daytona](https://www.daytona.io) - Cloud development sandboxes
-- [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox) - Cloud sandbox infrastructure
-- [E2B](https://e2b.dev) - Cloud sandbox infrastructure
-- [Boat](https://boat.dev) - Cloud sandbox infrastructure
 - [Cloudflare Workers](https://workers.cloudflare.com) - Edge computing
 - [OpenCode](https://opencode.ai) - Coding agent runtime (built-in harness)
 - [Claude Agent SDK](https://docs.anthropic.com/en/docs/agent-sdk) - Coding agent runtime (Claude

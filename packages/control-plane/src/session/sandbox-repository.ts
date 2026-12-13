@@ -495,9 +495,9 @@ export class SandboxRepository {
    * nothing authoritative is on the row yet.
    *
    * A fresh spawn clears the column, so its report lands. A restore seeds the
-   * snapshot's version first, so a report is ignored: Vercel exports the *current*
-   * SANDBOX_VERSION into every sandbox it starts, including ones restored from an
-   * old snapshot, and trusting that would hand a stale filesystem a clean bill of
+   * snapshot's version first, so a report is ignored: a provider that exports the
+   * *current* SANDBOX_VERSION into every sandbox it starts, including ones restored
+   * from an old snapshot, would otherwise hand a stale filesystem a clean bill of
    * health.
    */
   recordReportedSandboxRuntimeVersion(runtimeVersion: string | null): void {

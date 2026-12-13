@@ -65,8 +65,7 @@ TUNNEL_ENV_FILE_PATH = str(workspace_root() / ".tunnels.env")
 # for. The manager's write can land before the entrypoint starts (it only
 # needs the container agent, not the supervisor), so the entrypoint's stale
 # cleanup keeps a file whose value matches its own SANDBOX_ID and clears
-# everything else (snapshot/image leftovers with dead URLs). Mirrored as a
-# string literal in the Vercel provider (control-plane).
+# everything else (snapshot/image leftovers with dead URLs).
 TUNNEL_ENV_SANDBOX_ID_KEY = "TUNNEL_SANDBOX_ID"
 
 # Comma-separated tunnel ports the manager will resolve. Read by the entrypoint
@@ -78,10 +77,10 @@ EXPECTED_TUNNEL_PORTS_ENV_VAR = "EXPECTED_TUNNEL_PORTS"
 IMAGE_BUILD_EXECUTION_TIMEOUT_ENV_VAR = "OI_IMAGE_BUILD_EXECUTION_TIMEOUT_SECONDS"
 
 # Path of a file the supervisor creates once a session boot has completed
-# (checkout synced, setup run, harness up). Set by a provider that restarts the
-# runtime on the same disk (Boat's launcher), so its next start can tell a
+# (checkout synced, setup run, harness up). Set by a host that restarts the
+# runtime on the same disk (the local host), so its next start can tell a
 # completed first boot, which resumes in restored mode, from one that was
-# interrupted, which boots fresh again. Unset on every other provider.
+# interrupted, which boots fresh again. Unset on Modal.
 BOOT_COMPLETE_MARKER_ENV_VAR = "OI_BOOT_COMPLETE_MARKER"
 
 # Boot events appended by the supervisor (which has no control-plane event
@@ -97,9 +96,9 @@ CLAUDE_HARNESS_FILE_PATH = str(scratch_dir() / "oi-claude-harness.json")
 
 # Runtime state that must outlive a boot of the same disk: the harness session
 # id and the repository manifest, which carries the session-start commits the
-# first boot discovered. By default it lives in the temp directory, which every
-# provider that restores a filesystem snapshot keeps. A provider that drops
-# /tmp between boots (Boat) points this at a persisted directory instead.
+# first boot discovered. By default it lives in the temp directory, which a
+# restored filesystem snapshot keeps. A host that does not keep /tmp between
+# boots (the local host) points this at a persisted directory instead.
 REPO_MANIFEST_FILE_NAME = "oi-repo-manifest.json"
 
 

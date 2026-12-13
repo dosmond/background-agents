@@ -115,10 +115,10 @@ Assistant messages render explicitly closed Mermaid fences. CommonMark parser ev
 completion, including fences in lists and blockquotes; incomplete input remains readable code.
 
 Mermaid executes only in an opaque-origin iframe, not in the authenticated application document.
-`npm run dev`, `npm run build`, and `npm run build:cloudflare` generate the self-contained
-`public/mermaid-renderer.html` asset. Use these commands rather than invoking `next build` directly.
-The asset is generated, not checked in, and is copied with the other public assets by both Next.js
-and OpenNext. Next.js also sends a sandbox CSP header for direct navigation to the asset.
+`npm run dev` and `npm run build` generate the self-contained `public/mermaid-renderer.html` asset.
+Use these commands rather than invoking `next build` directly. The asset is generated, not checked
+in, and is copied with the other public assets by Next.js. Next.js also sends a sandbox CSP header
+for direct navigation to the asset.
 
 The generated document's hash-based CSP permits only its trusted renderer bundle, inline styling,
 and data images. External resources and connections are blocked during parsing, measurement, and

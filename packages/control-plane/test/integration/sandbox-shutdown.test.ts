@@ -813,7 +813,7 @@ describe("sandbox graceful shutdown wiring", () => {
       durableState.storage.sql.exec(
         `UPDATE sandbox
          SET modal_object_id = ?, runtime_version = ?, last_activity = ?, last_heartbeat = ?`,
-        "vercel-session-1",
+        "vm-session-1",
         "v62-legacy-runtime",
         now - 11 * 60_000,
         now - 10_000
@@ -823,7 +823,7 @@ describe("sandbox graceful shutdown wiring", () => {
     const calls = await runInSessionDO(stub, async (instance, durableState) => {
       const calls: string[] = [];
       const provider: SandboxProvider = {
-        name: "vercel",
+        name: "modal-vm",
         capabilities: {
           supportsSandboxTimeout: true,
           supportsSnapshots: true,
@@ -839,7 +839,7 @@ describe("sandbox graceful shutdown wiring", () => {
           calls.push("snapshot");
           return {
             success: true as const,
-            imageId: "legacy-vercel-snapshot",
+            imageId: "legacy-vm-snapshot",
             sourceStopped: true,
           };
         },
@@ -847,7 +847,7 @@ describe("sandbox graceful shutdown wiring", () => {
           const [row] = durableState.storage.sql
             .exec("SELECT snapshot_image_id FROM sandbox")
             .toArray() as Array<{ snapshot_image_id: string | null }>;
-          expect(row?.snapshot_image_id).toBe("legacy-vercel-snapshot");
+          expect(row?.snapshot_image_id).toBe("legacy-vm-snapshot");
           calls.push("stop");
           return { success: true };
         },
@@ -915,7 +915,7 @@ describe("sandbox graceful shutdown wiring", () => {
         stub,
         "SELECT snapshot_image_id FROM sandbox"
       )
-    ).toEqual([{ snapshot_image_id: "legacy-vercel-snapshot" }]);
+    ).toEqual([{ snapshot_image_id: "legacy-vm-snapshot" }]);
   });
 
   it("holds queued work until a versioned runtime acknowledges its sandbox generation", async () => {

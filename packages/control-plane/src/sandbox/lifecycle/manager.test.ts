@@ -469,7 +469,7 @@ describe("status writes after a provider await (COL-99)", () => {
 
   it("leaves a sandbox whose bridge attached during the provider call booting when the call then fails", async () => {
     // The bridge now connects ahead of its boot, so a provider error that
-    // lands after attach (E2B's process-start check, a slow restore response)
+    // lands after attach (a slow restore response)
     // describes a sandbox that is demonstrably alive. The row moved to
     // `connecting` at attach; the attempt must neither fail it nor count it.
     const sandbox = createMockSandbox({ status: "failed" });

@@ -6,7 +6,6 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - ".env.example"
       - ".github/workflows/ci.yml"
       - ".github/workflows/terraform-cloudflare.yml"
       - ".nvmrc"
@@ -19,11 +18,9 @@ on:
       - "packages/control-plane/**"
       - "packages/github-bot/**"
       - "packages/linear-bot/**"
-      - "packages/mcp-server/**"
       - "packages/preview/**"
       - "packages/sandbox-runtime/**"
       - "packages/sandbox-images/**"
-      - "packages/vercel-infra/**"
       - "packages/shared/**"
       - "packages/slack-bot/**"
       - "packages/web/**"
@@ -38,19 +35,10 @@ on:
       - ".github/workflows/terraform-*.yml"
       - ".github/workflows/deploy-cloudflare.yml"
       - ".github/workflows/deploy-production.yml"
-      - ".github/workflows/deploy-staging.yml"
       - "vitest.config.ts"
       - "!**/*.md"
-      # Keep README translation checks active for documentation-only changes.
-      - "README.md"
-      - "README.zh-CN.md"
       - "packages/sandbox-runtime/src/**"
       - "packages/sandbox-images/**"
-      # Re-included after the exclusion above, which later patterns override: a
-      # unit test holds this document's quick start to the required variables.
-      - "docs/CONTROL_PLANE_CONTAINER.md"
-      # Re-include docs content and its package README after the Markdown exclusion.
-      - "packages/docs/**"
   workflow_dispatch:
 
 permissions:
@@ -92,9 +80,6 @@ jobs:
       - name: Check Prettier formatting
         run: npm run format:check
 
-      - name: Check SQL portability
-        run: npm run lint:sql-portability
-
       - name: TypeCheck all packages
         run: npm run typecheck
 
@@ -105,14 +90,11 @@ jobs:
       - name: Test repository scripts
         run: |
           npm run test:lint-complexity
-          npm run test:lint-sql-portability
           npm run test:rbac-bootstrap-owner
           npm run test:user-merge-cli
           npm run test:cf-logs-cli
           npm run test:cloudflare-deploy
-          npm run test:base-snapshot-retention
           npm run test:node-version-workflow-contract
-          npm run test:readme-translations
 
   test:
     name: Test (changed packages)
@@ -157,8 +139,6 @@ jobs:
             has '^(packages/control-plane/|terraform/d1/migrations/)' && echo control_plane=true
             has '^packages/web/' && echo web=true
             has '^packages/(github|slack|linear)-bot/' && echo bots=true
-            has '^packages/(mcp-server|control-plane)/' && echo mcp=true
-            has '^packages/docs/' && echo docs=true
             has '^apps/desktop/' && echo desktop=true
             has '^apps/mobile/' && echo mobile=true
             [ "$all" = true ] && echo shared=true
@@ -195,14 +175,6 @@ jobs:
           npm test -w @open-inspect/github-bot
           npm test -w @open-inspect/slack-bot
           npm test -w @open-inspect/linear-bot
-
-      - name: Test MCP server
-        if: steps.suites.outputs.mcp == 'true'
-        run: npm test -w @open-inspect/mcp-server
-
-      - name: Test docs
-        if: steps.suites.outputs.docs == 'true'
-        run: npm test -w @open-inspect/docs
 
       - name: Test desktop app
         if: steps.suites.outputs.desktop == 'true'

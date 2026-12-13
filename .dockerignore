@@ -1,5 +1,5 @@
-# The control-plane image builds from the repository root; only what it
-# needs enters the build context.
+# packages/control-plane/Dockerfile.test builds from the repository root;
+# only what it needs enters the build context.
 *
 !package.json
 !package-lock.json

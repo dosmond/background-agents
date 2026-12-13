@@ -6,21 +6,19 @@ configuration are deployed by [`scripts/cloudflare-deploy`](../scripts/cloudflar
 with Wrangler, as Cloudflare
 [recommends for Workers with Durable Objects](https://developers.cloudflare.com/workers/platform/infrastructure-as-code/#considerations-with-durable-objects).
 
-| Terraform (provisioning)                                                                                                                                                     | Cloudflare deploy (code)                                                                                                                                                                  |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1 database, KV namespaces, R2 bucket, Queues, Worker scripts (no code), Vercel projects, sandbox artifacts (Modal, Daytona, E2B, Boat, Vercel snapshots), generated secrets | Worker versions and deployments, bindings, vars and secrets, crons, queue consumers, Durable Object and D1 migrations, the Cloudflare web Worker and its custom domain, Boat base pruning |
+| Terraform (provisioning)                                                                                                                     | Cloudflare deploy (code)                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| D1 database, KV namespaces, R2 bucket, Queues, Worker scripts (no code), Vercel projects, the Modal app and sandbox image, generated secrets | Worker versions and deployments, bindings, vars and secrets, crons, queue consumers, Durable Object and D1 migrations |
 
 ## Architecture Overview
 
 The infrastructure spans multiple cloud providers:
 
-| Provider       | Resources                                            | Terraform Support                   |
-| -------------- | ---------------------------------------------------- | ----------------------------------- |
-| **Cloudflare** | Workers, KV Namespaces, Durable Objects, D1 Database | Native provider                     |
-| **Vercel**     | Next.js Web App, optional sandbox sessions           | Native provider + Sandbox API calls |
-| **Modal**      | Optional sandbox infrastructure                      | CLI wrapper (no provider exists)    |
-| **Daytona**    | Optional sandbox snapshots                           | REST API wrapper                    |
-| **Boat**       | Optional sandbox snapshots                           | REST API wrapper                    |
+| Provider       | Resources                                            | Terraform Support                |
+| -------------- | ---------------------------------------------------- | -------------------------------- |
+| **Cloudflare** | Workers, KV Namespaces, Durable Objects, D1 Database | Native provider                  |
+| **Vercel**     | Next.js Web App                                      | Native provider                  |
+| **Modal**      | Sandbox infrastructure                               | CLI wrapper (no provider exists) |
 
 ## Directory Structure
 
@@ -32,23 +30,18 @@ terraform/
 ├── modules/
 │   └── cloudflare-environment/  # One Cloudflare environment (split by concern)
 ├── environments/
-│   ├── production/              # Cloudflare production root (state: production/terraform.tfstate)
-│   ├── staging/                 # Cloudflare staging root (state: staging/terraform.tfstate)
-│   ├── aws-staging/             # AWS staging root module
-│   └── aws-production/          # AWS production root module
+│   └── production/              # Cloudflare production root (state: production/terraform.tfstate)
 └── README.md                    # This file
 ```
 
-Both Cloudflare roots call the shared
-[cloudflare-environment module](modules/cloudflare-environment/), which is split across `.tf` files
-loaded together. The roots only fix the state location, configure providers and pass their inputs
-through, so their `variables.tf` files are identical to the module's (a contract test enforces
-this). See [variables.tf](environments/production/variables.tf) for inputs,
-[outputs.tf](environments/production/outputs.tf) for outputs,
+The production root calls the [cloudflare-environment module](modules/cloudflare-environment/),
+which is split across `.tf` files loaded together. The root only fixes the state location,
+configures providers and passes its inputs through, so its `variables.tf` is identical to the
+module's (a contract test enforces this). See [variables.tf](environments/production/variables.tf)
+for inputs, [outputs.tf](environments/production/outputs.tf) for outputs,
 [terraform.tfvars.example](environments/production/terraform.tfvars.example) for Terraform
 configuration, and [deploy.env.example](../scripts/cloudflare-deploy/deploy.env.example) for Worker
-configuration. For AWS deployment instructions, see [AWS staging](environments/aws-staging/) and
-[AWS production](environments/aws-production/).
+configuration.
 
 ## Prerequisites
 
@@ -90,11 +83,6 @@ node --version  # must print v24 or newer
 
 1. **Create API Token** at [Vercel Account Settings](https://vercel.com/account/tokens)
 2. **Note your Team ID** (found in team settings URL)
-3. If using `sandbox_provider = "vercel"`, also note the Project ID for the Vercel project that will
-   own sandbox sessions.
-4. Terraform builds an immutable Vercel base-runtime snapshot from the local checkout and passes a
-   deterministic snapshot name into the control-plane Worker. `VERCEL_BASE_SNAPSHOT_ID` is only
-   needed as a manual override.
 
 ### 4. Modal Setup
 
@@ -143,8 +131,7 @@ deployed bot token if Slack issued a replacement before deploying this version.
 
 ## Quick Start
 
-The commands below name the production root, `terraform/environments/production`. For staging, use
-`terraform/environments/staging` in every command, including the `terraform output` ones.
+The commands below name the production root, `terraform/environments/production`.
 
 ### 1. Configure Variables
 
@@ -216,42 +203,32 @@ binding in one upload.
 
 ## CI/CD Pipeline
 
-Production uses two workflows and staging one:
+Production uses two workflows:
 
-| Workflow                   | Trigger                                                                                                                                                             | Action                                                        |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `terraform-production.yml` | PR or push to `main` touching `terraform/**` (not D1 migrations) or the sandbox packages                                                                            | `terraform plan` with PR comment; `terraform apply` on `main` |
-| `deploy-production.yml`    | Push to `main` touching the Worker, web or shared packages, D1 migrations or the deploy script; and after every completed Terraform run on `main`                   | `scripts/cloudflare-deploy/deploy.mjs`                        |
-| `deploy-staging.yml`       | A pull request to `main` touching the same paths, or a manual run from `main`, once a reviewer approves the `staging` Environment (opt-in; see [Staging](#staging)) | staging `terraform apply`, then the same deploy               |
+| Workflow                   | Trigger                                                                                                                                           | Action                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `terraform-production.yml` | PR or push to `main` touching `terraform/**` (not D1 migrations) or the sandbox packages                                                          | `terraform plan` with PR comment; `terraform apply` on `main` |
+| `deploy-production.yml`    | Push to `main` touching the Worker, web or shared packages, D1 migrations or the deploy script; and after every completed Terraform run on `main` | `scripts/cloudflare-deploy/deploy.mjs`                        |
 
-A push that Terraform will apply for is deployed after the apply finishes, so a new queue, KV
-namespace or sandbox snapshot exists before the code that uses it: the deploy gate waits for the
-Terraform run for that commit, and the deploy then runs when that run's apply succeeds. A Vercel
-sandbox snapshot also hashes the control-plane and shared sources and `package-lock.json`, so those
-trigger the Terraform workflow too, but they count as provisioning only when `SANDBOX_PROVIDER` is
-`vercel` (read from the `production` GitHub Environment on pushes). For any other provider a
-code-only push deploys immediately. If the Terraform run never starts (GitHub evaluates `paths`
-filters for at most 300 changed files, and a forced push has no usable base), the gate deploys after
-a short wait instead of leaving the commit undeployed. The path lists live in
+A push that Terraform will apply for is deployed after the apply finishes, so a new queue or KV
+namespace exists before the code that uses it: the deploy gate waits for the Terraform run for that
+commit, and the deploy then runs when that run's apply succeeds. A code-only push deploys
+immediately. If the Terraform run never starts (GitHub evaluates `paths` filters for at most 300
+changed files, and a forced push has no usable base), the gate deploys after a short wait instead of
+leaving the commit undeployed. The path lists live in
 [`scripts/cloudflare-deploy/changes.mjs`](../scripts/cloudflare-deploy/changes.mjs).
 
-Before binding the control plane to a sandbox artifact (Daytona, E2B, Boat or a managed Vercel
-snapshot), the deploy checks with the provider that the artifact Terraform builds for this commit
-exists and is ready, and stops with "run Terraform first" otherwise.
-
 Known limits: workflows are serialized per environment but not ordered. If a push that needs
-provisioning is still applying when a later push merges, the later deploy may bind artifacts that
-earlier apply has not finished (the artifact check stops it), and a Terraform completion for an
-older commit can redeploy that commit over a newer one until the next push. A pending Terraform run
-replaced by a newer one compares only against its own base commit. Run `workflow_dispatch` on
-`terraform-<environment>` and then `deploy-<environment>` to reconcile.
+provisioning is still applying when a later push merges, the later deploy may bind resources that
+earlier apply has not finished, and a Terraform completion for an older commit can redeploy that
+commit over a newer one until the next push. A pending Terraform run replaced by a newer one
+compares only against its own base commit. Run `workflow_dispatch` on `terraform-<environment>` and
+then `deploy-<environment>` to reconcile.
 
 Production applies and deploys in the `production` GitHub Environment, and PR plans use
 repository-level settings, as before. Do not add required reviewers to `production`: Terraform and
 the deploy are meant to run on merge, merging is the approval, and reviewers would hold every
-production job (the change check, apply, deploy gate and deploy) for manual approval. Staging is not
-deployed from pushes to `main`: a pull request deploys to it, after approval, so a change can be
-tried there first (see [Staging](#staging)).
+production job (the change check, apply, deploy gate and deploy) for manual approval.
 
 ### One-time setup
 
@@ -263,11 +240,10 @@ exist first:
    deployment already has it) and the `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` secrets.
    Production reads these at repository level: its secret check runs without the Environment, and a
    push whose secrets are missing skips the apply.
-2. **The GitHub Environments.** `production` (no required reviewers) and, for staging, `staging`.
-   The settings each one needs are listed below.
+2. **The GitHub Environment.** `production` (no required reviewers). The settings it needs are
+   listed below.
 3. **Once per environment, locally, to copy the generated secrets.** The sync script reads
-   `terraform output`, so the root must be initialized against that environment's backend (staging's
-   state exists only after its first apply):
+   `terraform output`, so the root must be initialized against that environment's backend:
 
    ```bash
    cd terraform/environments/<environment>
@@ -324,16 +300,11 @@ R2_ACCESS_KEY_ID
 R2_SECRET_ACCESS_KEY
 R2_MEDIA_LOCATION # Optional; defaults to ENAM
 R2_MEDIA_BUCKET_NAME # Optional; name of the Terraform-created media bucket (import an existing one first)
-WEB_PLATFORM # Optional; defaults to vercel
 
-# Vercel web app (only if WEB_PLATFORM=vercel)
+# Vercel web app
 VERCEL_API_TOKEN
 VERCEL_TEAM_ID
 VERCEL_PROJECT_ID
-
-# Documentation site (packages/docs)
-DOCS_SITE_ENABLED # Optional; defaults to false, which destroys a provisioned docs project
-DOCS_CUSTOM_DOMAIN # Optional; empty serves the vercel.app URL only
 
 # Modal
 MODAL_TOKEN_ID
@@ -344,33 +315,10 @@ MODAL_ENVIRONMENT_WEB_SUFFIX # Optional; lowercase letters, digits, dashes; empt
 MODAL_API_SECRET
 
 # Sandbox provider
-SANDBOX_PROVIDER
+SANDBOX_PROVIDER # Optional; modal (default) or modal-vm
 SANDBOX_INACTIVITY_TIMEOUT_MS # Optional; defaults to 600000
 SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS # Optional; defaults to 120000, minimum 60000
 SANDBOX_BOOT_TIMEOUT_MS       # Optional; defaults to 1800000, must exceed 240000
-
-# Daytona (only if SANDBOX_PROVIDER=daytona)
-DAYTONA_API_URL
-DAYTONA_API_KEY
-DAYTONA_BASE_SNAPSHOT            # Prefix for the Terraform-managed base snapshot
-DAYTONA_BASE_SNAPSHOT_MEMORY_GIB # Optional; defaults to 2
-DAYTONA_TARGET # Optional
-
-# Vercel Sandboxes (only if SANDBOX_PROVIDER=vercel)
-VERCEL_SANDBOX_TOKEN
-VERCEL_SANDBOX_PROJECT_ID
-VERCEL_SANDBOX_TEAM_ID # Optional
-VERCEL_BASE_SNAPSHOT_ID # Optional manual fallback; skips Terraform-managed snapshot builds
-VERCEL_SANDBOX_RUNTIME # Optional; defaults to node24
-VERCEL_SNAPSHOT_EXPIRATION_MS # Optional; defaults to 0
-
-# Boat (only if SANDBOX_PROVIDER=boat)
-BOAT_API_KEY
-BOAT_BASE_SNAPSHOT # Prefix for the Terraform-managed saved snapshot
-BOAT_API_URL       # Optional; defaults to https://boat.dev/api/v1
-BOAT_ORG           # Optional organization wallet
-BOAT_SANDBOX_TYPE  # Optional; defaults to default
-VERCEL_SANDBOX_API_BASE_URL # Optional advanced Vercel Sandbox API base URL override
 
 # Optional GitHub sign-in pair (set both or neither)
 GH_OAUTH_CLIENT_ID
@@ -423,9 +371,6 @@ IMAGE_CALLBACK_TOKEN_PEPPER
 # First deploy only (see "Durable Objects" below)
 ENABLE_SERVICE_BINDINGS # Optional; defaults to true
 
-# Staging pull-request deploys (see "Staging")
-CLOUDFLARE_STAGING_ENABLED # Repository variable; "true" enables deploy-staging.yml
-
 # Branding
 APP_NAME # Optional; defaults to Open-Inspect
 APP_ICON_URL
@@ -450,17 +395,17 @@ locations, independently of the web functions and session objects.
 
 Two settings let you reduce distance along this path without changing the defaults:
 
-| Setting                                                  | Actions repository variable | Default | Scope                                       |
-| -------------------------------------------------------- | --------------------------- | ------- | ------------------------------------------- |
-| Terraform input `web_serverless_region`                  | `WEB_SERVERLESS_REGION`     | `iad1`  | Vercel web project functions only, not docs |
-| Deploy setting `SESSION_DO_LOCATION_HINT` (`deploy.env`) | `SESSION_DO_LOCATION_HINT`  | `""`    | New session Durable Objects                 |
+| Setting                                                  | Actions repository variable | Default | Scope                             |
+| -------------------------------------------------------- | --------------------------- | ------- | --------------------------------- |
+| Terraform input `web_serverless_region`                  | `WEB_SERVERLESS_REGION`     | `iad1`  | Vercel web project functions only |
+| Deploy setting `SESSION_DO_LOCATION_HINT` (`deploy.env`) | `SESSION_DO_LOCATION_HINT`  | `""`    | New session Durable Objects       |
 
 Set these in `terraform.tfvars` and `deploy.env`, or use the Actions repository variables for CI
 deployments. Choose a supported Vercel region near your users and D1's primary, balancing distance
-to each. The web region must match `^[a-z]{3}[0-9]$`; it has no effect when
-`web_platform = "cloudflare"`. Choose the session hint for D1's region: `wnam`, `enam`, `sam`,
-`weur`, `eeur`, `apac`, `apac-ne`, `apac-se`, `oc`, `afr`, or `me`. Prefer `apac` for general
-Asia-Pacific placement; use `apac-ne` or `apac-se` for the northeast or southeast subregion. See
+to each. The web region must match `^[a-z]{3}[0-9]$`. Choose the session hint for D1's region:
+`wnam`, `enam`, `sam`, `weur`, `eeur`, `apac`, `apac-ne`, `apac-se`, `oc`, `afr`, or `me`. Prefer
+`apac` for general Asia-Pacific placement; use `apac-ne` or `apac-se` for the northeast or southeast
+subregion. See
 [Cloudflare's location hints](https://developers.cloudflare.com/durable-objects/reference/data-location/#provide-a-location-hint).
 An empty hint preserves automatic placement. Terraform and the deploy reject invalid values; if an
 invalid hint reaches the Worker outside Terraform, it logs a warning and ignores it rather than
@@ -585,7 +530,6 @@ curl https://open-inspect-control-plane-prod.<subdomain>.workers.dev/health
 # Manual form: https://<workspace>[-<modal_environment_web_suffix>]--open-inspect-api-health.modal.run
 MODAL_WORKSPACE_SLUG="<workspace>" # or "<workspace>-<modal_environment_web_suffix>"
 curl https://${MODAL_WORKSPACE_SLUG}--open-inspect-api-health.modal.run
-# Daytona, Vercel, E2B and Boat use their provider APIs directly, so there is no Open-Inspect shim health URL.
 
 # 3. Verify the web deployment
 curl -I "$(terraform -chdir=terraform/environments/production output -raw web_app_url)"
@@ -633,88 +577,6 @@ Workers are deployed by `scripts/cloudflare-deploy/deploy.mjs`, not Terraform.
    - `Queues: Edit`
    - `Workers Routes: Edit` if you manage routes/custom domains through Terraform
 
-## Staging
-
-[environments/staging](environments/staging/) is the same module with its own state
-(`staging/terraform.tfstate`). Give it its own `deployment_name` (and `DEPLOYMENT_NAME` for the
-deploy) so every resource name differs from production's, then initialize, apply and deploy it as in
-the quick start, using `terraform/environments/staging` in place of the production root.
-
-In CI, `deploy-staging.yml` deploys a pull request to staging when it is opened or pushed to, once a
-reviewer approves the run, so a change can be tried on staging before it merges and reaches
-production. It applies `terraform/environments/staging`, then runs the same Worker deploy as
-production, from the pull request's head commit.
-
-It can also be run by hand: **Actions → Deploy Staging → Run workflow**, branch `main`. That deploys
-`main`, which is how to bring up a brand-new staging environment without a pull request, or put
-staging back on `main` after trying a pull request. It waits for the same approval. A manual run
-from any other branch is skipped, so the workflow that holds the staging secrets always comes from
-`main`; to try a branch, open a pull request.
-
-The approval is the `staging` GitHub Environment's: every run waits at its required reviewers, and
-no staging secret is released until one approves. To enable it:
-
-1. Create the `staging` GitHub Environment first, holding the staging values (see below), with
-   **required reviewers**, and consider **Prevent self-review** so whoever pushed needs a second
-   person to approve. This is mandatory, not optional: see the warning below. Do it before the next
-   step, because GitHub creates a missing Environment with no protection rules, and the variable
-   below starts runs immediately.
-2. Set the repository variable `CLOUDFLARE_STAGING_ENABLED=true`. This also turns staging on for
-   pull requests from forks.
-3. If the staging environment enables Slack or Linear, set `ENABLE_SERVICE_BINDINGS=false` as a
-   variable on the `staging` Environment for the first successful deploy, then `true` for the next:
-   the control plane binds a bot that has no code yet. The workflow does not read a local
-   `deploy.env`.
-4. After the first run provisions the environment, copy its Terraform-generated secrets with
-   `node scripts/cloudflare-deploy/sync-generated-secrets.mjs --environment staging`, then re-run
-   the workflow (and approve it again). Until then the first deploy stops at "These
-   Terraform-generated secrets are not in the environment".
-
-Things to know:
-
-- Pull requests from forks run too. The workflow uses `pull_request_target`, because a plain
-  `pull_request` run from a fork gets no secrets even after approval. Drafts wait until they are
-  marked ready for review. Only changes under the paths in `STAGING_PATHS`
-  (`scripts/cloudflare-deploy/changes.mjs`) run it.
-- The commit deployed is the pull request's head commit, pinned when the event fired, so a later
-  push is a new run and needs a new approval.
-- All pull requests share one staging environment. Runs are serialized, but there is no lock: the
-  last approved run wins, and staging keeps the last deployed pull request after it merges until the
-  next one is approved.
-- The workflow file comes from `main`, so a pull request cannot edit it to skip the Environment; a
-  change to `deploy-staging.yml` takes effect only after it merges.
-- It runs with no npm or uv cache, because a `pull_request_target` run saves caches under `main`'s
-  scope, where a fork could plant one that production's workflows would restore.
-- Environment deployment-branch rules cannot restrict these runs, because their ref is the base
-  branch, not the pull request.
-
-> **The approval is the only gate.** After a reviewer approves, the pull request's code runs with
-> the `staging` Environment's secrets: its Terraform files and external data sources, deploy
-> scripts, `package.json` and lockfile (npm lifecycle scripts) and the Modal deploy. Without
-> required reviewers on `staging`, any fork's code would run with those secrets as soon as a pull
-> request opens. Approving means having read the whole diff, dependency changes included.
-> Credentials `staging` inherits from repository-level settings (the Cloudflare token and Modal
-> tokens, if you keep them there) are readable by that code, so give `staging` its own where you
-> can. A Cloudflare token covers the whole account, so staging's token can still reach production's
-> resources when both share an account; a separate Cloudflare account for staging removes that.
-
-**In CI, anything the `staging` GitHub Environment does not set falls back to the repository-level
-value, which is production's.** A staging Environment that misses `DEPLOYMENT_NAME` would plan,
-apply and deploy onto production's Workers, KV namespaces and D1 database whenever both share a
-Cloudflare account. Set at least these on the `staging` Environment, and give it its own credentials
-wherever production's would be wrong for staging (OAuth apps and their callback URLs, GitHub App,
-bot tokens, allowlists):
-
-- `DEPLOYMENT_NAME` (every resource name derives from it) and `R2_MEDIA_BUCKET_NAME` if production
-  sets one.
-- With Modal: its own `MODAL_ENVIRONMENT` and `MODAL_ENVIRONMENT_WEB_SUFFIX`. Both environments
-  deploy the same `open-inspect` app and `internal-api` secret into a Modal environment, so sharing
-  one makes staging's apply replace the secret's `ALLOWED_CONTROL_PLANE_HOSTS` with only staging's
-  control-plane host, and production's apply does not restore it.
-- With Daytona, E2B or Boat: a unique `DAYTONA_BASE_SNAPSHOT`, `E2B_TEMPLATE_ID` or
-  `BOAT_BASE_SNAPSHOT` prefix per deployment (Boat pruning deletes other bases under a shared
-  prefix).
-
 ## Upgrading from a single Terraform apply
 
 Earlier releases built and uploaded every Worker from one `terraform apply` of
@@ -736,8 +598,7 @@ Earlier releases built and uploaded every Worker from one `terraform apply` of
   them in `terraform.tfvars` only produces "undeclared variable" warnings; move them to `deploy.env`
   under the names in [deploy.env.example](../scripts/cloudflare-deploy/deploy.env.example), and run
   the deploy after each apply.
-- **Outputs.** `terraform output` names are unchanged. For `web_platform = "cloudflare"`,
-  `web_app_url` reports the workers.dev URL; the deploy serves `CLOUDFLARE_CUSTOM_DOMAIN` when set.
+- **Outputs.** `terraform output` names are unchanged.
 
 ## Security Considerations
 

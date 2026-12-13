@@ -80,8 +80,7 @@ before editing anything.
    Anthropic, and Mistral models, every Vertex request carries the user's labels, and any other
    model rejects them. Also update `VERTEX_MODEL_IDS` in
    `packages/sandbox-runtime/src/sandbox_runtime/vertex_provider.py` (a test compares it to the
-   catalog), `docs/AVAILABLE_MODELS.md`, `choosing-a-model.mdx`, and
-   `packages/docs/content/docs/models/google-vertex.mdx`.
+   catalog) and `docs/AVAILABLE_MODELS.md`.
 3. **First-party providers (`anthropic`, `openai`, `xai`) are always added** when the model is
    generally available. Pick the name and description in the voice of the neighbouring entries.
 4. **Reasoning efforts**
@@ -146,10 +145,8 @@ CI.
 4. `packages/sandbox-runtime/tests/fixtures/opencode-gateway-efforts.json`: for a new `opencode/*`
    or `opencode-go/*` model that has efforts, add its ID and effort list. A test compares the file
    to the catalog.
-5. `docs/AVAILABLE_MODELS.md` and `packages/docs/content/docs/models/choosing-a-model.mdx`: add a
-   row in catalog order to the provider table. For `google-vertex`, also add the model to the table
-   in `packages/docs/content/docs/models/google-vertex.mdx`. For a Codex-capable OpenAI model, also
-   add a row to the Codex effort table in `choosing-a-model.mdx`. Keep prettier's column alignment.
+5. `docs/AVAILABLE_MODELS.md`: add a row in catalog order to the provider table. Keep prettier's
+   column alignment.
 6. `packages/sandbox-runtime/tests/fixtures/reasoning-models.json`: optional. It is a frozen subset
    of models.dev used by the price tests. Add the model's entry only when a test needs its price or
    shape.
@@ -164,24 +161,22 @@ For every removed model, undo each of the steps above:
 1. `models.ts`: delete the entry and add or repoint its `retiredModelReplacement` mapping (rule 6).
 2. `models.test.ts`: drop the ID from the provider's list constant and add a case to the retired
    selection test showing the mapping, next to the existing `gpt-5.3-codex` case.
-3. `harnesses.test.ts`, `opencode-gateway-efforts.json`, `AVAILABLE_MODELS.md`, and
-   `choosing-a-model.mdx` (including the Codex effort table): delete the model's row or entry.
+3. `harnesses.test.ts`, `opencode-gateway-efforts.json`, and `AVAILABLE_MODELS.md`: delete the
+   model's row or entry.
 4. Search the repository for the removed ID, for example `git grep -n 'claude-sonnet-4-5'`. Fix any
    non-test reference that would now point at a model that is not in the catalog (docs examples such
-   as the `!model` flag in `docs/integrations/` and `packages/docs/content/docs/integrations/`).
-   Test fixtures that only use the ID as an opaque string may stay; anything that validates it
-   against the catalog must move to a model that is still in it. Leave the frozen
-   `reasoning-models.json` and migration SQL alone.
+   as the `!model` flag in `docs/integrations/`). Test fixtures that only use the ID as an opaque
+   string may stay; anything that validates it against the catalog must move to a model that is
+   still in it. Leave the frozen `reasoning-models.json` and migration SQL alone.
 5. `CHANGELOG.md`: say which models were removed and what they map to.
 
 ### Bumping the default
 
 1. Move `default: true` in `models.ts`. `DEFAULT_MODEL` and the exactly-one-default check follow.
-2. Update every place that names the default: the "deployment default model" sentence in
-   `packages/docs/content/docs/models/choosing-a-model.mdx`, and any hard-coded fallback in runtime
-   code. Find them with `git grep -n '<old default id>'` and `git grep -n 'DEFAULT_MODEL'`; for
-   example the `request.model || "..."` fallback in `packages/control-plane/src/sandbox/client.ts`.
-   Do not edit database migration SQL.
+2. Update every place that names the default, including any hard-coded fallback in runtime code.
+   Find them with `git grep -n '<old default id>'` and `git grep -n 'DEFAULT_MODEL'`; for example
+   the `request.model || "..."` fallback in `packages/control-plane/src/sandbox/client.ts`. Do not
+   edit database migration SQL.
 3. In the PR description, call out that this changes the model for every session, automation, and
    integration that has no explicit model.
 

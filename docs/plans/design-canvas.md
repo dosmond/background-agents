@@ -4,7 +4,7 @@
 
 Implemented on the branch `feat/design-canvas`; see
 [design-canvas-implementation.md](design-canvas-implementation.md) for what was verified and how.
-User documentation: `packages/docs/content/docs/sessions/design-canvas.mdx`.
+User documentation: [DESIGN_CANVAS.md](../DESIGN_CANVAS.md).
 
 ## Problem
 

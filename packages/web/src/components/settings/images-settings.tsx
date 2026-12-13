@@ -10,13 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { RefreshIcon } from "@/components/ui/icons";
-import {
-  DEFAULT_IMAGE_BUILD_ADMISSION_OPEN,
-  IMAGE_BUILDS_KEY,
-  formatReadyDetails,
-  parsePrimaryBuildSha,
-} from "@/lib/image-builds";
-import { REPO_IMAGES_UNSUPPORTED_MESSAGE, supportsRepoImages } from "@/lib/sandbox-provider";
+import { IMAGE_BUILDS_KEY, formatReadyDetails, parsePrimaryBuildSha } from "@/lib/image-builds";
 import { ImageBuildStatus } from "./image-build-status";
 import { browserApiFetch } from "@/lib/browser-api-fetch";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
@@ -27,24 +21,13 @@ import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorizat
 export function ImagesSettings() {
   const { hasPermission } = useCurrentUserAuthorization();
   const canManage = hasPermission("repositories.images.manage");
-  const repoImagesSupported = supportsRepoImages();
   const { repos, loading: reposLoading } = useRepos();
   const { data, error: feedError, isLoading: imagesLoading } = useImageBuilds();
   const [togglingRepos, setTogglingRepos] = useState<Set<string>>(new Set());
   const [triggeringRepos, setTriggeringRepos] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
 
-  if (!repoImagesSupported) {
-    return (
-      <div>
-        <h2 className="text-xl font-semibold text-foreground mb-1">Pre-Built Images</h2>
-        <p className="text-sm text-muted-foreground">{REPO_IMAGES_UNSUPPORTED_MESSAGE}.</p>
-      </div>
-    );
-  }
-
   const loading = reposLoading || imagesLoading;
-  const admissionOpen = data?.admission?.open ?? DEFAULT_IMAGE_BUILD_ADMISSION_OPEN;
 
   // Toggle state reads the persisted flags, not `units` — the units feed
   // resolves scopes through source control and can transiently drop a repo.
@@ -142,8 +125,6 @@ export function ImagesSettings() {
           when the default branch changes.
         </p>
 
-        {!admissionOpen && <PrebuildsPausedNotice />}
-
         {error && <ErrorBanner className="mb-4">{error}</ErrorBanner>}
 
         <div className="space-y-2">
@@ -191,9 +172,7 @@ export function ImagesSettings() {
                       variant="ghost"
                       size="icon"
                       onClick={() => handleTrigger(repo.owner, repo.name)}
-                      disabled={
-                        !isEnabled || !admissionOpen || isTriggering || image?.status === "building"
-                      }
+                      disabled={!isEnabled || isTriggering || image?.status === "building"}
                       title="Rebuild image"
                     >
                       <RefreshIcon className={`w-4 h-4 ${isTriggering ? "animate-spin" : ""}`} />
@@ -249,19 +228,5 @@ function ImagesSettingsSkeleton({ showRebuild }: { showRebuild: boolean }) {
         ))}
       </div>
     </div>
-  );
-}
-
-/**
- * A paused deployment still shows its toggles: they record intent an operator
- * can set before admission opens. It stops offering rebuilds, which would be
- * refused, and says why.
- */
-function PrebuildsPausedNotice() {
-  return (
-    <p className="text-sm text-muted-foreground mb-4" role="status">
-      Prebuilds are paused for this deployment. Existing images keep working; new builds start once
-      an operator enables them.
-    </p>
   );
 }

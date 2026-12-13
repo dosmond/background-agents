@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import test from "node:test";
 
 import {
   ConfigError,
   CONTROL_PLANE_CRONS,
   controlPlaneMigrations,
-  planWeb,
   planWorkers,
   readSettings,
   requiredKvTitles,
-  sandboxArtifactName,
   secretActions,
 } from "./config.mjs";
 
@@ -33,8 +30,6 @@ const BASE = Object.freeze({
   SLACK_SIGNING_SECRET: "signing",
 });
 
-const HASH = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
 function settings(overrides = {}) {
   return readSettings({ ...BASE, ...overrides });
 }
@@ -44,7 +39,6 @@ function resources(s, extra = {}) {
     kvIds: Object.fromEntries(requiredKvTitles(s).map((title) => [title, `id-${title}`])),
     d1DatabaseId: "d1-id",
     controlPlaneMigrationTag: null,
-    sandboxHash: HASH,
     ...extra,
   };
 }
@@ -209,35 +203,17 @@ test("only the enabled OAuth pairs reach the control plane", () => {
   );
 });
 
-test("a custom domain needs the Cloudflare web platform and a zone", () => {
-  rejects({ CLOUDFLARE_CUSTOM_DOMAIN: "app.example.com" }, /would be silently ignored/);
-  rejects(
-    {
-      CLOUDFLARE_CUSTOM_DOMAIN: "https://app.example.com",
-      WEB_PLATFORM: "cloudflare",
-      CLOUDFLARE_ZONE_ID: "z",
-    },
-    /bare hostname/
-  );
-});
-
 test("a Vercel custom domain becomes the control plane's web origin", () => {
-  const vars = worker(
-    plan({ WEB_PLATFORM: "vercel", VERCEL_CUSTOM_DOMAIN: "app.example.com" }),
-    "control-plane"
-  ).wrangler.vars;
+  const vars = worker(plan({ VERCEL_CUSTOM_DOMAIN: "app.example.com" }), "control-plane").wrangler
+    .vars;
   assert.equal(vars.WEB_APP_URL, "https://app.example.com");
-  const fallback = worker(plan({ WEB_PLATFORM: "vercel" }), "control-plane").wrangler.vars;
+  const fallback = worker(plan(), "control-plane").wrangler.vars;
   assert.equal(fallback.WEB_APP_URL, "https://open-inspect-acme.vercel.app");
 });
 
-test("a Vercel custom domain needs the Vercel web platform and a bare hostname", () => {
+test("a Vercel custom domain must be a bare hostname", () => {
   rejects(
-    { WEB_PLATFORM: "cloudflare", VERCEL_CUSTOM_DOMAIN: "app.example.com" },
-    /VERCEL_CUSTOM_DOMAIN .*silently ignored/
-  );
-  rejects(
-    { WEB_PLATFORM: "vercel", VERCEL_CUSTOM_DOMAIN: "https://app.example.com" },
+    { VERCEL_CUSTOM_DOMAIN: "https://app.example.com" },
     /VERCEL_CUSTOM_DOMAIN must be a bare hostname/
   );
 });
@@ -427,87 +403,12 @@ test("security secrets are validated", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Sandbox artifacts (named exactly as the Terraform modules name them)
+// Sandbox provider
 // ---------------------------------------------------------------------------
-
-test("Daytona binds the Terraform-built snapshot and keeps retained credentials", () => {
-  const vars = worker(
-    plan({
-      SANDBOX_PROVIDER: "daytona",
-      DAYTONA_API_URL: "https://app.daytona.io/api",
-      DAYTONA_API_KEY: "k",
-      DAYTONA_BASE_SNAPSHOT: "openinspect-base",
-    }),
-    "control-plane"
-  ).wrangler.vars;
-  assert.equal(vars.DAYTONA_BASE_SNAPSHOT, "openinspect-base-m2-0123456789abcdef");
-  const retained = worker(plan({ DAYTONA_API_URL: "u", DAYTONA_API_KEY: "k" }), "control-plane");
-  assert.equal(retained.wrangler.vars.DAYTONA_API_URL, "u");
-  assert.equal(retained.wrangler.vars.DAYTONA_BASE_SNAPSHOT, undefined);
-  assert.equal(secretActions(retained).upload.DAYTONA_API_KEY, "k");
-  rejects({ DAYTONA_API_KEY: "k" }, /DAYTONA_API_URL must be set whenever/);
-});
-
-test("Boat binds the snapshot named by boat-infra", () => {
-  const s = settings({
-    SANDBOX_PROVIDER: "boat",
-    BOAT_API_KEY: "b",
-    BOAT_BASE_SNAPSHOT: "open-inspect",
-  });
-  assert.equal(sandboxArtifactName(s, HASH), "open-inspect-0123456789abcdef");
-  rejects(
-    { SANDBOX_PROVIDER: "boat", BOAT_API_KEY: "b", BOAT_BASE_SNAPSHOT: "oi-img-x" },
-    /BOAT_BASE_SNAPSHOT/
-  );
-  rejects(
-    {
-      SANDBOX_PROVIDER: "boat",
-      BOAT_API_KEY: "b",
-      BOAT_BASE_SNAPSHOT: "x",
-      BOAT_SANDBOX_TYPE: "huge",
-    },
-    /BOAT_SANDBOX_TYPE/
-  );
-});
-
-test("E2B binds the template alias Terraform builds", () => {
-  const s = settings({
-    SANDBOX_PROVIDER: "e2b",
-    E2B_API_KEY: "e",
-    E2B_TEMPLATE_ID: "open-inspect-sandbox",
-  });
-  const expected = createHash("sha256").update(`${HASH}:2:4096`).digest("hex").slice(0, 16);
-  assert.equal(sandboxArtifactName(s, HASH), `open-inspect-sandbox-${expected}`);
-});
-
-test("Vercel binds the managed snapshot name or the manual override", () => {
-  const managed = worker(
-    plan({
-      SANDBOX_PROVIDER: "vercel",
-      VERCEL_SANDBOX_TOKEN: "t",
-      VERCEL_SANDBOX_PROJECT_ID: "prj",
-    }),
-    "control-plane"
-  ).wrangler.vars;
-  assert.equal(managed.VERCEL_BASE_SNAPSHOT_NAME, "openinspect-base-0123456789abcdef");
-  const manual = worker(
-    plan(
-      {
-        SANDBOX_PROVIDER: "vercel",
-        VERCEL_SANDBOX_TOKEN: "t",
-        VERCEL_SANDBOX_PROJECT_ID: "prj",
-        VERCEL_BASE_SNAPSHOT_ID: "snap",
-      },
-      { sandboxHash: null }
-    ),
-    "control-plane"
-  ).wrangler.vars;
-  assert.equal(manual.VERCEL_BASE_SNAPSHOT_ID, "snap");
-  assert.equal(manual.VERCEL_BASE_SNAPSHOT_NAME, undefined);
-});
 
 test("Modal requires its runtime credentials", () => {
   rejects({ MODAL_API_SECRET: "" }, /MODAL_API_SECRET must be set/);
+  rejects({ SANDBOX_PROVIDER: "daytona" }, /SANDBOX_PROVIDER must be one of modal, modal-vm/);
 });
 
 // ---------------------------------------------------------------------------
@@ -547,15 +448,6 @@ test("a control plane custom domain needs a zone and a bare hostname", () => {
     { CONTROL_PLANE_CUSTOM_DOMAIN: "https://api.example.com", CLOUDFLARE_ZONE_ID: "z" },
     /CONTROL_PLANE_CUSTOM_DOMAIN must be a bare hostname/
   );
-  rejects(
-    {
-      CONTROL_PLANE_CUSTOM_DOMAIN: "app.example.com",
-      CLOUDFLARE_CUSTOM_DOMAIN: "app.example.com",
-      WEB_PLATFORM: "cloudflare",
-      CLOUDFLARE_ZONE_ID: "z",
-    },
-    /must be different hostnames/
-  );
 });
 
 test("the control plane serves its custom domain and names it as its own URL", () => {
@@ -575,37 +467,6 @@ test("the control plane serves its custom domain and names it as its own URL", (
     plain.wrangler.vars.WORKER_URL,
     "https://open-inspect-control-plane-acme.acct.workers.dev"
   );
-});
-
-test("the web Worker is planned only for the Cloudflare platform", () => {
-  assert.equal(planWeb(settings()), null);
-  const web = planWeb(
-    settings({
-      WEB_PLATFORM: "cloudflare",
-      CLOUDFLARE_CUSTOM_DOMAIN: "app.example.com",
-      CLOUDFLARE_ZONE_ID: "zone",
-    })
-  );
-  assert.equal(web.wrangler.name, "open-inspect-web-acme");
-  assert.equal(web.wrangler.workers_dev, false);
-  assert.deepEqual(web.wrangler.routes, [
-    { pattern: "app.example.com", zone_id: "zone", custom_domain: true },
-  ]);
-  assert.deepEqual(web.wrangler.services, [
-    { binding: "CONTROL_PLANE_WORKER", service: "open-inspect-control-plane-acme" },
-  ]);
-  assert.equal(
-    web.wrangler.vars.NEXT_PUBLIC_WS_URL,
-    "wss://open-inspect-control-plane-acme.acct.workers.dev"
-  );
-  const actions = secretActions(web);
-  assert.deepEqual(actions.mustExist, ["SERVICE_AUTH_SECRET"]);
-  assert.ok(actions.remove.includes("NEXTAUTH_SECRET"));
-});
-
-test("Cloudflare web URLs reach the control plane", () => {
-  const vars = worker(plan({ WEB_PLATFORM: "cloudflare" }), "control-plane").wrangler.vars;
-  assert.equal(vars.WEB_APP_URL, "https://open-inspect-web-acme.acct.workers.dev");
 });
 
 test("every problem is reported at once", () => {

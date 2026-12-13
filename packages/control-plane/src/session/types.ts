@@ -188,7 +188,7 @@ const gitSyncStatusSchema = z.enum(["pending", "in_progress", "completed", "fail
 export const sandboxRowSchema = z.object({
   id: z.string(),
   modal_sandbox_id: z.string().nullable(), // Our generated sandbox ID
-  modal_object_id: z.string().nullable(), // Legacy column: provider object ID (Modal object ID or Daytona handle)
+  modal_object_id: z.string().nullable(), // Legacy column name: the provider object ID
   snapshot_id: z.string().nullable(),
   snapshot_image_id: z.string().nullable(), // Modal Image ID for filesystem snapshot restoration
   snapshot_runtime_version: z.string().nullable(), // SANDBOX_VERSION that produced snapshot_image_id

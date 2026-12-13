@@ -17,8 +17,8 @@ differs.
 3. **Launching.** When the session needs a sandbox, `LocalSandboxProvider` checks that the owner's
    computer checked in within `LOCAL_HOST_ONLINE_WINDOW_MS`. If it did not, the launch fails at once
    with a message asking the owner to open the desktop app. Otherwise it stores the sandbox
-   environment behind a single-use bootstrap token (as the EC2 provider does) and queues a launch
-   request in D1 (`local_sandbox_commands`) for that owner.
+   environment behind a single-use bootstrap token and queues a launch request in D1
+   (`local_sandbox_commands`) for that owner.
 4. **Collecting.** The desktop app calls `POST /local-host/check-in` every few seconds with the
    owner's personal access token, which needs `sessions.sandbox_access`: a check-in receives the
    session's environment, so the phone and command-line sign-ins are not given it. Each call marks

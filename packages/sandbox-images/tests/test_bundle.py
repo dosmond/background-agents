@@ -205,45 +205,9 @@ def test_one_hash_covers_payload_builder_and_deployment(checkout, source):
     assert plan_image(checkout, "modal")["buildHash"] != before
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        "package-lock.json",
-        "packages/control-plane/src/logger.ts",
-        "packages/control-plane/src/sandbox/request-deadline.ts",
-        "packages/shared/src/logger.ts",
-    ],
-)
-def test_vercel_transitive_build_inputs_are_covered(checkout, source):
-    before = plan_image(checkout, "vercel")["buildHash"]
-    path = checkout / source
-    path.write_text(path.read_text() + "\n")
-    assert plan_image(checkout, "vercel")["buildHash"] != before
-
-
-@pytest.mark.parametrize(
-    ("provider", "source"),
-    [
-        ("boat", "packages/boat-infra/launcher.sh"),
-        ("boat", "packages/boat-infra/build-template.py"),
-        ("boat", "terraform/modules/boat-infra/scripts/build-snapshot.sh"),
-        ("ec2", "packages/ec2-infra/launcher.sh"),
-        ("ec2", "packages/ec2-infra/exec-runtime.py"),
-        ("ec2", "packages/ec2-infra/openinspect-sandbox.service"),
-        ("ec2", "packages/ec2-infra/build-ami.py"),
-        ("ec2", "packages/ec2-infra/image_scripts.py"),
-    ],
-)
-def test_vm_provider_hash_covers_launcher_builder_and_deployment(checkout, provider, source):
-    before = plan_image(checkout, provider)["buildHash"]
-    path = checkout / source
-    path.write_text(path.read_text() + "\n")
-    assert plan_image(checkout, provider)["buildHash"] != before
-
-
 def test_pack_exports_runtime_requirements_from_uv_lock(checkout, tmp_path):
     lock = checkout / "packages/sandbox-runtime/uv.lock"
-    packed = pack_bundle(checkout, "e2b", tmp_path / "bundles")
+    packed = pack_bundle(checkout, "modal", tmp_path / "bundles")
     requirements = (packed.directory / "runtime-requirements.txt").read_text()
     pinned = re.search(r'name = "cryptography"\nversion = "([^"]+)"', lock.read_text())
     assert pinned
@@ -256,25 +220,25 @@ def test_pack_rejects_runtime_uv_lock_out_of_sync_with_pyproject(checkout, tmp_p
         pyproject.read_text().replace("dependencies = [", 'dependencies = [\n    "six",', 1)
     )
     with pytest.raises(subprocess.CalledProcessError):
-        pack_bundle(checkout, "e2b", tmp_path / "bundles")
+        pack_bundle(checkout, "modal", tmp_path / "bundles")
     assert not (tmp_path / "bundles").exists()
 
 
 def test_runtime_assets_are_packed_without_per_file_manifest(checkout, tmp_path):
     skill = "packages/sandbox-runtime/src/sandbox_runtime/skills/agent-browser/SKILL.md"
     (checkout / skill).write_text("updated skill")
-    packed = pack_bundle(checkout, "e2b", tmp_path / "bundles")
+    packed = pack_bundle(checkout, "modal", tmp_path / "bundles")
     assert (packed.directory / skill).read_text() == "updated skill"
     config = json.loads((packed.directory / "build-config.json").read_text())
     assert config == packed.plan
     assert set(config) == {"provider", "target", "runtimeVersion", "runtimeEnv", "buildHash"}
-    assert not (packed.directory / "packages/e2b-infra").exists()
+    assert not (packed.directory / "packages/modal-infra").exists()
 
 
 def test_each_caller_gets_a_fresh_context_without_reusing_extra_files(tmp_path):
-    first = pack_bundle(REPO_ROOT, "e2b", tmp_path)
+    first = pack_bundle(REPO_ROOT, "modal", tmp_path)
     (first.directory / ".env").write_text("must not leak")
-    second = pack_bundle(REPO_ROOT, "e2b", tmp_path)
+    second = pack_bundle(REPO_ROOT, "modal", tmp_path)
     assert first.directory != second.directory
     assert not (second.directory / ".env").exists()
 
@@ -282,7 +246,7 @@ def test_each_caller_gets_a_fresh_context_without_reusing_extra_files(tmp_path):
 def test_missing_payload_fails_closed(checkout):
     (checkout / "packages/sandbox-runtime/uv.lock").unlink()
     with pytest.raises(FileNotFoundError):
-        plan_image(checkout, "e2b")
+        plan_image(checkout, "modal")
 
 
 def test_symlinks_and_executable_modes(checkout, tmp_path):
@@ -290,16 +254,16 @@ def test_symlinks_and_executable_modes(checkout, tmp_path):
     (directory / "probe.sh").write_text("#!/bin/sh\nexit 0\n")
     (directory / "probe.sh").chmod(0o755)
     (directory / "probe-link.sh").symlink_to("probe.sh")
-    before = plan_image(checkout, "e2b")["buildHash"]
-    packed = pack_bundle(checkout, "e2b", tmp_path / "bundles")
+    before = plan_image(checkout, "modal")["buildHash"]
+    packed = pack_bundle(checkout, "modal", tmp_path / "bundles")
     copied = packed.directory / "packages/sandbox-runtime/src/sandbox_runtime"
     assert (copied / "probe-link.sh").is_symlink()
     assert (copied / "probe.sh").stat().st_mode & 0o111
     (directory / "probe.sh").chmod(0o644)
-    assert plan_image(checkout, "e2b")["buildHash"] != before
+    assert plan_image(checkout, "modal")["buildHash"] != before
     (directory / "escape.sh").symlink_to(tmp_path / "outside")
     with pytest.raises(ValueError, match="symlink"):
-        plan_image(checkout, "e2b")
+        plan_image(checkout, "modal")
 
 
 def test_docker_variant_pins_debian_packages_by_checksum():

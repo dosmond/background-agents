@@ -36,10 +36,6 @@ import {
   repoImageBuildScope,
   type ImageBuildScope,
 } from "../image-builds/model";
-import {
-  getImageBuildsUnsupportedMessage,
-  resolveImageBuildAdmission,
-} from "../image-builds/provider-policy";
 import { scheduleImageBuildOnSave } from "../image-builds/save-hooks";
 import {
   listEnabledScopes,
@@ -108,11 +104,6 @@ const buildFailedBodySchema = z.object({
   error: z.unknown().optional(),
 });
 
-function requireImageBuilds(env: Env): Response | null {
-  const message = getImageBuildsUnsupportedMessage(env);
-  return message ? error(message, 501) : null;
-}
-
 function workflowContext(ctx: RequestContext): ImageBuildWorkflowContext {
   return {
     request_id: ctx.request_id,
@@ -133,7 +124,6 @@ function imageBuildErrorToResponse(errorValue: unknown): Response {
       return error(errorValue.message, 409);
     case "workflow_unavailable":
     case "provider_unconfigured":
-    case "admission_closed":
       return error(errorValue.message, 503);
     case "planning_failed":
     case "trigger_failed":
@@ -296,9 +286,6 @@ async function handleTriggerEnvironmentBuild(
   params: { id: string },
   ctx: RequestContext
 ): Promise<Response> {
-  const providerError = requireImageBuilds(env);
-  if (providerError) return providerError;
-
   const environmentId = params.id;
   // Admission already loaded the environment and required manage access to it.
   const { environment } = admittedEnvironment(ctx);
@@ -338,9 +325,6 @@ async function handleTriggerRepoBuild(
   params: { owner: string; name: string },
   ctx: RequestContext
 ): Promise<Response> {
-  const providerError = requireImageBuilds(env);
-  if (providerError) return providerError;
-
   const repository = repositoryParams(params);
   if (repository instanceof Response) return repository;
   const scope = repoImageBuildScope(repository.owner, repository.name);
@@ -370,9 +354,6 @@ async function handleToggleRepoImageBuilds(
   params: { owner: string; name: string },
   ctx: RequestContext
 ): Promise<Response> {
-  const providerError = requireImageBuilds(env);
-  if (providerError) return providerError;
-
   const repository = repositoryParams(params);
   if (repository instanceof Response) return repository;
   const { owner, name } = repository;
@@ -491,9 +472,6 @@ async function handleGetStatus(
   _params: object,
   ctx: RequestContext
 ): Promise<Response> {
-  const providerError = requireImageBuilds(env);
-  if (providerError) return providerError;
-
   const scope = parseScopeParams(request);
   if (scope instanceof Response) return scope;
   if (scope?.kind === "environment") {
@@ -525,25 +503,14 @@ async function handleGetEnabledUnits(
   _params: object,
   ctx: RequestContext
 ): Promise<Response> {
-  const providerError = requireImageBuilds(env);
-  if (providerError) return providerError;
-
   try {
     const units = await listEnabledScopeUnits(env, ctx.db, await readableEnvironmentFilter(ctx));
-    const admission = resolveImageBuildAdmission(env);
     return json({
       units: units.map((unit) => ({
         scopeKind: unit.scope.kind,
         scopeId: unit.scope.id,
         repositoriesFingerprint: unit.repositoriesFingerprint,
       })),
-      // Scope toggles say what an operator wants; this says whether the
-      // deployment will act on it, so the settings surfaces can stop
-      // promising builds that will be refused.
-      admission: {
-        open: admission.admitted,
-        ...(admission.reason ? { reason: admission.reason } : {}),
-      },
     });
   } catch (e) {
     logger.error("image_build.enabled_error", {
@@ -567,9 +534,6 @@ async function handleGetEnabledRepos(
   _params: object,
   ctx: RequestContext
 ): Promise<Response> {
-  const providerError = requireImageBuilds(env);
-  if (providerError) return providerError;
-
   try {
     return json({ repos: await new RepoMetadataStore(ctx.db).getImageBuildEnabledRepos() });
   } catch (e) {

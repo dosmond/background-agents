@@ -235,17 +235,11 @@ development environment.
 Open-Inspect supports these sandbox backends:
 
 - **Modal**: near-instant startup plus filesystem snapshot restore
-- **Daytona**: persistent stop/start sandboxes via direct REST API calls
-- **Vercel Sandboxes**: filesystem snapshot restore and prebuilt-image builds via the Vercel Sandbox
-  API
-- **E2B**: template-based sandboxes with persistent pause/resume via direct E2B REST API calls
-- **Boat**: full-VM sandboxes deployed from a saved snapshot, archived on inactivity and resumed on
-  a new machine via direct Boat REST API calls
+- **Modal VM** (`modal-vm`): Docker-capable Modal VMs; see [Modal VM setup](MODAL_DOCKER.md)
+- **Local**: sessions on the owner's own computer, run by the desktop app; see
+  [Local sandboxes](LOCAL_SANDBOXES.md)
 
-Prebuilt-image builds are supported on Modal, Vercel, E2B, and Daytona (opt-in); Boat has none.
-Saved filesystem state can be restored on Modal and Vercel for session resumes; Daytona, E2B, and
-Boat use persistent sandboxes instead. For those three, the control plane stops, pauses, or archives
-the sandbox on inactivity or stale heartbeat, then resumes that same sandbox later.
+Prebuilt-image builds and saved filesystem state for session resumes are supported on Modal.
 
 ### Clients
 
@@ -263,8 +257,7 @@ can make HTTP requests and maintain WebSocket connections can participate.
   read sessions and automation runs, start and steer sessions, create and trigger automations, and
   import skills, signing in with OAuth (which issues the client a personal access token) or with a
   token the user creates. Each tool call is admitted by the API route it reaches, exactly as a
-  direct call with the token would be. A local stdio server (`packages/mcp-server`) with the same
-  tools is deprecated
+  direct call with the token would be.
 
 All clients see the same session state. Send a prompt from Slack or GitHub, watch the results on
 web. This works because state lives in the control plane, not the client.
@@ -591,14 +584,13 @@ runs on exactly one harness, chosen at create:
   subscription. See [Using the Claude Agent Harness](CLAUDE_AGENT.md).
 - **Codex**: the bridge launches OpenAI's Codex CLI as `codex app-server` and speaks JSON-RPC to it
   over stdio. It always runs the image's pinned install (`/opt/openinspect/codex/bin/codex`), never
-  whatever `codex` is in `/usr/local/bin`, which a provider such as Boat replaces at boot. A small
-  subreaper owns the process and contains everything it spawns when the harness stops it.
-  `CODEX_HOME` is a per-sandbox directory (`~/.openinspect/codex`) that never holds the OpenAI
-  credential: the bridge hands Codex `OPENAI_API_KEY` or a short-lived ChatGPT access token fetched
-  from the control plane at login, and the process does not inherit the sandbox's `OPENAI_*` or
-  `CODEX_*` variables. Codex runs OpenAI models only and refuses a model, reasoning effort, or
-  credential it cannot use instead of substituting a default. See
-  [Using OpenAI Models](OPENAI_MODELS.md).
+  whatever `codex` is in `/usr/local/bin`, which a substrate may replace at boot. A small subreaper
+  owns the process and contains everything it spawns when the harness stops it. `CODEX_HOME` is a
+  per-sandbox directory (`~/.openinspect/codex`) that never holds the OpenAI credential: the bridge
+  hands Codex `OPENAI_API_KEY` or a short-lived ChatGPT access token fetched from the control plane
+  at login, and the process does not inherit the sandbox's `OPENAI_*` or `CODEX_*` variables. Codex
+  runs OpenAI models only and refuses a model, reasoning effort, or credential it cannot use instead
+  of substituting a default. See [Using OpenAI Models](OPENAI_MODELS.md).
 
 All three harnesses emit the same session events (tokens, tool calls, steps, warnings), so
 everything above the sandbox is harness-neutral. The bridge owns turn completion: a harness reports
@@ -712,11 +704,6 @@ Later sessions: [Restore Snapshot] ─▶ Quick sync ─▶ Start Runtime ─▶
 
 The first session for a repo pays the setup cost. Subsequent sessions restore in seconds when the
 active provider supports saved filesystem state.
-
-For Vercel, Terraform builds a base-runtime snapshot from the local checkout and wires a
-deterministic snapshot name into `VERCEL_BASE_SNAPSHOT_NAME`. Fresh Vercel sandboxes resolve that
-name to the newest created snapshot instead of cloning and installing the sandbox runtime on every
-session. See [Vercel Sandbox Provider](VERCEL_SANDBOX_PROVIDER.md) for provider-specific details.
 
 ### Image Prebuilding
 

@@ -1,6 +1,5 @@
 // Runs the preview CLI in this process. The launcher imports the control plane's TypeScript, which
-// uses extensionless imports Node cannot load, so it runs from a private esbuild bundle with the
-// same settings as control-plane's `build:node`.
+// uses extensionless imports Node cannot load, so it runs from a private esbuild bundle.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
