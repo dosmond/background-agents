@@ -9,7 +9,11 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { LocalSandboxHostStore, type LocalSandboxCommand } from "../sandbox/local/host-store";
+import {
+  CLOSED_SESSIONS_MAX_IDS,
+  LocalSandboxHostStore,
+  type LocalSandboxCommand,
+} from "../sandbox/local/host-store";
 import { admit, dispatch } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import type { Env } from "../types";
@@ -38,6 +42,29 @@ async function handleCheckIn(
   const commands = await new LocalSandboxHostStore(ctx.db).checkIn(ctx.principal.userId, parsed);
   const origin = new URL(request.url).origin;
   return json({ commands: commands.map((command) => onCallerOrigin(command, origin)) });
+}
+
+const closedSessionsSchema = z.strictObject({
+  sessionIds: z.array(z.string().min(1).max(128)).max(CLOSED_SESSIONS_MAX_IDS),
+});
+
+/**
+ * Which of the sessions the computer keeps folders for are closed, so it can remove their
+ * checkouts: archiving a session that is not running sends the computer nothing.
+ */
+async function handleClosedSessions(
+  request: Request,
+  _env: Env,
+  _params: object,
+  ctx: Pick<UserRouteContext, "db"> & { principal: { userId: string } }
+): Promise<Response> {
+  const parsed = await parseBody(request, closedSessionsSchema);
+  if (parsed instanceof Response) return parsed;
+  const closed = await new LocalSandboxHostStore(ctx.db).closedSessions(
+    ctx.principal.userId,
+    parsed.sessionIds
+  );
+  return json({ closed });
 }
 
 /**
@@ -94,4 +121,20 @@ localHostRoutes.post(
     cacheControl: "private, no-store",
   }),
   (c) => dispatch(c, handleCheckIn)
+);
+
+localHostRoutes.post(
+  "/local-host/closed-sessions",
+  admit({
+    ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
+    // The computer's own token, as for check-in; it asks periodically, so an allowed call is not
+    // audited. It learns only which of its owner's sessions are closed.
+    authorization: requirePermission("sessions.sandbox_access", {
+      service: "deny",
+      auditAllowed: false,
+    }),
+    personalAccessTokens: "accept",
+    cacheControl: "private, no-store",
+  }),
+  (c) => dispatch(c, handleClosedSessions)
 );

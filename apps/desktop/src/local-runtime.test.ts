@@ -9,8 +9,10 @@ import { sessionFolders } from "./local-protocol";
 import {
   allocatePorts,
   findRunningSessions,
+  listSessionFolders,
   prepareFolders,
   pruneRuntimes,
+  removeSessionFolders,
   runtimeSourceStamp,
 } from "./local-runtime";
 
@@ -120,6 +122,27 @@ describe("prepareFolders", () => {
     expect(existsSync(path.join(folders.workspace, "change.txt"))).toBe(true);
     expect(existsSync(path.join(folders.state, "agent-session-id"))).toBe(true);
     expect(existsSync(path.join(folders.secrets, "token"))).toBe(false);
+  });
+});
+
+describe("closed sessions' folders", () => {
+  it("lists each session folder and removes one with its checkout", async () => {
+    const sessionsDir = await mkdtemp(path.join(os.tmpdir(), "oi-closed-"));
+    dirs.push(sessionsDir);
+    const kept = sessionFolders(sessionsDir, "kept");
+    const closed = sessionFolders(sessionsDir, "closed");
+    await prepareFolders(kept);
+    await prepareFolders(closed);
+    await writeFile(path.join(closed.workspace, "change.txt"), "work");
+    await writeFile(path.join(sessionsDir, ".DS_Store"), "");
+
+    expect((await listSessionFolders(sessionsDir)).sort()).toEqual(["closed", "kept"]);
+    await removeSessionFolders(closed);
+    expect(await listSessionFolders(sessionsDir)).toEqual(["kept"]);
+  });
+
+  it("lists nothing before any session has run", async () => {
+    expect(await listSessionFolders(path.join(os.tmpdir(), "oi-no-such-dir"))).toEqual([]);
   });
 });
 

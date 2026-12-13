@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  CHECK_IN_INTERVAL_MS,
+  CLOSED_SESSIONS_BATCH_SIZE,
+  CLOSED_SESSIONS_SWEEP_INTERVAL_MS,
+} from "./local-protocol";
+import {
   LocalHost,
   MAX_LOCAL_SESSIONS,
   type LocalHostDeps,
@@ -47,15 +52,27 @@ function setup(
     token?: string | null;
     user?: typeof USER | null;
     resuming?: boolean;
+    /** Sessions with folders here. */
+    folders?: string[];
+    /** What the closed-sessions endpoint answers: its closed sessions, or an HTTP status. */
+    closed?: string[] | number;
   } = {}
 ) {
   const checkIns = [...(options.checkIns ?? [])];
   const runtimes: Array<ReturnType<typeof fakeRuntime>> = [];
   const requests: Array<{ url: string; authorization: string | null }> = [];
+  const closedQueries: unknown[] = [];
   const fetchFake = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     const authorization = new Headers(init?.headers).get("Authorization");
     requests.push({ url, authorization });
+    if (url.endsWith("/local-host/closed-sessions")) {
+      closedQueries.push(JSON.parse(String(init?.body)));
+      const closed = options.closed ?? [];
+      return typeof closed === "number"
+        ? new Response("not found", { status: closed })
+        : Response.json({ closed });
+    }
     if (url.endsWith("/local-host/check-in")) {
       return new Response(JSON.stringify(checkIns.shift() ?? { commands: [] }), {
         status: options.status ?? 200,
@@ -74,6 +91,8 @@ function setup(
     prepareFolders: vi.fn(async () => options.resuming ?? false),
     allocatePorts: vi.fn(async () => ({ opencode: 51000, noopLlm: 51001 })),
     cleanUp: vi.fn(async () => {}),
+    listSessions: vi.fn(async () => options.folders ?? []),
+    removeSession: vi.fn(async () => {}),
     start: vi.fn(() => {
       const runtime = fakeRuntime();
       runtimes.push(runtime);
@@ -84,7 +103,7 @@ function setup(
     log: () => {},
     onChange: () => {},
   };
-  return { host: new LocalHost(deps), deps, runtimes, requests };
+  return { host: new LocalHost(deps), deps, runtimes, requests, closedQueries };
 }
 
 beforeEach(() => {
@@ -337,5 +356,98 @@ describe("LocalHost", () => {
       true
     );
     expect(host.sessionIds).toEqual([]);
+  });
+
+  describe("closed sessions", () => {
+    const removed = (deps: LocalHostDeps) =>
+      vi.mocked(deps.removeSession).mock.calls.map(([folders]) => folders.root);
+
+    it("removes the folders of sessions the control plane says are closed", async () => {
+      const { host, deps, closedQueries } = setup({
+        folders: ["open", "archived", "cancelled"],
+        closed: ["archived", "cancelled"],
+      });
+
+      host.setEnabled(true);
+      await vi.waitFor(() => expect(removed(deps)).toHaveLength(2));
+
+      expect(closedQueries).toEqual([{ sessionIds: ["open", "archived", "cancelled"] }]);
+      expect(removed(deps)).toEqual(["/data/sessions/archived", "/data/sessions/cancelled"]);
+      await host.shutdown();
+    });
+
+    it("keeps a running session's folders even when it is closed", async () => {
+      const { host, deps, closedQueries } = setup({
+        checkIns: [{ commands: [launch("s1")] }],
+        folders: ["s1", "old"],
+        closed: ["s1", "old"],
+      });
+
+      host.setEnabled(true);
+      await vi.waitFor(() => expect(host.sessionIds).toEqual(["s1"]));
+      // The first sweep ran before the launch; sweep again now that s1 runs.
+      await host.removeClosedSessions(CONTROL_PLANE, "pat");
+
+      expect(closedQueries.at(-1)).toEqual({ sessionIds: ["old"] });
+      expect(removed(deps)).not.toContain("/data/sessions/s1");
+      await host.shutdown();
+    });
+
+    it("removes nothing it did not ask about", async () => {
+      const { host, deps } = setup({ folders: ["mine"], closed: ["mine", "../elsewhere"] });
+
+      await host.removeClosedSessions(CONTROL_PLANE, "pat");
+
+      expect(removed(deps)).toEqual(["/data/sessions/mine"]);
+    });
+
+    it("still launches a session whose folders could not be removed", async () => {
+      const { host, deps } = setup({ folders: ["s1"], closed: ["s1"] });
+      vi.mocked(deps.removeSession).mockRejectedValueOnce(new Error("busy"));
+
+      await host.removeClosedSessions(CONTROL_PLANE, "pat");
+      // Unarchived and prompted again: its launch must not be lost behind the failed removal.
+      (host as unknown as { enqueue(command: unknown, url: string): void }).enqueue(
+        launch("s1"),
+        CONTROL_PLANE
+      );
+
+      await vi.waitFor(() => expect(host.sessionIds).toEqual(["s1"]));
+      await host.shutdown();
+    });
+
+    it("keeps everything when the control plane cannot answer", async () => {
+      const { host, deps } = setup({ folders: ["s1"], closed: 404 });
+
+      await host.removeClosedSessions(CONTROL_PLANE, "pat");
+
+      expect(deps.removeSession).not.toHaveBeenCalled();
+    });
+
+    it("asks in batches the control plane accepts", async () => {
+      const folders = Array.from({ length: CLOSED_SESSIONS_BATCH_SIZE + 5 }, (_, i) => `s${i}`);
+      const { host, closedQueries } = setup({ folders });
+
+      await host.removeClosedSessions(CONTROL_PLANE, "pat");
+
+      expect(closedQueries.map((query) => (query as { sessionIds: string[] }).sessionIds)).toEqual([
+        folders.slice(0, CLOSED_SESSIONS_BATCH_SIZE),
+        folders.slice(CLOSED_SESSIONS_BATCH_SIZE),
+      ]);
+    });
+
+    it("looks again only once the sweep interval has passed", async () => {
+      const { host, closedQueries } = setup({ folders: ["s1"] });
+
+      host.setEnabled(true);
+      await vi.waitFor(() => expect(closedQueries).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(CLOSED_SESSIONS_SWEEP_INTERVAL_MS / 2);
+      expect(closedQueries).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(
+        CLOSED_SESSIONS_SWEEP_INTERVAL_MS / 2 + CHECK_IN_INTERVAL_MS
+      );
+      expect(closedQueries).toHaveLength(2);
+      await host.shutdown();
+    });
   });
 });

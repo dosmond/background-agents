@@ -7,10 +7,13 @@
 import {
   CHECK_IN_INTERVAL_MS,
   CHECK_IN_TIMEOUT_MS,
+  CLOSED_SESSIONS_BATCH_SIZE,
+  CLOSED_SESSIONS_SWEEP_INTERVAL_MS,
   isOwnBootstrapUrl,
   fullAccessEnvironment,
   lifetimeMs,
   parseCheckIn,
+  parseClosedSessions,
   parseSessionEnvironment,
   REFUSED_CHECK_IN_INTERVAL_MS,
   runtimeEnvironment,
@@ -67,6 +70,10 @@ export interface LocalHostDeps {
   allocatePorts: () => Promise<SessionPorts>;
   /** Remove what must not outlive the runtime (its secrets). */
   cleanUp: (folders: SessionFolders) => Promise<void>;
+  /** The sessions that have folders here, by session id. */
+  listSessions: () => Promise<string[]>;
+  /** Remove a closed session's folders, checkout included. */
+  removeSession: (folders: SessionFolders) => Promise<void>;
   start: (
     venvBin: string,
     env: Record<string, string>,
@@ -103,6 +110,9 @@ export class LocalHost {
   private readonly queues = new Map<string, Promise<void>>();
   /** Launches between collection and start, which count toward the cap. */
   private launching = 0;
+  /** When closed sessions' folders were last looked for, and whether a look is under way. */
+  private lastSweepAt = Number.NEGATIVE_INFINITY;
+  private sweeping = false;
   status: HostStatus = { kind: "off" };
 
   constructor(private readonly deps: LocalHostDeps) {}
@@ -169,6 +179,10 @@ export class LocalHost {
       for (const command of parseCheckIn(await response.json())) {
         this.enqueue(command, controlPlaneUrl);
       }
+      if (Date.now() - this.lastSweepAt >= CLOSED_SESSIONS_SWEEP_INTERVAL_MS) {
+        this.lastSweepAt = Date.now();
+        void this.removeClosedSessions(controlPlaneUrl, token);
+      }
     } catch (error) {
       this.deps.log(`check-in failed: ${error instanceof Error ? error.message : String(error)}`);
       this.status = { kind: "unreachable" };
@@ -180,12 +194,66 @@ export class LocalHost {
   }
 
   private enqueue(command: HostCommand, controlPlaneUrl: string): void {
-    const previous = this.queues.get(command.sessionId) ?? Promise.resolve();
-    const next = previous.then(() => this.handle(command, controlPlaneUrl));
-    this.queues.set(command.sessionId, next);
+    this.serialize(command.sessionId, () => this.handle(command, controlPlaneUrl));
+  }
+
+  /** Run a task for a session after the ones already queued for it. */
+  private serialize(sessionId: string, task: () => Promise<void>): Promise<void> {
+    const previous = this.queues.get(sessionId) ?? Promise.resolve();
+    const next = previous.then(task);
+    this.queues.set(sessionId, next);
     void next.finally(() => {
-      if (this.queues.get(command.sessionId) === next) this.queues.delete(command.sessionId);
+      if (this.queues.get(sessionId) === next) this.queues.delete(sessionId);
     });
+    return next;
+  }
+
+  /**
+   * Remove the folders of sessions that are closed (archived or cancelled). Stopping a session
+   * keeps its checkout so a relaunch resumes it, and archiving a session that isn't running sends
+   * this computer nothing, so without this every checkout stays forever. A session still running
+   * here keeps its folders until a later sweep finds it stopped.
+   */
+  async removeClosedSessions(controlPlaneUrl: string, token: string): Promise<void> {
+    if (this.sweeping) return;
+    this.sweeping = true;
+    try {
+      const candidates = (await this.deps.listSessions()).filter((id) => !this.running.has(id));
+      for (let start = 0; start < candidates.length; start += CLOSED_SESSIONS_BATCH_SIZE) {
+        const batch = candidates.slice(start, start + CLOSED_SESSIONS_BATCH_SIZE);
+        const response = await this.deps.fetch(`${controlPlaneUrl}/local-host/closed-sessions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionIds: batch }),
+          signal: AbortSignal.timeout(CHECK_IN_TIMEOUT_MS),
+        });
+        // A control plane without this endpoint answers 404: keep everything.
+        if (!response.ok) return;
+        for (const sessionId of parseClosedSessions(await response.json())) {
+          // Only what was asked about: a response never names a folder to remove on its own.
+          if (!batch.includes(sessionId)) continue;
+          // In the session's queue, so it never races a launch collected meanwhile. It never
+          // rejects: a rejected queue would skip the session's next command.
+          await this.serialize(sessionId, async () => {
+            if (this.running.has(sessionId)) return;
+            try {
+              await this.deps.removeSession(sessionFolders(this.deps.sessionsDir, sessionId));
+              this.deps.log(`removed the folders of closed session ${sessionId}`);
+            } catch (error) {
+              this.deps.log(
+                `could not remove ${sessionId}: ${error instanceof Error ? error.message : error}`
+              );
+            }
+          });
+        }
+      }
+    } catch (error) {
+      this.deps.log(
+        `closed-session cleanup failed: ${error instanceof Error ? error.message : String(error)}`
+      );
+    } finally {
+      this.sweeping = false;
+    }
   }
 
   /** Resolves when every collected command has been handled (for tests and shutdown). */

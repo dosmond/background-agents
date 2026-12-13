@@ -29,10 +29,20 @@ differs.
    `OPENINSPECT_LOCAL_SANDBOX=true`, `OPENINSPECT_WORKSPACE_DIR` and `OPENINSPECT_SECRETS_DIR`
    pointing at folders it owns for that session, and its own `HOME`. The runtime then connects to
    the control plane exactly as in the cloud. A stop request ends the runtime.
+6. **Cleaning up.** When a runtime exits, its secrets and home folder go at once; the checkout and
+   agent state stay, so a relaunch picks up where the session left off. Every
+   `CLOSED_SESSIONS_SWEEP_INTERVAL_MS` the desktop app sends the ids of the session folders it keeps
+   (except running ones) to `POST /local-host/closed-sessions`, and removes the folders of those the
+   control plane reports archived or cancelled. Archiving a session that is not running sends the
+   computer nothing, so this sweep is what frees its disk space, including for sessions archived
+   while the app was closed. Sessions that are missing or another person's are never reported, so
+   their folders stay.
 
 ## What differs from a cloud sandbox
 
-- **No snapshots, restore or resume.** A stopped local session starts again from a fresh checkout.
+- **No snapshots or restore.** A stopped local session relaunches in the checkout it left on the
+  computer; once the session is archived that checkout is removed, so unarchiving it starts again
+  from a fresh checkout.
 - **No editor, web terminal or browser desktop.** These would listen on the computer's network,
   outside any sandbox boundary; the owner has their own.
 - **No isolation from the computer.** The agent runs as the owner's user account. It cannot see the

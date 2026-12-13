@@ -7,6 +7,7 @@ import { TEST_MODELS } from "@open-inspect/shared/models";
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  CLOSED_SESSIONS_MAX_IDS,
   LOCAL_COMMAND_TTL_MS,
   LOCAL_HOST_ONLINE_WINDOW_MS,
   LOCAL_HOST_SEEN_REFRESH_MS,
@@ -176,6 +177,65 @@ describe("GET /local-host/status", () => {
     const token = await issueToken(OWNER, ["sessions.read"]);
 
     expect((await withToken(token, "/local-host/status")).status).toBe(403);
+  });
+});
+
+describe("POST /local-host/closed-sessions", () => {
+  async function seedSession(id: string, userId: string, status: string) {
+    await env.DB.prepare(
+      `INSERT INTO sessions (id, user_id, visibility, status, created_at, updated_at)
+       VALUES (?, ?, 'private', ?, 1, 1)`
+    )
+      .bind(id, userId, status)
+      .run();
+  }
+
+  beforeEach(async () => {
+    await env.DB.prepare(`DELETE FROM sessions WHERE id LIKE 'closed-check-%'`).run();
+  });
+
+  const ask = async (token: string, sessionIds: unknown) =>
+    withToken(token, "/local-host/closed-sessions", { method: "POST", body: { sessionIds } });
+
+  it("names the caller's archived and cancelled sessions, and only those", async () => {
+    await seedSession("closed-check-active", OWNER, "active");
+    await seedSession("closed-check-completed", OWNER, "completed");
+    await seedSession("closed-check-archived", OWNER, "archived");
+    await seedSession("closed-check-cancelled", OWNER, "cancelled");
+    await seedSession("closed-check-others", OTHER, "archived");
+    const token = await issueToken(OWNER, ["sessions.sandbox_access"]);
+
+    const response = await ask(token, [
+      "closed-check-active",
+      "closed-check-completed",
+      "closed-check-archived",
+      "closed-check-cancelled",
+      "closed-check-others",
+      "closed-check-missing",
+    ]);
+
+    expect(response.status).toBe(200);
+    const { closed } = (await response.json()) as { closed: string[] };
+    expect(closed.sort()).toEqual(["closed-check-archived", "closed-check-cancelled"]);
+  });
+
+  it("answers an empty list with no sessions", async () => {
+    const token = await issueToken(OWNER, ["sessions.sandbox_access"]);
+
+    await expect((await ask(token, [])).json()).resolves.toEqual({ closed: [] });
+  });
+
+  it("refuses a token without sandbox access", async () => {
+    const token = await issueToken(OWNER, ["sessions.read"]);
+
+    expect((await ask(token, ["closed-check-archived"])).status).toBe(403);
+  });
+
+  it("rejects more sessions than one request may ask about", async () => {
+    const token = await issueToken(OWNER, ["sessions.sandbox_access"]);
+    const ids = Array.from({ length: CLOSED_SESSIONS_MAX_IDS + 1 }, (_, i) => `closed-check-${i}`);
+
+    expect((await ask(token, ids)).status).toBe(400);
   });
 });
 
