@@ -1,5 +1,5 @@
 import { router, useNavigation } from "expo-router";
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   Pressable,
   RefreshControl,
@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useActionSheet } from "@/components/action-sheet";
 import { Icon, type IconName } from "@/components/icons";
 import { NEW_TASK_BAR_HEIGHT, NewTaskBar } from "@/components/new-task-bar";
 import {
@@ -21,13 +22,21 @@ import {
   SectionHeader,
   SkeletonRows,
 } from "@/components/ui";
+import { SwipeToArchive } from "@/components/swipe-to-archive";
 import { ClaudeUsageIndicator, useClaudeUsage } from "@/components/usage-rings";
+import { ApiError } from "@/lib/api";
 import type { SessionListItem } from "@/lib/api-types";
 import { useApi } from "@/lib/auth";
 import { relativeTime, sessionTitle } from "@/lib/format";
 import { haptics } from "@/lib/haptics";
 import { useSessionList, type SessionFilter } from "@/lib/hooks";
 import { groupSessions, pullRequestState, type PullRequestState } from "@/lib/session-groups";
+import {
+  settleSwipedSessions,
+  visibleSessions,
+  type ArchivePhase,
+  type SwipedSessions,
+} from "@/lib/swipe-archive";
 import { radius, spacing, type, type Palette } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-context";
 
@@ -79,7 +88,14 @@ function RowIndicator({ session }: { session: SessionListItem }) {
   return <View style={[styles.dot, styles.dotHollow]} />;
 }
 
-function SessionRow({ session }: { session: SessionListItem }) {
+function SessionRow({
+  session,
+  onArchive,
+}: {
+  session: SessionListItem;
+  /** Offered to screen readers as an action, since they cannot swipe the row away. */
+  onArchive?: () => void;
+}) {
   const colors = useColors();
   const styles = useStyles();
   const unread = Boolean(session.readState?.unread);
@@ -91,6 +107,10 @@ function SessionRow({ session }: { session: SessionListItem }) {
       onPress={() => router.push({ pathname: "/sessions/[id]", params: { id: session.id } })}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surface }]}
       accessibilityRole="button"
+      accessibilityActions={onArchive ? [{ name: "archive", label: "Archive" }] : undefined}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === "archive") onArchive?.();
+      }}
     >
       <View style={styles.indicator}>
         <RowIndicator session={session} />
@@ -132,13 +152,87 @@ export default function SessionsScreen() {
   const styles = useStyles();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const { connection } = useApi();
+  const { api, connection } = useApi();
   const [filter, setFilter] = useState<SessionFilter>("recent");
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const { data, error, loading, refreshing, refresh } = useSessionList(filter);
   const usage = useClaudeUsage();
   const archived = filter === "archived";
+  const sheet = useActionSheet();
+  const [swiped, setSwiped] = useState<SwipedSessions>(() => new Map());
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Forget swiped sessions once the server's list agrees with what the screen shows.
+  useEffect(() => {
+    if (data) setSwiped((current) => settleSwipedSessions(current, data));
+  }, [data]);
+
+  const setPhase = useCallback((session: SessionListItem, phase: ArchivePhase | null) => {
+    setSwiped((current) => {
+      const next = new Map(current);
+      if (phase) next.set(session.id, { session, phase });
+      else next.delete(session.id);
+      return next;
+    });
+  }, []);
+
+  /**
+   * Archives a swiped session and shows its Undo row. A session whose own child sessions still
+   * run asks first, since archiving cancels them. Resolves false when it was not archived.
+   */
+  const archiveSession = useCallback(
+    async (session: SessionListItem): Promise<boolean> => {
+      const archived = () => {
+        haptics.success();
+        setActionError(null);
+        setPhase(session, "undo");
+        return true;
+      };
+      const failed = (cause: unknown) => {
+        haptics.error();
+        setActionError(cause instanceof Error ? cause.message : "Could not archive");
+        return false;
+      };
+      try {
+        await api.archive(session.id);
+        return archived();
+      } catch (cause) {
+        if (!(cause instanceof ApiError) || cause.code !== "owned_children_running") {
+          return failed(cause);
+        }
+        return new Promise<boolean>((resolve) =>
+          sheet.confirm({
+            title: "Child sessions are running",
+            message: cause.message,
+            confirmLabel: "Archive anyway",
+            icon: "archive",
+            onConfirm: () =>
+              void api.archive(session.id, { force: true }).then(
+                () => resolve(archived()),
+                (error: unknown) => resolve(failed(error))
+              ),
+            onCancel: () => resolve(false),
+          })
+        );
+      }
+    },
+    [api, sheet, setPhase]
+  );
+
+  const undoArchive = useCallback(
+    async (session: SessionListItem) => {
+      setPhase(session, "restoring");
+      try {
+        await api.unarchive(session.id);
+        await refresh();
+      } catch (cause) {
+        setPhase(session, "hidden");
+        setActionError(cause instanceof Error ? cause.message : "Could not unarchive");
+      }
+    },
+    [api, refresh, setPhase]
+  );
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -163,7 +257,7 @@ export default function SessionsScreen() {
 
   const sections = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const visible = (data ?? []).filter(
+    const visible = (archived ? (data ?? []) : visibleSessions(data ?? [], swiped)).filter(
       (session) =>
         !needle ||
         sessionTitle(session).toLowerCase().includes(needle) ||
@@ -172,7 +266,7 @@ export default function SessionsScreen() {
     if (archived)
       return visible.length ? [{ id: "archived", title: "Archived", data: visible }] : [];
     return groupSessions(visible);
-  }, [data, query, archived]);
+  }, [data, query, archived, swiped]);
 
   const firstLoad = loading && !data;
 
@@ -185,9 +279,29 @@ export default function SessionsScreen() {
         keyboardShouldPersistTaps="handled"
         sections={sections}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <SessionRow session={item} />}
+        renderItem={({ item }) => (
+          <SwipeToArchive
+            title={sessionTitle(item)}
+            inset={ROW_INSET}
+            enabled={!archived}
+            undoing={swiped.get(item.id)?.phase === "undo"}
+            onArchive={() => archiveSession(item)}
+            onUndo={() => void undoArchive(item)}
+            onUndoExpired={() => setPhase(item, "hidden")}
+          >
+            <SessionRow
+              session={item}
+              onArchive={archived ? undefined : () => void archiveSession(item)}
+            />
+          </SwipeToArchive>
+        )}
         renderSectionHeader={({ section }) =>
-          archived ? null : <SectionHeader title={section.title} count={section.data.length} />
+          archived ? null : (
+            <SectionHeader
+              title={section.title}
+              count={section.data.filter((item) => swiped.get(item.id)?.phase !== "undo").length}
+            />
+          )
         }
         stickySectionHeadersEnabled={false}
         contentContainerStyle={{
@@ -238,6 +352,9 @@ export default function SessionsScreen() {
               </Pressable>
             ) : null}
             {error ? <ErrorBanner message={error} onRetry={() => void refresh()} /> : null}
+            {actionError ? (
+              <ErrorBanner message={actionError} onDismiss={() => setActionError(null)} />
+            ) : null}
             {firstLoad ? <SkeletonRows inset={ROW_INSET} /> : null}
           </View>
         }
