@@ -1,0 +1,22 @@
+packages/sandbox-runtime/src/sandbox_runtime/harness/tools.py
+  s_3e245be56df099::t_6860572b85bacc 205-215,269-279,300-306,313,316,349-350,359-361,364,388-410,440,501,779-783,803-807,809,819,842-844,856-859,866-885,889-893
+packages/sandbox-runtime/tests/test_tools.py
+  s_3e245be56df099::t_33299c5dd77119 60-66,71-103,109-130,134-157,448-454,464,467
+  s_3e245be56df099::t_afc24f7be7f808 131-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9fb02acb34f0351105a0945a87d639aa242b8cca",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
