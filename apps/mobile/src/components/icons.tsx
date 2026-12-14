@@ -98,6 +98,35 @@ const ICONS = {
   hand: (
     <Path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11M11 10V5a1.5 1.5 0 0 1 3 0v6M14 10.5V6.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.5a5 5 0 0 1-3.9-1.9L4.3 15.3a1.5 1.5 0 0 1 2.3-1.9L8 15" />
   ),
+  /** A repository: a folder with a branch on it. */
+  repo: (
+    <>
+      <Path d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5" />
+      <Circle cx={13} cy={12} r={2} />
+      <Circle cx={20} cy={19} r={2} />
+      <Path d="M18 19c-2.8 0-5-2.2-5-5v8" />
+    </>
+  ),
+  cpu: (
+    <>
+      <Rect x={4} y={4} width={16} height={16} rx={2} />
+      <Rect x={9} y={9} width={6} height={6} rx={1} />
+      <Path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2" />
+    </>
+  ),
+  cloud: <Path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />,
+  laptop: (
+    <Path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16" />
+  ),
+  sparkles: (
+    <>
+      <Path d="M9.94 15.5a2 2 0 0 0-1.44-1.44l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0l1.58 6.14a2 2 0 0 0 1.44 1.44l6.13 1.58a.5.5 0 0 1 0 .96l-6.13 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z" />
+      <Path d="M20 3v4M22 5h-4" />
+    </>
+  ),
+  star: (
+    <Path d="M11.53 2.3a.53.53 0 0 1 .94 0l2.31 4.68a2.12 2.12 0 0 0 1.6 1.16l5.16.76a.53.53 0 0 1 .3.9l-3.74 3.64a2.12 2.12 0 0 0-.61 1.88l.88 5.14a.53.53 0 0 1-.77.56l-4.62-2.43a2.12 2.12 0 0 0-1.97 0L6.4 21.01a.53.53 0 0 1-.77-.56l.88-5.14a2.12 2.12 0 0 0-.61-1.88L2.16 9.8a.53.53 0 0 1 .3-.9l5.16-.76a2.12 2.12 0 0 0 1.6-1.16z" />
+  ),
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -107,11 +136,14 @@ export function Icon({
   size = 20,
   color: colorProp,
   strokeWidth = 1.8,
+  filled = false,
 }: {
   name: IconName;
   size?: number;
   color?: string;
   strokeWidth?: number;
+  /** Fills the shape with the icon's color, as a starred star is. */
+  filled?: boolean;
 }) {
   const colors = useColors();
   const color = colorProp ?? colors.text;
@@ -120,7 +152,7 @@ export function Icon({
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
+      fill={filled ? color : "none"}
       stroke={color}
       color={color}
       strokeWidth={strokeWidth}

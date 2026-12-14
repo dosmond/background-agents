@@ -1,8 +1,9 @@
 import * as SecureStore from "expo-secure-store";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
-  ActivityIndicator,
+  Animated,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,20 +13,24 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Icon } from "@/components/icons";
+import { Icon, type IconName } from "@/components/icons";
 import { AttachmentStrip, useImageAttachments } from "@/components/image-attachments";
-import { Button, Chip, ChipRow, ErrorBanner, Mono, Segmented } from "@/components/ui";
+import { PickerRow, PickerSheet, SheetNote, SheetSection } from "@/components/picker-sheet";
+import { RepoList } from "@/components/repo-list";
+import { ErrorBanner, InlineSpinner, Segmented } from "@/components/ui";
 import type { HarnessId, InstallationRepository } from "@/lib/api-types";
 import { ATTACHMENT_ONLY_MESSAGE } from "@/lib/attachments";
 import { useApi } from "@/lib/auth";
 import { HARNESS_LABELS, modelDisplayName } from "@/lib/format";
 import { haptics } from "@/lib/haptics";
 import { useKeyboardHeight } from "@/lib/keyboard";
+import { greeting, offeredRepos, recentRepos, type RepoRef } from "@/lib/repo-suggestions";
 import {
   createSessionErrorMessage,
   useMacOnline,
   useSandboxBackendChoice,
 } from "@/lib/sandbox-backend";
+import { useRepoSuggestions } from "@/lib/use-repo-suggestions";
 import { radius, spacing, type } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-context";
 
@@ -35,17 +40,90 @@ const HARNESSES: HarnessId[] = ["claude", "opencode"];
 /** The repository the last session started in, offered first next time. */
 const LAST_REPO_KEY = "openinspect.lastRepo";
 
-/** Repositories listed at once in the picker; search narrows the rest. */
-const REPO_PICKER_LIMIT = 30;
+/** The agent and model the last session started with, as `{ harness, model }`. */
+const LAST_AGENT_KEY = "openinspect.lastAgent";
+
+/** Recent sessions read to find the repositories someone worked in lately. */
+const RECENT_SESSIONS_READ = 30;
+
+/** How long the greeting and composer take to fade in. */
+const APPEAR_DURATION_MS = 350;
+
+/**
+ * What was typed before the sheet was closed without starting, so reopening it picks up there.
+ * Kept for the life of the app, not on the device.
+ */
+let draftPrompt = "";
+
+type Picker = "repo" | "agent" | "runsOn";
 
 /** Which harness can run a model: Claude Agent runs Anthropic models only. */
 function harnessRuns(harness: HarnessId, model: string): boolean {
   return harness === "claude" ? model.startsWith("anthropic/") : true;
 }
 
-function FieldLabel({ children }: { children: string }) {
+function readLastAgent(saved: string | null): { harness?: HarnessId; model?: string | null } {
+  if (!saved) return {};
+  try {
+    const parsed = JSON.parse(saved) as { harness?: unknown; model?: unknown };
+    return {
+      harness: HARNESSES.find((value) => value === parsed.harness),
+      model: typeof parsed.model === "string" ? parsed.model : null,
+    };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * A button in the composer's lower row that opens one of its choices: an icon, an optional
+ * label and a small chevron.
+ */
+function ComposerChip({
+  icon,
+  label,
+  accessibilityLabel,
+  emphasis,
+  disabled,
+  onPress,
+}: {
+  icon: IconName;
+  label?: string;
+  accessibilityLabel: string;
+  /** Drawn in the accent color: a choice still to make. */
+  emphasis?: boolean;
+  disabled?: boolean;
+  onPress(): void;
+}) {
+  const colors = useColors();
   const styles = useStyles();
-  return <Text style={styles.label}>{children}</Text>;
+  const tint = emphasis ? colors.accent : colors.textMuted;
+  return (
+    <Pressable
+      onPress={() => {
+        haptics.select();
+        onPress();
+      }}
+      disabled={disabled}
+      hitSlop={4}
+      style={({ pressed }) => [
+        styles.chip,
+        label ? styles.chipWithLabel : null,
+        pressed && { backgroundColor: colors.surfacePressed },
+        disabled && { opacity: 0.4 },
+      ]}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+    >
+      <Icon name={icon} size={16} color={tint} />
+      {label ? (
+        <Text style={[styles.chipLabel, { color: tint }]} numberOfLines={1}>
+          {label}
+        </Text>
+      ) : null}
+      <Icon name="chevronDown" size={11} color={tint} strokeWidth={2.2} />
+    </Pressable>
+  );
 }
 
 export default function NewSessionScreen() {
@@ -54,15 +132,17 @@ export default function NewSessionScreen() {
   const { api } = useApi();
   const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
-  const keyboardVisible = keyboardHeight > 0;
+  const promptRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const [appear] = useState(() => new Animated.Value(0));
   const [repos, setRepos] = useState<InstallationRepository[] | null>(null);
+  const [recent, setRecent] = useState<RepoRef[]>([]);
+  const { suggestions, toggle: toggleSuggestion, error: suggestionError } = useRepoSuggestions(api);
   const [models, setModels] = useState<string[]>([]);
   // Agents the deployment has turned on; null until loaded (or from an older control plane).
   const [enabledHarnesses, setEnabledHarnesses] = useState<HarnessId[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [repoQuery, setRepoQuery] = useState("");
-  const [repo, setRepo] = useState<InstallationRepository | null>(null);
-  const [pickingRepo, setPickingRepo] = useState(false);
+  // The repository picked here or remembered; until there is one, the first offered stands in.
+  const [chosenRepo, setRepo] = useState<InstallationRepository | null>(null);
   const [selectedHarness, setHarness] = useState<HarnessId>("claude");
   const offeredHarnesses = useMemo(
     () => HARNESSES.filter((value) => !enabledHarnesses || enabledHarnesses.includes(value)),
@@ -72,24 +152,50 @@ export default function NewSessionScreen() {
   const harness: HarnessId | undefined = offeredHarnesses.includes(selectedHarness)
     ? selectedHarness
     : offeredHarnesses[0];
-  const [model, setModel] = useState<string | null>(null);
+  const [chosenModel, setModel] = useState<string | null>(null);
+  // A model the chosen harness can't run falls back to its default.
+  const model = chosenModel && harness && harnessRuns(harness, chosenModel) ? chosenModel : null;
   const [backend, setBackend] = useSandboxBackendChoice();
   const macOffline = useMacOnline(api) === false;
   const waitingForMac = backend === "local" && macOffline;
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPromptState] = useState(draftPrompt);
   const attachments = useImageAttachments();
+  const [picker, setPicker] = useState<Picker | null>(null);
+  // Whether the keyboard was up when a sheet opened, so it comes back when the sheet has gone.
+  const refocus = useRef(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const setPrompt = (text: string) => {
+    draftPrompt = text;
+    setPromptState(text);
+  };
+
   useEffect(() => {
+    Animated.timing(appear, {
+      toValue: 1,
+      duration: APPEAR_DURATION_MS,
+      useNativeDriver: true,
+    }).start();
+  }, [appear]);
+
+  useEffect(() => {
+    let cancelled = false;
     Promise.all([
       api.listRepos(),
-      api.getModelPreferences().catch(() => ({ enabledModels: [] })),
+      api.getModelPreferences().catch(() => ({ enabledModels: [] as string[] })),
       SecureStore.getItemAsync(LAST_REPO_KEY).catch(() => null),
+      SecureStore.getItemAsync(LAST_AGENT_KEY).catch(() => null),
+      api
+        .listSessions({ limit: RECENT_SESSIONS_READ })
+        .then((list) => recentRepos(list.sessions))
+        .catch(() => []),
     ])
-      .then(([repoList, preferences, lastRepo]) => {
+      .then(([repoList, preferences, lastRepo, lastAgent, recentList]) => {
+        if (cancelled) return;
         const available = repoList.repos.filter((item) => !item.archived);
         setRepos(available);
+        setRecent(recentList);
         setModels(preferences.enabledModels);
         if ("enabledHarnesses" in preferences && Array.isArray(preferences.enabledHarnesses)) {
           setEnabledHarnesses(preferences.enabledHarnesses);
@@ -97,42 +203,50 @@ export default function NewSessionScreen() {
         const remembered = available.find((item) => item.fullName === lastRepo);
         // A choice made while this loaded wins over the remembered one.
         if (remembered) setRepo((current) => current ?? remembered);
-        else setPickingRepo(true);
+        const agent = readLastAgent(lastAgent);
+        if (agent.harness) setHarness(agent.harness);
+        if (agent.model && preferences.enabledModels.includes(agent.model)) setModel(agent.model);
       })
       .catch((cause: unknown) => {
-        setLoadError(cause instanceof Error ? cause.message : "Could not load repositories");
-        setPickingRepo(true);
+        if (!cancelled) {
+          setLoadError(cause instanceof Error ? cause.message : "Could not load repositories");
+        }
       });
+    return () => {
+      cancelled = true;
+    };
   }, [api]);
+
+  const offered = useMemo(
+    () => offeredRepos(repos ?? [], suggestions ?? [], recent),
+    [repos, suggestions, recent]
+  );
+  // Without a remembered repository, start in the first one offered.
+  const repo = chosenRepo ?? (repos && suggestions ? (offered.repos[0] ?? null) : null);
 
   const harnessModels = useMemo(
     () => (harness ? models.filter((id) => harnessRuns(harness, id)) : []),
     [models, harness]
   );
 
-  useEffect(() => {
-    if (model && harness && !harnessRuns(harness, model)) setModel(null);
-  }, [harness, model]);
+  const openPicker = (which: Picker) => {
+    refocus.current = Boolean(promptRef.current?.isFocused());
+    Keyboard.dismiss();
+    setPicker(which);
+  };
 
-  const visibleRepos = useMemo(() => {
-    const needle = repoQuery.trim().toLowerCase();
-    return (repos ?? [])
-      .filter((item) => !needle || item.fullName.toLowerCase().includes(needle))
-      .slice(0, REPO_PICKER_LIMIT);
-  }, [repos, repoQuery]);
+  const closePicker = () => setPicker(null);
 
   const chooseRepo = (item: InstallationRepository) => {
-    haptics.select();
     setRepo(item);
-    setPickingRepo(false);
-    setRepoQuery("");
+    closePicker();
   };
 
   const hasTask = prompt.trim().length > 0 || attachments.images.length > 0;
-  const ready = Boolean(repo && hasTask && !waitingForMac && harness);
+  const ready = Boolean(repo && hasTask && !waitingForMac && harness && !creating);
 
   const create = async () => {
-    if (!repo || !hasTask || waitingForMac || !harness) return;
+    if (!repo || !hasTask || waitingForMac || !harness || creating) return;
     setCreating(true);
     setError(null);
     try {
@@ -147,9 +261,10 @@ export default function NewSessionScreen() {
         prompt.trim() || ATTACHMENT_ONLY_MESSAGE,
         attachments.images
       );
-      SecureStore.setItemAsync(LAST_REPO_KEY, repo.fullName).catch(() => {
-        // Only a convenience for next time.
-      });
+      // Only conveniences for next time.
+      SecureStore.setItemAsync(LAST_REPO_KEY, repo.fullName).catch(() => {});
+      SecureStore.setItemAsync(LAST_AGENT_KEY, JSON.stringify({ harness, model })).catch(() => {});
+      draftPrompt = "";
       haptics.success();
       router.dismiss();
       router.push({ pathname: "/sessions/[id]", params: { id: sessionId } });
@@ -160,193 +275,272 @@ export default function NewSessionScreen() {
     }
   };
 
+  const agentName = harness ? HARNESS_LABELS[harness] : "the agent";
+  const modelLabel = model ? modelDisplayName(model) : "Default model";
+  const runsOnLabel = backend === "local" ? "your Mac" : "the cloud";
+  // Quick picks above the composer: what's offered, unless that's only the repository chosen.
+  const quickPicks =
+    offered.repos.length > 1 || (offered.repos[0] && offered.repos[0].id !== repo?.id)
+      ? offered.repos
+      : [];
+
+  let hint: string;
+  if (waitingForMac) hint = "Your Mac is offline. Open the desktop app on it, or run in the cloud.";
+  else if (!harness)
+    hint = "No agent available here is turned on. Turn one on in Settings › Models on the web.";
+  else if (!repo) hint = "Choose a repository for the agent to work in.";
+  else hint = `${agentName} works in ${repo.fullName} on ${repo.defaultBranch}, in ${runsOnLabel}.`;
+
   return (
     <View style={[styles.screen, { paddingBottom: keyboardHeight }]}>
       <ScrollView
         style={styles.screen}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: keyboardHeight ? spacing.md : Math.max(insets.bottom, spacing.lg) },
+        ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
       >
         {loadError ? <ErrorBanner message={loadError} style={{ margin: 0 }} /> : null}
 
-        <View style={styles.taskCard}>
+        <Animated.View style={[styles.greeting, { opacity: appear }]}>
+          <Icon name="sparkles" size={22} color={colors.textMuted} />
+          <Text style={styles.greetingText} accessibilityRole="header">
+            {greeting(new Date())}
+          </Text>
+        </Animated.View>
+
+        {quickPicks.length ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            style={styles.quickPicks}
+            contentContainerStyle={styles.quickPicksContent}
+            accessibilityLabel={
+              offered.source === "recent" ? "Recent repositories" : "Suggested repositories"
+            }
+          >
+            {quickPicks.map((item) => {
+              const on = item.id === repo?.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => {
+                    haptics.select();
+                    setRepo(item);
+                  }}
+                  style={({ pressed }) => [
+                    styles.quickPick,
+                    on && styles.quickPickOn,
+                    pressed && !on && { backgroundColor: colors.surfacePressed },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={item.fullName}
+                >
+                  <Icon name="repo" size={13} color={on ? colors.accent : colors.textMuted} />
+                  <Text
+                    style={[styles.quickPickText, on && { color: colors.accent }]}
+                    numberOfLines={1}
+                  >
+                    {item.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+
+        <Animated.View style={[styles.composer, { opacity: appear }]}>
+          <AttachmentStrip
+            images={attachments.images}
+            error={attachments.error}
+            onRemove={attachments.remove}
+            disabled={creating}
+            style={styles.attachments}
+          />
           <TextInput
+            ref={promptRef}
             value={prompt}
             onChangeText={setPrompt}
-            placeholder="What should the agent do?"
+            placeholder={`What should ${harness === "claude" ? "Claude" : agentName} work on?`}
             placeholderTextColor={colors.textFaint}
             multiline
             autoFocus
+            editable={!creating}
             style={styles.prompt}
-            accessibilityLabel="Task"
+            accessibilityLabel="What the agent should do"
           />
-          <View style={styles.taskFooter}>
-            <AttachmentStrip
-              images={attachments.images}
-              error={attachments.error}
-              onRemove={attachments.remove}
-              disabled={creating}
-              style={styles.taskAttachments}
-            />
+          <View style={styles.composerRow}>
             <Pressable
               onPress={() => void attachments.pick()}
               disabled={creating}
               hitSlop={6}
               style={({ pressed }) => [
-                styles.attachButton,
-                pressed && styles.pressed,
+                styles.chip,
+                pressed && { backgroundColor: colors.surfacePressed },
                 creating && { opacity: 0.4 },
               ]}
               accessibilityRole="button"
               accessibilityLabel="Attach images"
             >
-              <Icon name="image" size={18} color={colors.textMuted} />
-              <Text style={styles.attachLabel}>Add images</Text>
+              <Icon name="image" size={17} color={colors.textMuted} />
+            </Pressable>
+            <View style={styles.chips}>
+              <ComposerChip
+                icon="repo"
+                label={repo ? repo.name : "Repository"}
+                emphasis={!repo}
+                accessibilityLabel={repo ? `Repository: ${repo.fullName}` : "Choose a repository"}
+                onPress={() => openPicker("repo")}
+              />
+              <ComposerChip
+                icon="cpu"
+                label={model ? modelDisplayName(model).replace(/^Claude /, "") : undefined}
+                accessibilityLabel={`Agent: ${agentName}, ${modelLabel}`}
+                disabled={!harness}
+                onPress={() => openPicker("agent")}
+              />
+              <ComposerChip
+                icon={backend === "local" ? "laptop" : "cloud"}
+                emphasis={waitingForMac}
+                accessibilityLabel={`Runs on ${backend === "local" ? "this Mac" : "the cloud"}`}
+                onPress={() => openPicker("runsOn")}
+              />
+            </View>
+            <Pressable
+              onPress={() => void create()}
+              disabled={!ready}
+              hitSlop={6}
+              style={[
+                styles.send,
+                { backgroundColor: ready ? colors.accent : colors.surfaceRaised },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Start session"
+              accessibilityState={{ disabled: !ready, busy: creating }}
+            >
+              {creating ? (
+                <InlineSpinner color={colors.accentText} />
+              ) : (
+                <Icon
+                  name="arrowUp"
+                  size={18}
+                  color={ready ? colors.accentText : colors.textFaint}
+                  strokeWidth={2.4}
+                />
+              )}
             </Pressable>
           </View>
-        </View>
+        </Animated.View>
 
-        <FieldLabel>Repository</FieldLabel>
-        <View style={styles.card}>
-          <Pressable
-            onPress={() => {
-              haptics.select();
-              setPickingRepo((value) => !value);
-            }}
-            style={({ pressed }) => [styles.repoSelected, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: pickingRepo }}
-            accessibilityLabel={repo ? `Repository ${repo.fullName}` : "Choose a repository"}
-          >
-            <View style={{ flex: 1, gap: 2 }}>
-              {repo ? (
-                <>
-                  <Text style={styles.repoName} numberOfLines={1}>
-                    {repo.fullName}
-                  </Text>
-                  <View style={styles.branchRow}>
-                    <Icon name="branch" size={12} color={colors.textFaint} />
-                    <Mono>{repo.defaultBranch}</Mono>
-                  </View>
-                </>
-              ) : (
-                <Text style={[styles.repoName, { color: colors.textMuted }]}>
-                  Choose a repository
-                </Text>
-              )}
-            </View>
-            <Icon
-              name={pickingRepo ? "chevronDown" : "chevronRight"}
-              size={16}
-              color={colors.textFaint}
-            />
-          </Pressable>
-          {pickingRepo ? (
-            <>
-              <View style={styles.search}>
-                <Icon name="search" size={16} color={colors.textFaint} />
-                <TextInput
-                  value={repoQuery}
-                  onChangeText={setRepoQuery}
-                  placeholder="Search repositories"
-                  placeholderTextColor={colors.textFaint}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  style={styles.searchInput}
-                />
-              </View>
-              {repos === null && !loadError ? (
-                <ActivityIndicator style={{ padding: spacing.lg }} color={colors.textMuted} />
-              ) : null}
-              {visibleRepos.map((item) => (
-                <Pressable
-                  key={item.id}
-                  onPress={() => chooseRepo(item)}
-                  style={({ pressed }) => [styles.repoRow, pressed && styles.pressed]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: repo?.id === item.id }}
-                >
-                  <Text style={styles.repoRowName} numberOfLines={1}>
-                    {item.fullName}
-                  </Text>
-                  {item.private ? <Mono style={{ color: colors.textFaint }}>private</Mono> : null}
-                  {repo?.id === item.id ? (
-                    <Icon name="check" size={16} color={colors.accent} strokeWidth={2.2} />
-                  ) : null}
-                </Pressable>
-              ))}
-              {repos && !visibleRepos.length ? (
-                <Text style={styles.muted}>No repositories match.</Text>
-              ) : null}
-            </>
-          ) : null}
-        </View>
-
-        <FieldLabel>Runs on</FieldLabel>
-        <Segmented
-          value={backend}
-          onChange={(next) => {
-            if (next === "local" && macOffline) return;
-            setBackend(next);
-          }}
-          options={[
-            { value: "cloud", label: "Cloud" },
-            {
-              value: "local",
-              label: "This Mac",
-              detail: macOffline ? <Text style={styles.offline}>offline</Text> : null,
-            },
-          ]}
-        />
-        {waitingForMac ? (
-          <Text style={styles.hint}>
-            Your Mac is offline. Open the desktop app on it, or choose Cloud.
-          </Text>
-        ) : null}
-
-        <FieldLabel>Agent</FieldLabel>
-        {harness ? (
-          <Segmented<HarnessId>
-            value={harness}
-            onChange={setHarness}
-            options={offeredHarnesses.map((value) => ({ value, label: HARNESS_LABELS[value] }))}
-          />
-        ) : (
-          <Text style={styles.hint}>
-            No agent available here is turned on. Turn one on in Settings › Models on the web.
-          </Text>
-        )}
-
-        <FieldLabel>Model</FieldLabel>
-        <ChipRow style={styles.chipRow}>
-          <Chip label="Default" selected={model === null} onPress={() => setModel(null)} />
-          {harnessModels.map((id) => (
-            <Chip
-              key={id}
-              label={modelDisplayName(id)}
-              selected={model === id}
-              onPress={() => setModel(id)}
-            />
-          ))}
-        </ChipRow>
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        <Text style={styles.hint}>{hint}</Text>
       </ScrollView>
 
-      <View
-        style={[
-          styles.footer,
-          { paddingBottom: keyboardVisible ? spacing.sm : Math.max(insets.bottom, spacing.md) },
-        ]}
+      <PickerSheet
+        open={picker === "repo"}
+        title="Repository"
+        onClose={closePicker}
+        onClosed={() => {
+          if (refocus.current) promptRef.current?.focus();
+        }}
+        footer={
+          <SheetNote>
+            {suggestionError ??
+              "Star repositories to suggest them here and above the composer, on every device."}
+          </SheetNote>
+        }
       >
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <Button
-          title="Start session"
-          icon="arrowUp"
-          onPress={create}
-          loading={creating}
-          disabled={!ready}
+        <RepoList
+          repos={repos}
+          suggestions={suggestions}
+          recent={recent}
+          selected={repo}
+          onSelect={chooseRepo}
+          onToggleSuggestion={toggleSuggestion}
         />
-      </View>
+      </PickerSheet>
+
+      <PickerSheet
+        open={picker === "agent"}
+        title="Agent"
+        onClose={closePicker}
+        onClosed={() => {
+          if (refocus.current) promptRef.current?.focus();
+        }}
+      >
+        <ScrollView>
+          {harness && offeredHarnesses.length > 1 ? (
+            <Segmented<HarnessId>
+              value={harness}
+              onChange={setHarness}
+              options={offeredHarnesses.map((value) => ({ value, label: HARNESS_LABELS[value] }))}
+              style={styles.sheetSegmented}
+            />
+          ) : null}
+          <SheetSection title="Model" />
+          <PickerRow
+            label="Default"
+            detail={`${agentName}'s usual model`}
+            icon="cpu"
+            selected={model === null}
+            onPress={() => {
+              setModel(null);
+              closePicker();
+            }}
+          />
+          {harnessModels.map((id) => (
+            <PickerRow
+              key={id}
+              label={modelDisplayName(id)}
+              icon="cpu"
+              selected={model === id}
+              onPress={() => {
+                setModel(id);
+                closePicker();
+              }}
+            />
+          ))}
+        </ScrollView>
+      </PickerSheet>
+
+      <PickerSheet
+        open={picker === "runsOn"}
+        title="Runs on"
+        onClose={closePicker}
+        onClosed={() => {
+          if (refocus.current) promptRef.current?.focus();
+        }}
+      >
+        <PickerRow
+          label="Cloud"
+          detail="A fresh sandbox, with the repository checked out"
+          icon="cloud"
+          selected={backend === "cloud"}
+          onPress={() => {
+            setBackend("cloud");
+            closePicker();
+          }}
+        />
+        <PickerRow
+          label="This Mac"
+          detail={
+            macOffline
+              ? "Offline. Open the desktop app on your Mac to run here."
+              : "Your Mac, through the desktop app"
+          }
+          icon="laptop"
+          selected={backend === "local"}
+          disabled={macOffline}
+          onPress={() => {
+            setBackend("local");
+            closePicker();
+          }}
+        />
+      </PickerSheet>
     </View>
   );
 }
@@ -354,85 +548,79 @@ export default function NewSessionScreen() {
 const useStyles = makeStyles((colors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
-    content: { padding: spacing.lg, gap: spacing.sm, paddingBottom: spacing.xl },
-    label: { ...type.label, color: colors.textMuted, marginTop: spacing.md },
-    taskCard: {
-      backgroundColor: colors.surface,
-      borderRadius: radius.lg,
+    content: {
+      flexGrow: 1,
+      justifyContent: "flex-end",
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.lg,
+      gap: spacing.md,
+    },
+    greeting: {
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingVertical: spacing.xl,
+    },
+    greetingText: { ...type.title, fontSize: 24, lineHeight: 30, color: colors.text },
+    quickPicks: { flexGrow: 0, marginHorizontal: -spacing.md },
+    quickPicksContent: { paddingHorizontal: spacing.md, gap: spacing.sm },
+    quickPick: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      height: 32,
+      paddingHorizontal: spacing.md,
+      borderRadius: radius.pill,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.borderStrong,
+      backgroundColor: colors.surface,
     },
+    quickPickOn: { borderColor: colors.accent, backgroundColor: colors.accentTint },
+    quickPickText: { ...type.footnote, color: colors.textMuted, fontWeight: "500", maxWidth: 180 },
+    composer: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.xl,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderStrong,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.sm,
+      paddingHorizontal: spacing.sm,
+      gap: spacing.xs,
+    },
+    attachments: { paddingHorizontal: spacing.xs },
+    sheetSegmented: { marginHorizontal: spacing.lg, marginVertical: spacing.xs },
     prompt: {
       ...type.body,
       fontSize: 17,
       lineHeight: 24,
-      minHeight: 132,
-      maxHeight: 260,
+      minHeight: 72,
+      maxHeight: 220,
       color: colors.text,
-      padding: spacing.lg,
-      paddingTop: spacing.lg,
+      paddingHorizontal: spacing.sm,
+      paddingTop: spacing.sm,
       textAlignVertical: "top",
     },
-    taskFooter: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },
-    taskAttachments: { paddingHorizontal: spacing.xs },
-    attachButton: {
+    composerRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+    chips: { flex: 1, flexDirection: "row", alignItems: "center", gap: 2, overflow: "hidden" },
+    chip: {
       flexDirection: "row",
       alignItems: "center",
-      alignSelf: "flex-start",
-      gap: 6,
-      minHeight: 32,
+      gap: 4,
+      height: 34,
+      minWidth: 34,
+      justifyContent: "center",
       paddingHorizontal: spacing.sm,
       borderRadius: radius.pill,
     },
-    attachLabel: { ...type.footnote, color: colors.textMuted, fontWeight: "500" },
-    card: {
-      backgroundColor: colors.surface,
-      borderRadius: radius.lg,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.borderStrong,
-      overflow: "hidden",
-    },
-    pressed: { backgroundColor: colors.surfacePressed },
-    repoSelected: {
-      flexDirection: "row",
+    chipWithLabel: { flexShrink: 1 },
+    chipLabel: { ...type.subhead, flexShrink: 1 },
+    send: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
       alignItems: "center",
-      gap: spacing.sm,
-      paddingHorizontal: spacing.lg,
-      minHeight: 60,
+      justifyContent: "center",
     },
-    repoName: { ...type.callout, color: colors.text, fontWeight: "500" },
-    branchRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-    search: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.sm,
-      paddingHorizontal: spacing.lg,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.border,
-    },
-    searchInput: { ...type.callout, flex: 1, color: colors.text, paddingVertical: 12 },
-    repoRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.sm,
-      paddingHorizontal: spacing.lg,
-      minHeight: 46,
-    },
-    repoRowName: { ...type.callout, flex: 1, color: colors.text },
-    muted: { ...type.subhead, color: colors.textMuted, padding: spacing.lg },
-    offline: { ...type.caption, color: colors.textFaint },
-    chipRow: { marginHorizontal: -spacing.lg },
-    footer: {
-      paddingHorizontal: spacing.lg,
-      paddingTop: spacing.sm,
-      gap: spacing.sm,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
-      backgroundColor: colors.background,
-    },
-    error: { ...type.subhead, color: colors.diffRemoveText },
-    hint: { ...type.caption, color: colors.textFaint },
+    error: { ...type.subhead, color: colors.diffRemoveText, paddingHorizontal: spacing.sm },
+    hint: { ...type.footnote, color: colors.textMuted, paddingHorizontal: spacing.sm },
   })
 );
