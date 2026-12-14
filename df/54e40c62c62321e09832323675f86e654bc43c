@@ -1,0 +1,222 @@
+packages/control-plane/src/image-builds/reaper.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 403
+packages/control-plane/src/image-builds/save-hooks.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 24-25
+packages/control-plane/src/sandbox/sandbox-env.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 17-19,117,119,179-180,252-253
+knip.json
+  s_ea076a8bc51c4f::t_2a3ef85931b217 27
+packages/control-plane/src/routes/image-builds.trigger.test.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 24-25
+packages/control-plane/src/session/components.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 43,543,1331-1335
+package.json
+  s_ea076a8bc51c4f::t_2a3ef85931b217 35,71
+.claude/skills/onboarding/SKILL.md
+  s_ea076a8bc51c4f::t_9f3cd1a6769d6d 244
+packages/control-plane/src/image-builds/scheduler.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 16,128
+packages/control-plane/src/image-builds/workflow.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 28,177
+packages/control-plane/src/sandbox/lifecycle/manager.test.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 472
+packages/control-plane/src/sandbox/local/local-provider.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 19,50
+packages/control-plane/README.md
+  s_ea076a8bc51c4f::t_2a3ef85931b217 118-120
+terraform/README.md
+  s_ea076a8bc51c4f::t_0194623e43db67 9-11
+  s_ea076a8bc51c4f::t_dfeef33a1763be 17-21,213-218,222-226,318
+packages/control-plane/src/image-builds/rebuild-policy.test.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 57,78,88
+scripts/cloudflare-deploy/deploy.mjs
+  s_ea076a8bc51c4f::t_9f3cd1a6769d6d 165
+  s_ea076a8bc51c4f::t_bf97b5dd20f3a4 4-5,11,21,109,130,162,182
+docs/DEBUGGING_PLAYBOOK.md
+  s_ea076a8bc51c4f::t_2a3ef85931b217 278-280
+docs/GETTING_STARTED.md
+  s_ea076a8bc51c4f::t_2a3ef85931b217 205,388,1143,1249-1250
+  s_ea076a8bc51c4f::t_0194623e43db67 69-73,94-102
+docs/IMAGE_PREBUILD.md
+  s_ea076a8bc51c4f::t_2a3ef85931b217 36-39,129,200,203-204,206-209,248,252
+packages/control-plane/src/sandbox/provider.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 336,392
+.github/dependabot.yml
+  s_ea076a8bc51c4f::t_2a3ef85931b217 50
+.github/workflows/terraform-production.yml
+  s_ea076a8bc51c4f::t_2a3ef85931b217 4
+packages/control-plane/src/image-builds/provider-policy.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 2,4
+.github/workflows/sandbox-images.yml
+  s_ea076a8bc51c4f::t_2a3ef85931b217 30-31
+.github/workflows/terraform-cloudflare.yml
+  s_ea076a8bc51c4f::t_2a3ef85931b217 114-115,305-306
+packages/control-plane/src/image-builds/scheduler.test.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 78
+packages/control-plane/src/sandbox/lifecycle/alarm-inactivity-effects.test.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 271,283
+packages/control-plane/src/sandbox/provider-factory.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 7-10
+apps/desktop/src/local-protocol.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 151-154
+.github/workflows/ci-python.yml
+  s_ea076a8bc51c4f::t_2a3ef85931b217 84,87
+.github/workflows/deploy-cloudflare.yml
+  s_ea076a8bc51c4f::t_2a3ef85931b217 44,78
+packages/control-plane/src/image-builds/model.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 6-7
+packages/control-plane/src/image-builds/session-cleanup.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 39
+packages/control-plane/src/sandbox/provider-factory.test.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 1,11-12,14-15,19-20,22,25,27-29,32
+docs/LOCAL_SANDBOXES.md
+  s_ea076a8bc51c4f::t_2a3ef85931b217 20-21
+docs/HOW_IT_WORKS.md
+  s_ea076a8bc51c4f::t_2a3ef85931b217 238-242,587-593
+packages/control-plane/src/image-builds/provider-factory.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 1,13,23-24
+packages/control-plane/src/image-builds/finalizer.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 140
+packages/control-plane/src/image-builds/provider-factory.test.ts
+  s_ea076a8bc51c4f::t_2a3ef85931b217 4,12,14,17,20,22,25
+packages/control-plane/src/session/sandbox-access.test.ts
+  s_ea076a8bc51c4f::t_9906fbaa56a211 79,88
+packages/control-plane/src/session/sandbox-access.ts
+  s_ea076a8bc51c4f::t_d69495ed0ae9cd 6,67,73,78-82
+packages/control-plane/src/session/sandbox-repository.ts
+  s_ea076a8bc51c4f::t_f97f4bfda47d0a 498-500
+packages/control-plane/src/session/sandbox-shutdown.test.ts
+  s_ea076a8bc51c4f::t_149bfd3212dbb9 649,2104,2110,2116,2129
+packages/control-plane/src/session/types.ts
+  s_ea076a8bc51c4f::t_bddfe2f4c99ba8 191
+packages/control-plane/src/types.ts
+  s_ea076a8bc51c4f::t_569e62f9d607bb 71,77
+packages/control-plane/test/integration/image-build-finalization-store.test.ts
+  s_ea076a8bc51c4f::t_bf2b5e0e808b9a 180,185,189,435,438,567,637
+packages/control-plane/test/integration/image-build-stale-recovery.test.ts
+  s_ea076a8bc51c4f::t_5b8b14aebd920e 85
+packages/control-plane/test/integration/image-builds.test.ts
+  s_ea076a8bc51c4f::t_1fbd75793ce736 73,91-93,113,118,295,298-299,314,780,799,805-806,814,816-817,825-826,838-839,1081,1086,1093,1107,1142,1144-1145,1150
+packages/control-plane/test/integration/sandbox-shutdown.test.ts
+  s_ea076a8bc51c4f::t_0bd1947fe912fd 816,826,842,850,918
+packages/control-plane/test/integration/sandbox-state-retention.test.ts
+  s_ea076a8bc51c4f::t_26fe70fe16b52e 714
+packages/control-plane/test/integration/team-secrets-routes.test.ts
+  s_ea076a8bc51c4f::t_fdfca58395b390 245
+packages/modal-infra/src/sandbox/build_session.py
+  s_ea076a8bc51c4f::t_296f7006b05ed6 47-48
+packages/modal-infra/tests/test_build_sandbox_lifecycle.py
+  s_ea076a8bc51c4f::t_32c4daad95366d 114,116,148-152
+packages/sandbox-images/README.md
+  s_ea076a8bc51c4f::t_2a1b9054727e69 3-5,17,20-22,25-26,35-36,39,49,53-56,71-72,82,87-88
+packages/sandbox-images/install/os/debian.sh
+  s_ea076a8bc51c4f::t_20c6c06ae02267 4,9,20
+packages/sandbox-images/install/tools.sh
+  s_ea076a8bc51c4f::t_19256f2c4b48ed 26-27
+packages/sandbox-images/src/sandbox_images/bundle.py
+  s_ea076a8bc51c4f::t_9f33efd2617950 19,157
+packages/sandbox-images/src/sandbox_images/cli.py
+  s_ea076a8bc51c4f::t_4f6b275db4360c 17,26
+packages/sandbox-images/src/sandbox_images/configuration.py
+  s_ea076a8bc51c4f::t_b68debc7293313 19
+packages/sandbox-images/src/sandbox_images/native.py
+  s_ea076a8bc51c4f::t_3e289be8e1e08b 1,25-30
+packages/sandbox-images/tests/test_bundle.py
+  s_ea076a8bc51c4f::t_45bf69eb2733ea 210,223,230,235,239,241,249,257-258,263,266
+packages/sandbox-images/tests/test_native.py
+  s_ea076a8bc51c4f::t_dde00e083f4566 14-16,34
+packages/sandbox-images/verify/smoke_test.py
+  s_ea076a8bc51c4f::t_bf46aa555f436c 347
+packages/sandbox-runtime/src/sandbox_runtime/__init__.py
+  s_ea076a8bc51c4f::t_de623e435319e3 3-4
+packages/sandbox-runtime/src/sandbox_runtime/constants.py
+  s_ea076a8bc51c4f::t_53c74ba182355e 68,80-81,83,99-101
+packages/sandbox-runtime/src/sandbox_runtime/harness/codex/env.py
+  s_ea076a8bc51c4f::t_0d96f41e9943ad 17
+packages/sandbox-runtime/src/sandbox_runtime/image_build_callback_env.json
+  s_ea076a8bc51c4f::t_a1c444a4c2772c 2
+packages/sandbox-runtime/tests/test_repo_image_callback.py
+  s_ea076a8bc51c4f::t_0967bb21465682 46,59,88,94,112,133,151,161,183
+packages/shared/src/types/image-builds.ts
+  s_ea076a8bc51c4f::t_fd4d42d8e8d545 13
+packages/shared/src/types/integrations.test.ts
+  s_ea076a8bc51c4f::t_30a7fedb1aa631 219-226
+packages/shared/src/types/integrations.ts
+  s_ea076a8bc51c4f::t_b7736d9fba3dc0 303-304,346
+packages/web/src/app/(app)/settings/page.test.tsx
+  s_ea076a8bc51c4f::t_d2dafee04db133 426-427,429-436
+packages/web/src/app/(app)/settings/page.tsx
+  s_ea076a8bc51c4f::t_a726518f3c6b1f 32,52,88-89,108,119-120,126,129,132
+packages/web/src/app/api/image-builds/route.test.ts
+  s_ea076a8bc51c4f::t_4075ba0aaa879f 159,176
+packages/web/src/app/api/image-builds/route.ts
+  s_ea076a8bc51c4f::t_23242c9df03f12 65
+packages/web/src/components/session-header.test.tsx
+  s_ea076a8bc51c4f::t_cbdba0b9fedb0f 352
+packages/web/src/components/settings/environment-form.tsx
+  s_ea076a8bc51c4f::t_794602ce628e4b 3,258-265,267-268,270
+packages/web/src/components/settings/environments-settings.tsx
+  s_ea076a8bc51c4f::t_376c1e379878c7 13,262-263,308,343
+packages/web/src/components/settings/images-settings.test.tsx
+  s_ea076a8bc51c4f::t_11b2782f62e3c1 125
+packages/web/src/components/settings/images-settings.tsx
+  s_ea076a8bc51c4f::t_66050e97e83003 13,175
+packages/web/src/components/settings/settings-nav.test.tsx
+  s_ea076a8bc51c4f::t_93f2a17686c9ec 142-144,148
+packages/web/src/components/settings/settings-registry.ts
+  s_ea076a8bc51c4f::t_c3ae9876f6dc56 412,422,459,461
+packages/web/src/components/settings/settings-shell.tsx
+  s_ea076a8bc51c4f::t_64cb304171008e 46
+packages/web/src/hooks/use-image-builds.ts
+  s_ea076a8bc51c4f::t_3bd4470d062817 12,15-17
+packages/web/src/lib/sandbox-provider.ts
+  s_ea076a8bc51c4f::t_4087189881521a 19
+packages/web/src/lib/session-socket/reducer.test.ts
+  s_ea076a8bc51c4f::t_77935289ed31ac 280,292,296,302,317,321
+packages/web/src/lib/urls.test.ts
+  s_ea076a8bc51c4f::t_3007f4582132b7 29-31
+provider-accounts.md
+  s_ea076a8bc51c4f::t_7efdbecbe242f7 786-787,1333,1364
+scripts/cloudflare-deploy/changes.mjs
+  s_ea076a8bc51c4f::t_26c7b385179119 7-10,13,61-63,65,87
+scripts/cloudflare-deploy/changes.test.mjs
+  s_ea076a8bc51c4f::t_e8637351364a26 8,15,22-25,27,30-34,37,39,45
+scripts/cloudflare-deploy/config.mjs
+  s_ea076a8bc51c4f::t_4159beab5457da 40,339-340,342-343,346-347,454,467,477-479,506,533,603,706
+scripts/cloudflare-deploy/config.test.mjs
+  s_ea076a8bc51c4f::t_eef467243c9724 406,411
+scripts/cloudflare-deploy/deploy.env.example
+  s_ea076a8bc51c4f::t_a54f0312fc3dd6 18-19,28,155
+scripts/terraform-workflow-contract.test.mjs
+  s_ea076a8bc51c4f::t_fb6cff78a0a5f6 150,152-154
+terraform/environments/production/terraform.tfvars.example
+  s_ea076a8bc51c4f::t_44a2d6c5b3e7c5 8,95-96
+terraform/environments/production/variables.tf
+  s_ea076a8bc51c4f::t_8a21a0d000dae9 45-46,57-58,68-69,79-80,90-91,147-148,157,162-163
+terraform/modules/cloudflare-environment/locals.tf
+  s_ea076a8bc51c4f::t_b9c392b1ea35da 2
+terraform/modules/cloudflare-environment/modal.tf
+  s_ea076a8bc51c4f::t_1bf2f229bddbf7 25,38-43
+terraform/modules/cloudflare-environment/outputs.tf
+  s_ea076a8bc51c4f::t_afc88f976a7405 101,106,120-121
+terraform/modules/cloudflare-environment/tests/modal_backends.tftest.hcl
+  s_ea076a8bc51c4f::t_7987144c09b8c3 19,37,40,44,48
+terraform/modules/cloudflare-environment/variables.tf
+  s_ea076a8bc51c4f::t_f08486420ec165 45-46,57-58,68-69,79-80,90-91,147-148,157,162-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "df54e40c62c62321e09832323675f86e654bc43c",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

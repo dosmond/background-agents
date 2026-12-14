@@ -1,0 +1,46 @@
+.dockerignore
+  s_ea076a8bc51c4f::t_0fa2327df7fb79 1-2
+.github/workflows/coverage.yml
+  s_ea076a8bc51c4f::t_c0d733b62f4db4 72
+AGENTS.md
+  s_ea076a8bc51c4f::t_2243abe85d85b3 188-189
+oxlint.config.ts
+  s_ea076a8bc51c4f::t_0fa2327df7fb79 280-281
+docs/GETTING_STARTED.md
+  s_ea076a8bc51c4f::t_1665726f826942 45-46
+packages/preview/bin/preview.mjs
+  s_ea076a8bc51c4f::t_e3c48d0732963c 2
+packages/control-plane/src/node/host.test.ts
+  s_ea076a8bc51c4f::t_0fa2327df7fb79 19,32-38
+packages/control-plane/tsconfig.test.json
+  s_ea076a8bc51c4f::t_0fa2327df7fb79 10-11
+packages/control-plane/src/node/config.test.ts
+  s_ea076a8bc51c4f::t_5f9514eab8bec8 2
+packages/control-plane/package.json
+  s_ea076a8bc51c4f::t_77485d7243dff3 7
+packages/control-plane/src/db/sql-cache-store.ts
+  s_ea076a8bc51c4f::t_ea8fc96ed614cf 22
+docs/AUTH.md
+  s_ea076a8bc51c4f::t_a803bdabbea71f 809-810
+packages/control-plane/README.md
+  s_ea076a8bc51c4f::t_5ff5a866d6007f 588
+packages/control-plane/src/node/config.ts
+  s_ea076a8bc51c4f::t_5f9514eab8bec8 2,4-7,20,121,131,160
+  s_ea076a8bc51c4f::t_2ae6e079508d29 111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4bcf91f00e7bf1259d6f566018ed1d936140da44",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

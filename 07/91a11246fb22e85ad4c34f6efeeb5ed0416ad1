@@ -1,0 +1,21 @@
+packages/control-plane/src/session/sandbox-shutdown.test.ts
+  s_3e245be56df099::t_3ca198c1b403ca 473-501
+packages/control-plane/src/session/sandbox-shutdown.ts
+  s_3e245be56df099::t_e8f0c3a018d408 401-406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0791a11246fb22e85ad4c34f6efeeb5ed0416ad1",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
