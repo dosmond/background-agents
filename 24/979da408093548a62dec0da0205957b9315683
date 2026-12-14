@@ -1,0 +1,26 @@
+packages/web/src/components/session-prompt-composer.tsx
+  s_3e245be56df099::t_0cc14ad2be03a2 47-48,69,82-94,147-148,164,199,203-205,210-240
+packages/web/src/components/session-prompt-composer.test.tsx
+  s_3e245be56df099::t_4baebc76b24669 200,222-237
+  s_3e245be56df099::t_cfde70ade5fc79 77,89,116
+packages/web/src/components/queued-prompt-stack.tsx
+  s_3e245be56df099::t_0cc14ad2be03a2 21,23-29,33,35-36,44,48
+packages/web/src/app/(app)/(sidebar)/session/[id]/page.tsx
+  s_3e245be56df099::t_0cc14ad2be03a2 367-378,430-437
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "24979da408093548a62dec0da0205957b9315683",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "unknown"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

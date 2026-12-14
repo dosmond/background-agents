@@ -1,0 +1,55 @@
+apps/mobile/src/lib/push.ts
+  s_3e245be56df099::t_2435ba423ff8c9 1-59,64-91
+  s_3e245be56df099::t_3271bd72cd5bf6 60-63
+apps/mobile/app.json
+  s_3e245be56df099::t_35b1173a20d3f9 39-46
+  s_3e245be56df099::t_cbfa777a646a7e 5
+apps/mobile/.gitignore
+  s_3e245be56df099::t_41e9ea8303fae7 44-46
+apps/mobile/src/components/push-notifications.tsx
+  s_3e245be56df099::t_b64a294ba8d67c 1-56
+apps/mobile/src/app/notifications.tsx
+  s_3e245be56df099::t_215ba7b47b651d 1-220
+apps/mobile/app.config.ts
+  s_3e245be56df099::t_c0f7e39923082d 4-7,10,12-13
+  s_3e245be56df099::t_474b3d7460fb15 1-3,8-9,11,14
+apps/mobile/src/app/settings.tsx
+  s_3e245be56df099::t_35b1173a20d3f9 45-49
+apps/mobile/README.md
+  s_3e245be56df099::t_e3d34d1eb8a1af 109,114-115
+  s_3e245be56df099::t_0916f5271b1d93 84-105,110-113,116-122
+  s_3e245be56df099::t_72e0e78b68c6fd 106
+  s_3e245be56df099::t_32828b6b970bdb 107-108
+apps/mobile/src/lib/auth.tsx
+  s_3e245be56df099::t_35b1173a20d3f9 22,176-178
+apps/mobile/src/lib/notifications.ts
+  s_3e245be56df099::t_ea7e5b56a2f5b3 1-66
+apps/mobile/src/lib/api.ts
+  s_3e245be56df099::t_4302508675c23a 11,168-169,174-192
+  s_3e245be56df099::t_e3d34d1eb8a1af 170-173
+apps/mobile/package.json
+  s_3e245be56df099::t_a3e8f406185bf8 16
+  s_3e245be56df099::t_cbfa777a646a7e 3
+apps/mobile/src/app/_layout.tsx
+  s_3e245be56df099::t_35b1173a20d3f9 7,62,86-89
+apps/mobile/src/lib/notifications.test.ts
+  s_3e245be56df099::t_be988d5d01a45d 1-39
+apps/mobile/package-lock.json
+  s_3e245be56df099::t_83a95f9b0460d6 3,9,21,3667-3678,3949-3954,4580-4588,4667-4675,4910-4927
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "acef55cb94f738dd99ed8842aecefba567deb966",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

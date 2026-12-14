@@ -1,0 +1,43 @@
+apps/mobile/src/app/sessions/[id]/index.tsx
+  s_99997977d511f4::t_6d2da37d38a2c7 20,22,61-63,155,162,203-214,482,975-981
+  s_99997977d511f4::t_66e5738197d87d 741,938-944
+  s_99997977d511f4::t_04687338ec3735 945
+apps/mobile/src/lib/timeline.test.ts
+  s_99997977d511f4::t_c02ff4c862cb71 45-68
+apps/mobile/src/lib/timeline.ts
+  s_99997977d511f4::t_6d2da37d38a2c7 94
+  s_99997977d511f4::t_3e2dda76177094 18-19,95-104,137,144
+packages/control-plane/README.md
+  s_99997977d511f4::t_827ceb3c6c66e1 888-889
+packages/control-plane/test/integration/personal-access-token-routes.test.ts
+  s_99997977d511f4::t_618e1a7d00cca4 547-562
+apps/mobile/src/components/image-attachments.tsx
+  s_99997977d511f4::t_6d2da37d38a2c7 17,122-161,163,188-197
+apps/mobile/src/components/media.tsx
+  s_99997977d511f4::t_6d2da37d38a2c7 1,75-94,105,111
+packages/control-plane/src/router.policy.test.ts
+  s_99997977d511f4::t_08a739ee63e768 1090
+apps/mobile/src/lib/api.ts
+  s_99997977d511f4::t_3e2dda76177094 289-293
+  s_99997977d511f4::t_4248204b47ed3e 287-288
+packages/control-plane/src/routes/session-attachments.ts
+  s_99997977d511f4::t_08a739ee63e768 255-260
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_99997977d511f4::t_67492e3cb35e4b 75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6afe0031a817b146e950a9892c24a27ad640ed55",
+  "prompts": {},
+  "sessions": {
+    "s_99997977d511f4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c45ce1f4-51c1-43a1-a54a-d1b9e7cb8b97",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}
