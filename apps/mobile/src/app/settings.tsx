@@ -198,6 +198,7 @@ export default function SettingsScreen() {
 
       <Text style={styles.section}>Sessions</Text>
       <View style={styles.card}>
+        <Row label="Suggested repositories" onPress={() => router.push("/suggested-repos")} />
         <SessionMessagesRow />
       </View>
 

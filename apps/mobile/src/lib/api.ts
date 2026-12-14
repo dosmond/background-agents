@@ -16,6 +16,7 @@ import type {
 import type { PendingImage } from "./attachments";
 import type { CanvasBoard, CanvasState } from "./canvas";
 import type { NotificationPreferences } from "./notifications";
+import type { RepoRef } from "./repo-suggestions";
 
 /** How long one control-plane request may take before the app reports it as failed. */
 export const API_REQUEST_TIMEOUT_MS = 20_000;
@@ -317,6 +318,15 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
     },
     getModelPreferences() {
       return json<ModelPreferences>(connection, "GET", "/model-preferences");
+    },
+    /** The repositories the person wants offered first when they start a session. */
+    getRepositorySuggestions() {
+      return json<{ repositories: RepoRef[] }>(connection, "GET", "/repository-suggestions");
+    },
+    setRepositorySuggestions(repositories: RepoRef[]) {
+      return json<{ repositories: RepoRef[] }>(connection, "PUT", "/repository-suggestions", {
+        repositories,
+      });
     },
     /** Receive push notifications about your sessions on this device. */
     registerPushDevice(token: string, platform: "android" | "ios") {

@@ -107,6 +107,10 @@ function RootStack() {
                 options={{ title: "Settings", presentation: "modal" }}
               />
               <Stack.Screen
+                name="suggested-repos"
+                options={{ title: "Suggested repositories", presentation: "modal" }}
+              />
+              <Stack.Screen
                 name="notifications"
                 options={{ title: "Notifications", presentation: "modal" }}
               />
