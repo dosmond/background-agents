@@ -13,6 +13,7 @@ from __future__ import annotations
 import functools
 import json
 import mimetypes
+import os
 import subprocess
 import uuid
 from collections.abc import Mapping
@@ -27,6 +28,12 @@ import httpx
 from ..memory_contract import MEMORY_TOOL_SPECS
 from ..paths import scratch_dir
 from ..repo_config import load_repo_manifest
+from ..secret_refresh import (
+    BASH_ENV_VAR,
+    RefreshOutcome,
+    shell_hook_path,
+    write_refreshed_secrets,
+)
 from .child_status_format import (
     child_status_detail_output,
     child_status_list_output,
@@ -48,6 +55,7 @@ MEDIA_UPLOAD_TIMEOUT_SECONDS: Final = 120.0
 # must outlast the server so a slow push is reported once, by the server.
 PULL_REQUEST_TIMEOUT_SECONDS: Final = 390.0
 ASK_USER_TOOL_NAME: Final = "ask-user"
+REFRESH_SECRETS_TOOL_NAME: Final = "refresh-secrets"
 # The question card's limits, mirrored by the web and mobile cards that render it.
 ASK_USER_MAX_QUESTIONS: Final = 4
 ASK_USER_MIN_OPTIONS: Final = 2
@@ -309,6 +317,33 @@ def _read_board_html(raw_path: Any) -> str | ToolResult:
     return html
 
 
+def _refresh_secrets_summary(outcome: RefreshOutcome, withheld: list[str]) -> str:
+    """What a refresh changed, by name: the agent never sees a value."""
+
+    def names(values: list[str]) -> str:
+        return ", ".join(values) if values else "none"
+
+    lines = [
+        "Refreshed the session's secrets. Every new shell command sees the current values. "
+        "Processes already running (dev servers, watchers, background jobs) keep the values "
+        "they started with until you restart them.",
+        f"Added: {names(outcome.added)}",
+        f"Updated: {names(outcome.updated)}",
+        f"Removed: {names(outcome.removed)}",
+        f"Unchanged: {len(outcome.unchanged)}",
+    ]
+    if withheld:
+        lines.append(
+            f"Not refreshed: {names(withheld)}. These are model provider settings, which the "
+            "session reads once; a new session picks up their changes."
+        )
+    if outcome.skipped:
+        lines.append(
+            f"Skipped: {names(outcome.skipped)}. The sandbox reserves these names for itself."
+        )
+    return "\n".join(lines)
+
+
 def _json_object(response: httpx.Response) -> Mapping[str, Any]:
     """A response's JSON object, or an empty one when its body is anything else."""
     try:
@@ -451,6 +486,47 @@ class OpenInspectTools:
         self.client = client
         self.log = client.log
         self.config = client.config
+
+    # --- secrets ----------------------------------------------------------
+
+    async def refresh_secrets(self, _args: Mapping[str, Any]) -> ToolResult:
+        if os.environ.get(BASH_ENV_VAR) != str(shell_hook_path()):
+            return error_result(
+                "This sandbox cannot apply refreshed secrets to shell commands. Ask the user to "
+                "start a new session to pick up the changed secrets."
+            )
+        try:
+            response = await self.client.request("POST", "/sandbox-secrets")
+        except httpx.HTTPError as error:
+            return error_result(f"Failed to refresh secrets: {error}")
+        if response.status_code >= 400:
+            return error_result(
+                f"Failed to refresh secrets: {error_text(response)} (HTTP {response.status_code})"
+            )
+        body = _json_object(response)
+        secrets = body.get("secrets")
+        if not isinstance(secrets, Mapping):
+            return error_result("Failed to refresh secrets: the control plane sent none.")
+        raw_withheld = body.get("withheld")
+        withheld = (
+            [name for name in raw_withheld if isinstance(name, str)]
+            if isinstance(raw_withheld, list)
+            else []
+        )
+        try:
+            outcome = write_refreshed_secrets(
+                {name: value for name, value in secrets.items() if isinstance(name, str)}
+            )
+        except OSError as error:
+            return error_result(f"Failed to write the refreshed secrets: {error}")
+        self.log.info(
+            "tools.secrets_refreshed",
+            added=len(outcome.added),
+            updated=len(outcome.updated),
+            removed=len(outcome.removed),
+            skipped=len(outcome.skipped),
+        )
+        return text_result(_refresh_secrets_summary(outcome, withheld))
 
     # --- child sessions -------------------------------------------------
 
@@ -1695,6 +1771,19 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
                 "required": ["board"],
             },
             handlers.remove_canvas_board,
+        )
+    )
+    tools.append(
+        ToolDefinition(
+            REFRESH_SECRETS_TOOL_NAME,
+            "Reload the session's secrets (the environment variables configured in Settings for "
+            "the workspace, team, repository or environment) into this sandbox without "
+            "restarting it. Use it when the user says they added or changed a secret, or when a "
+            "command fails because a secret it needs is missing or out of date. Afterwards every "
+            "new shell command sees the current values; processes already running keep theirs "
+            "until restarted. The result lists names only, never values.",
+            {"type": "object", "properties": {}},
+            handlers.refresh_secrets,
         )
     )
     memory = MemoryTools(client)

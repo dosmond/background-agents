@@ -20,6 +20,8 @@ import {
 import {
   getProviderAuthenticationError as resolveProviderAuthenticationError,
   prepareManagedProviderEnv,
+  refreshableUserSecrets,
+  type RefreshableUserSecrets,
 } from "../sandbox/managed-provider-env";
 import {
   SUBSCRIPTION_PROVIDER_DISPLAY_METADATA,
@@ -103,6 +105,25 @@ export class UserEnvResolver {
     const context = await this.loadUserEnvContext();
     if (!context) return undefined;
     return Object.keys(context.sandboxEnv).length === 0 ? undefined : context.sandboxEnv;
+  }
+
+  /**
+   * The user secrets a running sandbox may take without restarting, resolved now exactly as a new
+   * sandbox would resolve them; null when the session is missing. Provider credentials are neither
+   * decrypted nor returned.
+   */
+  async getRefreshableSecrets(): Promise<RefreshableUserSecrets | null> {
+    const session = this.sessionCoreRepository.getSession();
+    if (!session) {
+      this.log.warn("Cannot load secrets: no session");
+      return null;
+    }
+    const indexedSession = await new SessionIndexStore(this.db).get(
+      resolvePublicSessionId(session, this.durableObjectId)
+    );
+    if (!indexedSession) throw new Error("Session index row not found");
+    const merged = await this.loadMergedSecrets(session, indexedSession.ownerTeamId);
+    return refreshableUserSecrets(session.harness, merged);
   }
 
   /**
@@ -192,16 +213,38 @@ export class UserEnvResolver {
       )
     ) as Partial<Record<SubscriptionProviderId, string>>;
 
-    // Fail hard on secret loading — sandboxes must not silently lose secrets
+    const mergedSecrets = await this.loadMergedSecrets(session, indexedSession.ownerTeamId);
+
+    const sandboxEnv = prepareManagedProviderEnv({
+      harness: session.harness,
+      exposedSecrets: mergedSecrets,
+      providerAuthModes,
+      providerApiKeyEnv: await this.loadProviderApiKeyEnv(
+        providerAuthModes,
+        apiKeyIds,
+        session.model
+      ),
+      providerAccountEnv: await this.loadProviderAccountEnv(providerAuthModes, providerAccountIds),
+    });
+    return { sandboxEnv, providerAuthModes, providerAccountIds, apiKeyIds };
+  }
+
+  /**
+   * Decrypt and fold the session target's global, team, repo and environment secrets, auditing
+   * the size cap. Fails hard: a sandbox must not silently lose secrets.
+   */
+  private async loadMergedSecrets(
+    session: SessionRow,
+    ownerTeamId: string | null
+  ): Promise<Record<string, string>> {
+    const db = this.db;
     const encryptionKey = this.repoSecretsEncryptionKey;
     const globalStore = new GlobalSecretsStore(db, encryptionKey);
     const globalSecrets = await globalStore.getDecryptedSecrets();
     const teamSecrets =
-      indexedSession.ownerTeamId === null
+      ownerTeamId === null
         ? {}
-        : await new TeamSecretsStore(db, encryptionKey).getDecryptedSecrets(
-            indexedSession.ownerTeamId
-          );
+        : await new TeamSecretsStore(db, encryptionKey).getDecryptedSecrets(ownerTeamId);
 
     const repoStore = new RepoSecretsStore(db, encryptionKey);
     const environmentSecretsStore = new EnvironmentSecretsStore(db, encryptionKey);
@@ -234,18 +277,7 @@ export class UserEnvResolver {
       });
     }
 
-    const sandboxEnv = prepareManagedProviderEnv({
-      harness: session.harness,
-      exposedSecrets: merge.merged,
-      providerAuthModes,
-      providerApiKeyEnv: await this.loadProviderApiKeyEnv(
-        providerAuthModes,
-        apiKeyIds,
-        session.model
-      ),
-      providerAccountEnv: await this.loadProviderAccountEnv(providerAuthModes, providerAccountIds),
-    });
-    return { sandboxEnv, providerAuthModes, providerAccountIds, apiKeyIds };
+    return merge.merged;
   }
 
   /**

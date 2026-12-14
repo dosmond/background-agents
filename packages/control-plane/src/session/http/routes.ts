@@ -55,6 +55,7 @@ export interface SessionInternalRouteHandlers {
   verifySandboxToken: SessionInternalRouteHandler;
   sandboxBootstrap: SessionInternalRouteHandler;
   scmCredentials: SessionInternalRouteHandler;
+  sandboxSecrets: SessionInternalRouteHandler;
   tunnelUrls: SessionInternalRouteHandler;
   spawnContext: SessionInternalRouteHandler;
   activePromptAuthor: SessionInternalRouteHandler;
@@ -163,6 +164,11 @@ export function createSessionInternalRoutes(
       method: "POST",
       path: SessionInternalPaths.scmCredentials,
       handler: handlers.scmCredentials,
+    },
+    {
+      method: "POST",
+      path: SessionInternalPaths.sandboxSecrets,
+      handler: handlers.sandboxSecrets,
     },
     { method: "GET", path: SessionInternalPaths.tunnelUrls, handler: handlers.tunnelUrls },
     { method: "GET", path: SessionInternalPaths.spawnContext, handler: handlers.spawnContext },
