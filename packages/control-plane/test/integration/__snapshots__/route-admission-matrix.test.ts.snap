@@ -322,6 +322,8 @@ exports[`route admission matrix > admits the workspace owner through every brows
   "DELETE /push-devices/:token owner=400",
   "GET /notification-preferences owner=200",
   "PUT /notification-preferences owner=400",
+  "GET /repository-suggestions owner=200",
+  "PUT /repository-suggestions owner=400",
 ]
 `;
 
@@ -634,6 +636,8 @@ exports[`route admission matrix > rejects every credentialed route anonymously b
   "DELETE /push-devices/:token anonymous=401",
   "GET /notification-preferences anonymous=401",
   "PUT /notification-preferences anonymous=401",
+  "GET /repository-suggestions anonymous=401",
+  "PUT /repository-suggestions anonymous=401",
 ]
 `;
 

@@ -42,6 +42,7 @@ export async function cleanD1TablesWithoutProviders(): Promise<void> {
     DELETE FROM local_sandbox_hosts;
     DELETE FROM push_devices;
     DELETE FROM notification_preferences;
+    DELETE FROM repository_suggestion_preferences;
     DELETE FROM session_message_preferences;
     DELETE FROM session_folder_assignments;
     DELETE FROM session_folders;

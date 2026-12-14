@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(307);
+    expect(routes).toHaveLength(309);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(237);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(307);
+    expect(new Set(paths).size).toBe(238);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(309);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -1118,6 +1118,7 @@ describe("personal access token reach", () => {
         "GET /model-provider-usage/:provider",
         "GET /notification-preferences",
         "GET /repos",
+        "GET /repository-suggestions",
         "GET /sessions",
         "GET /sessions/:id",
         "GET /sessions/:id/children",
@@ -1137,6 +1138,7 @@ describe("personal access token reach", () => {
         "PATCH /sessions/:id/title",
         "PUT /integration-settings/:id",
         "PUT /notification-preferences",
+        "PUT /repository-suggestions",
         "GET /session-message-preferences",
         "PUT /session-message-preferences",
         "POST /sessions/:id/session-messages",
@@ -1173,14 +1175,17 @@ describe("personal access token reach", () => {
     });
   });
 
-  it("admits the mobile app's push routes with sessions.read, for people and their tokens", () => {
+  it("admits the mobile app's personal routes with sessions.read, for people and their tokens", () => {
     // A notification says no more about a session than reading it does, and every app sign-in
-    // holds sessions.read. Each route is keyed by the caller's own user id.
+    // holds sessions.read. Each route is keyed by the caller's own user id, so the suggested
+    // repositories a new session offers first are admitted the same way.
     for (const [method, path] of [
       ["POST", "/push-devices"],
       ["DELETE", "/push-devices/:token"],
       ["GET", "/notification-preferences"],
       ["PUT", "/notification-preferences"],
+      ["GET", "/repository-suggestions"],
+      ["PUT", "/repository-suggestions"],
     ] as const) {
       const route = routeFor(method, path);
       expect(route?.personalAccessTokens, `${method} ${path}`).toBe("accept");

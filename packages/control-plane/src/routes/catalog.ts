@@ -33,6 +33,7 @@ import { mcpServerRoutes } from "./mcp-servers";
 import { personalAccessTokenAdminRoutes } from "./personal-access-token-admin";
 import { localHostRoutes } from "./local-host";
 import { pushNotificationRoutes } from "./push-notifications";
+import { repositorySuggestionRoutes } from "./repository-suggestions";
 import { personalAccessTokenRoutes } from "./personal-access-tokens";
 import { memoryRoutes } from "./memories";
 import { modelPreferencesRoutes } from "./model-preferences";
@@ -175,4 +176,7 @@ export const catalog: readonly RouteModule[] = [
 
   // The mobile app's push devices and notification preferences
   pushNotificationRoutes,
+
+  // Personal suggested repositories for starting a new session
+  repositorySuggestionRoutes,
 ];

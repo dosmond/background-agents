@@ -265,14 +265,26 @@ for that provider.
 
 ### Repositories
 
-| Endpoint                           | Method | Description          |
-| ---------------------------------- | ------ | -------------------- |
-| `/repos`                           | GET    | List repositories    |
-| `/repos/:owner/:name/metadata`     | GET    | Get repo metadata    |
-| `/repos/:owner/:name/metadata`     | PUT    | Update repo metadata |
-| `/repos/:owner/:name/secrets`      | GET    | List secret keys     |
-| `/repos/:owner/:name/secrets`      | PUT    | Upsert secrets       |
-| `/repos/:owner/:name/secrets/:key` | DELETE | Delete a secret      |
+| Endpoint                           | Method | Description                                 |
+| ---------------------------------- | ------ | ------------------------------------------- |
+| `/repos`                           | GET    | List repositories                           |
+| `/repos/:owner/:name/metadata`     | GET    | Get repo metadata                           |
+| `/repos/:owner/:name/metadata`     | PUT    | Update repo metadata                        |
+| `/repos/:owner/:name/secrets`      | GET    | List secret keys                            |
+| `/repos/:owner/:name/secrets`      | PUT    | Upsert secrets                              |
+| `/repos/:owner/:name/secrets/:key` | DELETE | Delete a secret                             |
+| `/repository-suggestions`          | GET    | Read the caller's suggested repositories    |
+| `/repository-suggestions`          | PUT    | Replace the caller's suggested repositories |
+
+Suggested repositories are the ones a person wants offered first when they start a new session (the
+mobile app's repository picker shows them at the top). Both routes answer
+`{ "repositories": [{ "repoOwner", "repoName" }, ...] }`, and `PUT` takes the same body. The list is
+the person's own, keyed by their user id (`repository_suggestion_preferences`); someone who has
+never saved one gets an empty list. Their order is kept, entries are trimmed, a later entry that
+repeats an earlier one case-insensitively is dropped, and more than `MAX_SUGGESTED_REPOSITORIES` (in
+`@open-inspect/shared/types/repository-suggestions`) answers `400`. An owner may be a nested
+namespace (`group/subgroup`); a name may not contain `/`. Both need `sessions.read` and accept
+personal access tokens.
 
 ### Environments
 
@@ -942,7 +954,8 @@ Routes that accept tokens today are the ones the MCP server's tools and the nati
   (`GET /local-host/status`)
 - the mobile app's push notifications, with `sessions.read`: registering and removing a device
   (`POST /push-devices`, `DELETE /push-devices/:token`) and reading and saving which kinds to send
-  (`GET` and `PUT /notification-preferences`)
+  (`GET` and `PUT /notification-preferences`), and reading and saving the repositories offered first
+  for a new session (`GET` and `PUT /repository-suggestions`)
 
 #### Hosted MCP server
 

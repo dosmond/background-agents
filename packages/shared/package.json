@@ -274,6 +274,10 @@
       "import": "./dist/types/push-notifications.js",
       "types": "./dist/types/push-notifications.d.ts"
     },
+    "./types/repository-suggestions": {
+      "import": "./dist/types/repository-suggestions.js",
+      "types": "./dist/types/repository-suggestions.d.ts"
+    },
     "./types/session-folders": {
       "import": "./dist/types/session-folders.js",
       "types": "./dist/types/session-folders.d.ts"
