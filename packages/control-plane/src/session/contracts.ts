@@ -113,6 +113,7 @@ export const SessionInternalPaths = {
   verifySandboxToken: "/internal/verify-sandbox-token",
   sandboxBootstrap: "/internal/sandbox-bootstrap",
   scmCredentials: "/internal/scm-credentials",
+  sandboxSecrets: "/internal/sandbox-secrets",
   tunnelUrls: "/internal/tunnel-urls",
   spawnContext: "/internal/spawn-context",
   activePromptAuthor: "/internal/active-prompt-author",

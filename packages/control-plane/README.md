@@ -174,6 +174,7 @@ separate accounts remain possible and require an administrator to merge them.
 | `/sessions/:id/messages`        | GET       | List messages                        |
 | `/sessions/:id/pr`              | POST      | Create pull request                  |
 | `/sessions/:id/scm-credentials` | POST      | Broker sandbox git credentials       |
+| `/sessions/:id/sandbox-secrets` | POST      | Refresh the sandbox's secrets        |
 | `/sessions/:id/ws-token`        | POST      | Generate WebSocket token             |
 | `/sessions/:id/archive`         | POST      | Archive session                      |
 | `/sessions/:id/unarchive`       | POST      | Unarchive session                    |
@@ -244,6 +245,22 @@ endpoint again for a head branch that already carries an open PR force-pushes th
 that PR instead of creating a duplicate; the response marks this with `updated: true`. A merged or
 closed PR releases its head branch for a fresh PR. The success response is
 `{ prNumber, prUrl, state, headBranch, baseBranch, updated }`.
+
+### Sandbox Secrets
+
+`POST /sessions/:id/sandbox-secrets` is a sandbox-authenticated endpoint used by the agent's
+`refresh-secrets` tool. It resolves the session's global, team, repository or environment secrets
+now, exactly as a new sandbox would receive them, so a secret added or changed in settings reaches a
+running session without restarting it:
+
+```json
+{ "secrets": { "DATABASE_URL": "postgres://..." }, "withheld": ["ANTHROPIC_BASE_URL"] }
+```
+
+Model provider credentials and settings are never returned (`withheld` lists the names): the harness
+reads them once at launch, and a shell must not see a credential the harness hides from it. The
+sandbox writes the secrets to a private file that every new `bash` sources through `BASH_ENV`;
+processes already running keep the values they started with.
 
 ### SCM Credentials
 

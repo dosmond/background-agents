@@ -4,7 +4,12 @@ import {
   type ProviderAuthMode,
   type SubscriptionProviderId,
 } from "@open-inspect/shared/types/provider-accounts";
-import { getModelProvider, type ModelProviderId } from "@open-inspect/shared/model-providers";
+import {
+  MODEL_PROVIDERS,
+  getModelProvider,
+  type ModelProviderDefinition,
+  type ModelProviderId,
+} from "@open-inspect/shared/model-providers";
 import type { HarnessId } from "@open-inspect/shared/harnesses";
 
 const CONTROL_PLANE_OAUTH_KEYS = new Set([
@@ -138,6 +143,73 @@ export function getProviderAuthenticationError(
   return available ? null : { provider, message: PROVIDER_AUTH_ERROR[provider] };
 }
 
+/**
+ * Whether a user secret reaches the sandbox at all. Control-plane OAuth state and the names the
+ * Vertex and Bedrock credentials own never do, and Codex sessions also drop the Codex, OpenTelemetry
+ * and OpenAI settings that would reconfigure the harness.
+ */
+function isExposableUserSecret(key: string, harness: HarnessId | undefined): boolean {
+  return (
+    !CONTROL_PLANE_OAUTH_KEYS.has(key) &&
+    !PROVIDER_OWNED_ENV_NAMES.has(key.toUpperCase()) &&
+    (harness !== "codex" ||
+      (!key.startsWith("CODEX_") &&
+        !key.startsWith("OTEL_") &&
+        (!key.startsWith("OPENAI_") || key === "OPENAI_API_KEY")))
+  );
+}
+
+/**
+ * Every env var name a model provider's credentials or settings use. A user secret by one of these
+ * names may be replaced or removed by the provider store at launch, so only a new sandbox can
+ * change it.
+ */
+const MODEL_PROVIDER_ENV_NAMES: ReadonlySet<string> = new Set([
+  ...(MODEL_PROVIDERS as readonly ModelProviderDefinition[]).flatMap((provider) =>
+    [...(provider.apiKey?.fields ?? []), ...(provider.subscription?.fields ?? [])].flatMap(
+      (field) => (field.envVar ? [field.envVar.toUpperCase()] : [])
+    )
+  ),
+  ...Object.values(PROVIDER_ENV).flatMap((config) => [
+    config.marker,
+    config.apiKey,
+    ...config.strip,
+  ]),
+  ...CONTROL_PLANE_OAUTH_KEYS,
+]);
+
+function isModelProviderEnvName(key: string): boolean {
+  const name = key.toUpperCase();
+  return MODEL_PROVIDER_ENV_NAMES.has(name) || name.startsWith("CLAUDE_CODE_OAUTH_");
+}
+
+export interface RefreshableUserSecrets {
+  /** The secrets a running sandbox may take without restarting, by env var name. */
+  secrets: Record<string, string>;
+  /** Names of secrets that reach the sandbox but change only with a new one: model provider credentials. */
+  withheld: string[];
+}
+
+/**
+ * The user secrets a running sandbox may take mid-session (the agent's `refresh-secrets` tool).
+ * They are the secrets a new sandbox would receive, minus every model provider credential or
+ * setting: those belong to the harness, which reads them once, and a shell must never see a
+ * credential the harness hides from it.
+ */
+export function refreshableUserSecrets(
+  harness: HarnessId | undefined,
+  exposedSecrets: Record<string, string>
+): RefreshableUserSecrets {
+  const secrets: Record<string, string> = {};
+  const withheld: string[] = [];
+  for (const [key, value] of Object.entries(exposedSecrets)) {
+    if (!isExposableUserSecret(key, harness)) continue;
+    if (isModelProviderEnvName(key)) withheld.push(key);
+    else secrets[key] = value;
+  }
+  return { secrets, withheld: withheld.sort() };
+}
+
 export function prepareManagedProviderEnv({
   harness,
   exposedSecrets,
@@ -146,15 +218,7 @@ export function prepareManagedProviderEnv({
   providerAccountEnv = {},
 }: ManagedProviderEnvOptions): Record<string, string> {
   const env = Object.fromEntries(
-    Object.entries(exposedSecrets).filter(
-      ([key]) =>
-        !CONTROL_PLANE_OAUTH_KEYS.has(key) &&
-        !PROVIDER_OWNED_ENV_NAMES.has(key.toUpperCase()) &&
-        (harness !== "codex" ||
-          (!key.startsWith("CODEX_") &&
-            !key.startsWith("OTEL_") &&
-            (!key.startsWith("OPENAI_") || key === "OPENAI_API_KEY")))
-    )
+    Object.entries(exposedSecrets).filter(([key]) => isExposableUserSecret(key, harness))
   );
 
   for (const [provider, values] of Object.entries(providerApiKeyEnv) as [

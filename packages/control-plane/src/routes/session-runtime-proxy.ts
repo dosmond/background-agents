@@ -33,6 +33,7 @@ import {
   NO_AUTHORIZATION,
   requireSession,
   SCM_AGNOSTIC_SANDBOX_FALLBACK_ROUTE,
+  SCM_AGNOSTIC_SANDBOX_ROUTE,
   SCM_AGNOSTIC_HANDLER_AUTHENTICATED_ROUTE,
   SCM_AGNOSTIC_HUMAN_USER_ROUTE,
   SCM_AGNOSTIC_USER_OR_SERVICE_ROUTE,
@@ -496,6 +497,19 @@ sessionRuntimeProxyRoutes.post(
     dispatchSession(
       c,
       simpleProxy({ internalPath: SessionInternalPaths.scmCredentials, runtimeMethod: "POST" })
+    )
+);
+sessionRuntimeProxyRoutes.post(
+  "/sessions/:id/sandbox-secrets",
+  admit({
+    ...SCM_AGNOSTIC_SANDBOX_ROUTE,
+    authorization: NO_AUTHORIZATION,
+    cacheControl: "private, no-store",
+  }),
+  (c) =>
+    dispatchSession(
+      c,
+      simpleProxy({ internalPath: SessionInternalPaths.sandboxSecrets, runtimeMethod: "POST" })
     )
 );
 sessionRuntimeProxyRoutes.get(

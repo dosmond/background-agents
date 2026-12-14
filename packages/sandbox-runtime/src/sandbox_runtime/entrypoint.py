@@ -31,6 +31,7 @@ from .repository_boot import RepositoryBoot
 from .repository_hooks import RepositoryHooks
 from .repository_sync import RepositorySynchronizer
 from .runtime_config import RuntimeConfig
+from .secret_refresh import install_shell_hook
 from .supervisor import SandboxSupervisor
 from .tunnel_environment import TunnelEnvironment
 from .vertex_provider import prepare_credentials
@@ -149,6 +150,8 @@ def build_supervisor(shutdown_event: asyncio.Event) -> SandboxSupervisor:
     prepare_credentials(os.environ, resolve_opencode_global_config_dir(), log=log)
     # Same for the Bedrock key: OpenCode gets it through its config only.
     consume_bedrock_environment(os.environ, log)
+    # Before any child starts, so every agent shell sources the secrets the agent refreshes.
+    install_shell_hook(os.environ, log)
     warnings = BootEventLog(log)
     repository_boot = RepositoryBoot(
         config.repository_config(),

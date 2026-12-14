@@ -63,11 +63,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(309);
+    expect(routes).toHaveLength(310);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(238);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(309);
+    expect(new Set(paths).size).toBe(239);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(310);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -748,6 +748,7 @@ describe("route policy table", () => {
 
   it.each([
     ["POST", "/sessions/session-1/scm-credentials"],
+    ["POST", "/sessions/session-1/sandbox-secrets"],
     ["GET", "/sessions/session-1/commit-signing"],
     ["POST", "/sessions/session-1/commit-signing"],
     ["POST", "/sessions/parent-1/children/child-1/prompt"],
@@ -1252,6 +1253,7 @@ describe("personal access token reach", () => {
       ["POST", "/skills/preview"],
       ["GET", "/sessions/session-1/tunnel-urls"],
       ["GET", "/sessions/session-1/sandbox-access"],
+      ["POST", "/sessions/session-1/sandbox-secrets"],
       ["GET", "/integration-settings/slack/watched-channels"],
       ["POST", "/sessions/session-1/pr"],
       ["POST", "/sessions/session-1/ws-token"],

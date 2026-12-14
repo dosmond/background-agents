@@ -146,6 +146,7 @@ import { ChildSummaryHandler } from "./http/handlers/child-summary.handler";
 import { SessionInitHandler } from "./http/handlers/session-init.handler";
 import { SandboxHandler } from "./http/handlers/sandbox.handler";
 import { SandboxBootstrapHandler } from "./http/handlers/sandbox-bootstrap.handler";
+import { SandboxSecretsHandler } from "./http/handlers/sandbox-secrets.handler";
 import { AttachmentsHandler } from "./http/handlers/attachments.handler";
 import { WsTokenHandler } from "./http/handlers/ws-token.handler";
 import { SessionLifecycleHandler } from "./http/handlers/session-lifecycle.handler";
@@ -892,6 +893,10 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     generateId
   );
 
+  const sandboxSecretsHandler = new SandboxSecretsHandler(() =>
+    userEnvResolver.getRefreshableSecrets()
+  );
+
   const sandboxBootstrapHandler = new SandboxBootstrapHandler(
     sandboxBootstrapStore,
     sandboxRepository
@@ -1123,6 +1128,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     sandboxBootstrap: (request, _url, requestLog) =>
       sandboxBootstrapHandler.redeem(request, requestLog),
     scmCredentials: (_request, _url, requestLog) => sandboxHandler.scmCredentials(requestLog),
+    sandboxSecrets: (_request, _url, requestLog) => sandboxSecretsHandler.refresh(requestLog),
     tunnelUrls: (_request, _url, requestLog) => sandboxHandler.tunnelUrls(requestLog),
     spawnContext: () => childSessionsHandler.getSpawnContext(),
     activePromptAuthor: () => childSessionsHandler.getActivePromptAuthor(),

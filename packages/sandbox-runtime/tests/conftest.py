@@ -96,6 +96,12 @@ def isolate_runtime_file_paths(tmp_path, monkeypatch):
         return real_prepare(environ, tmp_path / "legacy-opencode-config", *args, **kwargs)
 
     monkeypatch.setattr("sandbox_runtime.entrypoint.prepare_credentials", prepare_in_test_dirs)
+    # Boot installs the secret-refresh hook and drops an earlier refresh; never the live
+    # session's, and never leave BASH_ENV pointing at a test's hook.
+    monkeypatch.setattr(
+        "sandbox_runtime.secret_refresh.env_dir", lambda: tmp_path / "open-inspect-env"
+    )
+    monkeypatch.delenv("BASH_ENV", raising=False)
     # Boot tests must never download a catalog into the live session's state.
     monkeypatch.setenv("OPENCODE_MODELS_PATH", str(tmp_path / "models.json"))
     monkeypatch.setattr(

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { getProviderAuthenticationError, prepareManagedProviderEnv } from "./managed-provider-env";
+import {
+  getProviderAuthenticationError,
+  prepareManagedProviderEnv,
+  refreshableUserSecrets,
+} from "./managed-provider-env";
 
 const API_KEY_MODES = {
   openai: "api_key",
@@ -265,5 +269,53 @@ describe("amazon-bedrock managed env", () => {
     expect(issue("api_key", { AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED: "1" })).not.toBeNull();
     expect(issue("provider_account", { AWS_BEDROCK_DEFAULT_CREDENTIALS_MANAGED: "1" })).toBeNull();
     expect(issue("provider_account", { AWS_BEARER_TOKEN_BEDROCK: "ABSK" })).not.toBeNull();
+  });
+});
+
+describe("refreshableUserSecrets", () => {
+  it("returns ordinary secrets and withholds model provider credentials and settings", () => {
+    expect(
+      refreshableUserSecrets("opencode", {
+        DATABASE_URL: "postgres://db",
+        STRIPE_KEY: "sk_test",
+        OPENAI_API_KEY: "sk-openai",
+        ANTHROPIC_BASE_URL: "https://gateway",
+        CLAUDE_CODE_OAUTH_EXTRA: "x",
+      })
+    ).toEqual({
+      secrets: { DATABASE_URL: "postgres://db", STRIPE_KEY: "sk_test" },
+      withheld: ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_EXTRA", "OPENAI_API_KEY"],
+    });
+  });
+
+  it("omits, rather than withholds, secrets a sandbox never receives", () => {
+    expect(
+      refreshableUserSecrets("codex", {
+        CODEX_HOME: "/tmp/codex",
+        OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel",
+        OPENAI_ORG: "org",
+        XAI_OAUTH_REFRESH_TOKEN: "refresh",
+        AWS_BEARER_TOKEN_BEDROCK: "ABSK",
+        GOOGLE_VERTEX_PROJECT: "project",
+        APP_TOKEN: "app",
+      })
+    ).toEqual({ secrets: { APP_TOKEN: "app" }, withheld: [] });
+  });
+
+  it("never returns a value prepareManagedProviderEnv would replace or remove", () => {
+    const exposedSecrets = {
+      APP_TOKEN: "app",
+      ANTHROPIC_API_KEY: "user-anthropic",
+      ANTHROPIC_AUTH_TOKEN: "user-token",
+      OPENCODE_API_KEY: "user-opencode",
+    };
+    const env = prepareManagedProviderEnv({
+      exposedSecrets,
+      providerAuthModes: { ...API_KEY_MODES, anthropic: "provider_account" },
+      providerApiKeyEnv: { opencode: { OPENCODE_API_KEY: "store-opencode" } },
+    });
+    const { secrets } = refreshableUserSecrets(undefined, exposedSecrets);
+    for (const [name, value] of Object.entries(secrets)) expect(env[name]).toBe(value);
+    expect(secrets).toEqual({ APP_TOKEN: "app" });
   });
 });
