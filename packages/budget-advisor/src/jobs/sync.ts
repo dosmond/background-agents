@@ -163,6 +163,21 @@ export async function syncInstitution(
       );
       const securityIds = await upsertSecurities(db, holdings.securities);
       await replaceHoldings(db, investmentAccountIds, securityIds, holdings.holdings, today);
+      // Counts only: enough to tell an empty answer from Plaid apart from rows dropped here.
+      console.log(
+        JSON.stringify({
+          event: "sync.holdings",
+          institutionId,
+          accounts: holdings.accounts.length,
+          securities: holdings.securities.length,
+          holdings: holdings.holdings.length,
+          stored: holdings.holdings.filter(
+            (holding) =>
+              investmentAccountIds.has(holding.plaidAccountId) &&
+              securityIds.has(holding.plaidSecurityId)
+          ).length,
+        })
+      );
 
       // No cursor exists for investment transactions: refetch an overlapping window and upsert.
       const fullHistory = trigger === "initial" || !institution.last_synced_at;
