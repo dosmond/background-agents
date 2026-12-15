@@ -32,6 +32,13 @@ export interface PlaidTransaction {
   pendingPlaidTransactionId: string | null;
   plaidCategory: string | null;
   plaidCategoryPrimary: string | null;
+  /** How sure Plaid is of its category, as Plaid says it: VERY_HIGH, HIGH, MEDIUM, LOW or UNKNOWN. */
+  plaidCategoryConfidence: string | null;
+  /** The merchant's logo, or failing that the first counterparty's. Always an https URL. */
+  logoUrl: string | null;
+  website: string | null;
+  /** Plaid's id for the merchant: the same across differently worded statement lines. */
+  merchantEntityId: string | null;
 }
 
 export interface TransactionsPage {

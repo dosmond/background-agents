@@ -64,6 +64,9 @@ export interface ApiTransaction {
   amountCents: number;
   merchantName: string | null;
   description: string;
+  /** Plaid's logo for the merchant, an https URL; null when Plaid has none. */
+  logoUrl: string | null;
+  website: string | null;
   isPending: boolean;
   categoryId: string;
   categoryName: string;

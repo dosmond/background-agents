@@ -135,10 +135,13 @@ export async function syncInstitution(
     let nextCursor: string | null = null;
 
     if (item.products.includes("transactions")) {
+      // A refetch starts from no cursor, so Plaid sends the whole history again as `added`;
+      // the upsert fills columns added since those rows were first stored.
+      const refetch = institution.refetch_requested === 1;
       const changes = await fetchAllChanges(
         plaid.client,
         accessToken,
-        institution.transactions_cursor
+        refetch ? null : institution.transactions_cursor
       );
       if (changes.accounts.length > 0) await upsertAccounts(db, institutionId, changes.accounts);
       const accountIds = await accountIdsByPlaidId(db, institutionId);
@@ -218,7 +221,15 @@ export async function syncInstitution(
     if (nextCursor) await saveCursor(db, institutionId, nextCursor);
     await markSynced(db, institutionId, deps.now());
     await finishSyncRun(db, runId, { outcome: "ok", ...counts, now: deps.now() });
-    console.log(JSON.stringify({ event: "sync.ok", institutionId, trigger, ...counts }));
+    console.log(
+      JSON.stringify({
+        event: "sync.ok",
+        institutionId,
+        trigger,
+        refetched: institution.refetch_requested === 1 && nextCursor !== null,
+        ...counts,
+      })
+    );
     return { outcome: "ok" };
   } catch (error) {
     const kind = classifyPlaidError(error);

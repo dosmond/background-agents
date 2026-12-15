@@ -22,6 +22,7 @@ import type {
   SpendingByDayBlock,
   TransactionsBlock,
 } from "@/lib/budget-types";
+import { MerchantLogo } from "@/components/merchant-logo";
 import { radius, spacing, type } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-context";
 
@@ -266,11 +267,14 @@ export function TransactionRow({
   detail,
   amountCents,
   pending,
+  logoUrl,
 }: {
   title: string;
   detail: string;
   amountCents: number;
   pending?: boolean;
+  /** Shows the merchant's logo, or its initial when null. Left out, the row has no logo. */
+  logoUrl?: string | null;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -280,6 +284,7 @@ export function TransactionRow({
       accessible
       accessibilityLabel={`${title}, ${formatCents(amountCents)}, ${detail}${pending ? ", pending" : ""}`}
     >
+      {logoUrl !== undefined ? <MerchantLogo name={title} logoUrl={logoUrl} /> : null}
       <View style={styles.transactionBody}>
         <Text style={styles.transactionTitle} numberOfLines={1}>
           {title}
@@ -304,6 +309,7 @@ export function LedgerTransactionRow({ transaction }: { transaction: BudgetTrans
       detail={`${transaction.categoryName} · ${transaction.accountName}`}
       amountCents={transaction.amountCents}
       pending={transaction.isPending}
+      logoUrl={transaction.logoUrl}
     />
   );
 }

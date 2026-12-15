@@ -22,6 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { BudgetRequestError, useBudgetActions, useBudgetTransaction } from "@/hooks/use-budget";
 import { formatDayMonth, formatSignedCents, formatWholeCents } from "@/lib/budget-format";
 import { transactionTitle } from "@/lib/budget-transactions";
+import { MerchantLogo } from "../merchant-logo";
 
 /** One transaction: what it was, its category, note and transfer marking, and its merchant's year. */
 export function TransactionDetail({
@@ -156,7 +157,8 @@ function DetailBody({
   return (
     <>
       <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
+        <MerchantLogo name={title} logoUrl={transaction.logoUrl} className="mt-0.5 size-10" />
+        <div className="min-w-0 flex-1">
           <h2 id="detail-heading" className="truncate text-xl/8 font-semibold text-foreground">
             {title}
           </h2>

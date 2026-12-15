@@ -119,6 +119,8 @@ const GROCER: ApiTransaction = {
   amountCents: -7327,
   merchantName: "Green Grocer",
   description: "GREEN GROCER 4821",
+  logoUrl: "https://logos.example/green-grocer.png",
+  website: "greengrocer.example",
   isPending: false,
   categoryId: "cat-dining",
   categoryName: "Dining and drinks",

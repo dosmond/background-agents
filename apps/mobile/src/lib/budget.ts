@@ -258,6 +258,12 @@ export function transactionTitle(transaction: BudgetTransaction): string {
   return transaction.merchantName?.trim() || transaction.description;
 }
 
+/** The letter a merchant without a logo is shown by: its name's first letter or digit. */
+export function merchantInitial(name: string): string {
+  const letter = name.trim().match(/[\p{L}\p{N}]/u)?.[0];
+  return letter ? letter.toUpperCase() : "·";
+}
+
 export interface TransactionQuery {
   q?: string;
   from?: string;

@@ -246,6 +246,69 @@ describe("transactions sync", () => {
     });
   });
 
+  it("refetches the whole history once when asked, keeping what the owner set", async () => {
+    await run({ pages: threePages() }).result;
+    await env.DB.prepare(
+      `UPDATE transactions SET notes = 'shared', category_id = 'travel', category_source = 'manual'
+       WHERE plaid_transaction_id = 'a'`
+    ).run();
+    await env.DB.prepare("UPDATE institutions SET refetch_requested = 1 WHERE id = ?")
+      .bind(institutionId)
+      .run();
+
+    const logoUrl = "https://plaid-merchant-logos.plaid.com/acme.png";
+    const { plaid, result } = run({
+      pages: [
+        page({
+          added: [
+            plaidTransaction({
+              plaidTransactionId: "a",
+              logoUrl,
+              website: "acme.com",
+              merchantEntityId: "entity-acme",
+              plaidCategoryConfidence: "HIGH",
+            }),
+          ],
+          nextCursor: "c9",
+        }),
+      ],
+    });
+    expect(await result).toEqual({ outcome: "ok" });
+
+    expect(plaid.callsTo("syncTransactionsPage")[0]![1]).toBeNull();
+    expect(
+      await env.DB.prepare(
+        `SELECT logo_url, website, merchant_entity_id, plaid_category_confidence, notes,
+           category_id, category_source FROM transactions WHERE plaid_transaction_id = 'a'`
+      ).first()
+    ).toEqual({
+      logo_url: logoUrl,
+      website: "acme.com",
+      merchant_entity_id: "entity-acme",
+      plaid_category_confidence: "HIGH",
+      notes: "shared",
+      category_id: "travel",
+      category_source: "manual",
+    });
+    expect(await count("transactions")).toBe(3);
+    expect(await institutionRow(institutionId)).toMatchObject({
+      transactions_cursor: "c9",
+      refetch_requested: 0,
+    });
+
+    const next = run({ pages: [page({ nextCursor: "c10" })] });
+    await next.result;
+    expect(next.plaid.callsTo("syncTransactionsPage")[0]![1]).toBe("c9");
+  });
+
+  it("keeps a refetch requested until Plaid has data to send", async () => {
+    await env.DB.prepare("UPDATE institutions SET refetch_requested = 1 WHERE id = ?")
+      .bind(institutionId)
+      .run();
+    await run({ pages: [page({ accounts: [checking], nextCursor: "" })] }).result;
+    expect(await institutionRow(institutionId)).toMatchObject({ refetch_requested: 1 });
+  });
+
   it("applies modifications and removals from later syncs", async () => {
     await run({ pages: threePages() }).result;
     await run({

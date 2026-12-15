@@ -37,7 +37,15 @@ interface RawTransaction {
   original_description?: string | null;
   pending?: boolean;
   pending_transaction_id?: string | null;
-  personal_finance_category?: { primary?: string | null; detailed?: string | null } | null;
+  personal_finance_category?: {
+    primary?: string | null;
+    detailed?: string | null;
+    confidence_level?: string | null;
+  } | null;
+  logo_url?: string | null;
+  website?: string | null;
+  merchant_entity_id?: string | null;
+  counterparties?: Array<{ logo_url?: string | null }> | null;
 }
 
 export interface RawTransactionsSync {
@@ -155,6 +163,26 @@ export function normalizeAccount(raw: RawAccount): PlaidAccount {
   };
 }
 
+/** An https URL, or null: a logo is shown in the owner's browser, so nothing else is kept. */
+function httpsUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value).protocol === "https:" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function logoUrl(raw: RawTransaction): string | null {
+  const own = httpsUrl(raw.logo_url);
+  if (own) return own;
+  for (const counterparty of raw.counterparties ?? []) {
+    const logo = httpsUrl(counterparty.logo_url);
+    if (logo) return logo;
+  }
+  return null;
+}
+
 export function normalizeTransaction(raw: RawTransaction): PlaidTransaction {
   return {
     plaidTransactionId: raw.transaction_id,
@@ -168,6 +196,10 @@ export function normalizeTransaction(raw: RawTransaction): PlaidTransaction {
     pendingPlaidTransactionId: raw.pending_transaction_id ?? null,
     plaidCategory: raw.personal_finance_category?.detailed ?? null,
     plaidCategoryPrimary: raw.personal_finance_category?.primary ?? null,
+    plaidCategoryConfidence: raw.personal_finance_category?.confidence_level ?? null,
+    logoUrl: logoUrl(raw),
+    website: raw.website?.trim() || null,
+    merchantEntityId: raw.merchant_entity_id ?? null,
   };
 }
 

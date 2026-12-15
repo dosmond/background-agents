@@ -21,6 +21,8 @@ function transaction(overrides: Partial<ApiTransaction>): ApiTransaction {
     amountCents: -1000,
     merchantName: "Green Grocer",
     description: "GREEN GROCER 4821",
+    logoUrl: null,
+    website: null,
     isPending: false,
     categoryId: "cat-groceries",
     categoryName: "Groceries",
