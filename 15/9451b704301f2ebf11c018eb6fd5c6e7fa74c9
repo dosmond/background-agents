@@ -1,0 +1,68 @@
+packages/control-plane/README.md
+  s_ea076a8bc51c4f::t_1b483e8ceee712 12,112-114,129-139,168-171,227-237,296-301,573,598-602
+docs/DEBUGGING_PLAYBOOK.md
+  s_ea076a8bc51c4f::t_007525488e685e 13-19,27,48-49,51
+docs/integrations/GITHUB.md
+  s_ea076a8bc51c4f::t_885423080af12f 155-164,209-214,237,293-295
+docs/MEMORY.md
+  s_ea076a8bc51c4f::t_885423080af12f 22,32
+README.zh-CN.md
+  s_ea076a8bc51c4f::t_aa43fe72a21819 20,77-78
+.claude/skills/onboarding/SKILL.md
+  s_ea076a8bc51c4f::t_8e2cb52b345043 359
+  s_ea076a8bc51c4f::t_52d6ef2dbba305 24-31,52-53,57,173,183,221,241,262-264,271,296,298,306,313,334,370
+AGENTS.md
+  s_ea076a8bc51c4f::t_9a58b16aa2670b 19-20,28,99
+  s_ea076a8bc51c4f::t_d6d65b0031c3c6 143-145
+scripts/cloudflare-deploy/deploy.mjs
+  s_ea076a8bc51c4f::t_8b692512c98163 10
+docs/AUTOMATIONS.md
+  s_ea076a8bc51c4f::t_471c476489f968 45
+docs/GROK_MODELS.md
+  s_ea076a8bc51c4f::t_885423080af12f 40-42
+docs/CLAUDE_AGENT.md
+  s_ea076a8bc51c4f::t_047aa493906f55 21-25,40-55,238-240
+docs/OPENCODE_LOCAL.md
+  s_ea076a8bc51c4f::t_885423080af12f 128
+docs/HOW_IT_WORKS.md
+  s_ea076a8bc51c4f::t_9d440293fbb921 89-91,98,151,258-259,489
+terraform/README.md
+  s_ea076a8bc51c4f::t_91903b61969ca0 118,188-190,380,478-479,486-488,620
+docs/AUTH.md
+  s_ea076a8bc51c4f::t_e67c7c66f2b7a0 135-146,278-280,302-305,470-471,486-491,687-695
+docs/AVAILABLE_MODELS.md
+  s_ea076a8bc51c4f::t_7272d02267c34c 12-15
+  s_ea076a8bc51c4f::t_885423080af12f 91-93,130-131
+docs/OPENAI_MODELS.md
+  s_ea076a8bc51c4f::t_1566e05d31d916 44
+README.md
+  s_ea076a8bc51c4f::t_aa43fe72a21819 16,95-96,135-146
+docs/MULTI_REPO_AUTOMATIONS.md
+  s_ea076a8bc51c4f::t_1566e05d31d916 110-111
+docs/GETTING_STARTED.md
+  s_ea076a8bc51c4f::t_d6d65b0031c3c6 567,969,1142
+  s_ea076a8bc51c4f::t_85b5e6f28b558a 86-88,423-424,437-438,478,502-504,525-527,549-550,899-900,1105,1154-1155,1175,1183,1218-1219,1257,1441-1442
+docs/SETUP_GUIDE.md
+  s_ea076a8bc51c4f::t_1566e05d31d916 165
+.env.example
+  s_ea076a8bc51c4f::t_f3448af9805cb9 123-125,285
+packages/github-bot/README.md
+  s_ea076a8bc51c4f::t_f3448af9805cb9 77-78
+  s_ea076a8bc51c4f::t_1b483e8ceee712 264-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "159451b704301f2ebf11c018eb6fd5c6e7fa74c9",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}
