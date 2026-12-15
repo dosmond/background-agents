@@ -185,4 +185,40 @@ describe("send a queued prompt now", () => {
 
     await closeWebSocket(clientWs);
   });
+
+  it("runs the chosen prompt straight away over HTTP when nothing is running", async () => {
+    const name = `send-now-http-${Date.now()}`;
+    const { stub } = await initNamedSession(name);
+    const sandboxAuth = { authToken: "sb-tok-send-now-http", sandboxId: "sb-send-now-http" };
+    await seedSandboxAuth(stub, sandboxAuth);
+    const { ws: sandboxWs } = await openSandboxWs(name, sandboxAuth);
+    sandboxWs?.accept();
+    const authorId = await participantIdOf(stub);
+    const now = Date.now();
+    for (const [id, createdAt] of [
+      ["older", now - 2000],
+      ["urgent", now - 1000],
+    ] as const) {
+      await seedMessage(stub, {
+        id,
+        authorId,
+        content: id,
+        source: "web",
+        status: "pending",
+        createdAt,
+      });
+    }
+
+    const response = await stub.fetch("http://internal/internal/send-prompt-now", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messageId: "urgent" }),
+    });
+    expect(response.status).toBe(200);
+    // The HTTP answer waits for dispatch, unlike the WebSocket's reply.
+    expect(await statusOf(stub, "urgent")).toBe("processing");
+    expect(await statusOf(stub, "older")).toBe("pending");
+
+    if (sandboxWs) await closeWebSocket(sandboxWs);
+  });
 });

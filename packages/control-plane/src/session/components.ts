@@ -1093,6 +1093,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     promptRequest: (_request, url) => messagesHandler.lookupPromptRequest(url),
     autofix: (request, _url, requestLog) => autofixHandler.handle(request, requestLog),
     stop: () => messagesHandler.stop(),
+    sendPromptNow: (request) => messagesHandler.sendPromptNow(request),
     retrySandboxStart: async () => Response.json(await lifecycleManager.retryFailedStart()),
     sandboxEvent: (request) => sandboxHandler.sandboxEvent(request),
     sandboxError: (request, _url, requestLog) => sandboxHandler.sandboxError(request, requestLog),

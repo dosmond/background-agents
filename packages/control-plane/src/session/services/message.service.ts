@@ -136,6 +136,11 @@ export class MessageService {
     return { status: "stopping" };
   }
 
+  /** Run a queued prompt next, stopping the turn in progress. False when it is no longer queued. */
+  sendPromptNow(messageId: string): Promise<boolean> {
+    return this.deps.messageQueue.sendPromptNow(messageId);
+  }
+
   listEvents(request: ListEventsRequest): ListEventsResponse {
     return this.eventStream.listEvents(request);
   }

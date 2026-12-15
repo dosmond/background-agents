@@ -75,6 +75,8 @@ import type {
 
 const AUTOFIX_ATTEMPT_WINDOW_MS = 24 * 60 * 60 * 1_000;
 const STUCK_PROCESSING_ERROR = "Execution timed out (stuck processing)";
+/** Why a prompt cannot be sent now: it already started, finished, or was removed. */
+export const PROMPT_NOT_PENDING_MESSAGE = "This prompt is no longer queued";
 
 type EnqueueAutofixResponse = Extract<
   GitHubAutofixSessionResponse,
@@ -464,7 +466,7 @@ export class SessionMessageQueue {
       this.wsManager.send(ws, {
         type: "error",
         code: "PROMPT_NOT_PENDING",
-        message: "This prompt is no longer queued",
+        message: PROMPT_NOT_PENDING_MESSAGE,
         clientRequestId: data.clientRequestId,
       });
       return;
@@ -475,11 +477,22 @@ export class SessionMessageQueue {
       clientRequestId: data.clientRequestId,
       messageId: data.messageId,
     });
+    await this.runPrioritizedPrompt(data.messageId);
+  }
+
+  /**
+   * `sendQueuedPromptNow` for HTTP clients. Resolves false, changing nothing, when the prompt is
+   * no longer queued.
+   */
+  async sendPromptNow(messageId: string): Promise<boolean> {
+    if (!this.messageRepository.prioritizePendingMessage(messageId, Date.now())) return false;
+    await this.runPrioritizedPrompt(messageId);
+    return true;
+  }
+
+  private async runPrioritizedPrompt(messageId: string): Promise<void> {
     this.broadcastPromptQueue();
-    this.log.info("prompt.sent_now", {
-      event: "prompt.sent_now",
-      message_id: data.messageId,
-    });
+    this.log.info("prompt.sent_now", { event: "prompt.sent_now", message_id: messageId });
 
     if (this.messageRepository.getProcessingMessageWithCreatedAt()) {
       // The queue moves on once the sandbox confirms the stop.

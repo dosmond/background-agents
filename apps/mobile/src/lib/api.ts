@@ -209,6 +209,12 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
     stop(sessionId: string) {
       return json<unknown>(connection, "POST", `/sessions/${id(sessionId)}/stop`, {});
     },
+    /** Run a queued prompt next: the turn in progress stops, as Stop would. */
+    sendPromptNow(sessionId: string, messageId: string) {
+      return json<unknown>(connection, "POST", `/sessions/${id(sessionId)}/queue/send-now`, {
+        messageId,
+      });
+    },
     /** `force` confirms cancelling the owned child sessions still running for this one. */
     archive(sessionId: string, options: { force?: boolean } = {}) {
       return json<unknown>(

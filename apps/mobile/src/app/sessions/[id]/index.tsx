@@ -524,6 +524,8 @@ export default function SessionScreen() {
   const attachments = useImageAttachments();
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  // The queued prompt being sent now, while its request is in flight.
+  const [sendingNowId, setSendingNowId] = useState<string | null>(null);
   const [viewing, setViewing] = useState<MediaItem | null>(null);
   const [viewingAttachment, setViewingAttachment] = useState<SentAttachment | null>(null);
   const [viewingBoardId, setViewingBoardId] = useState<string | null>(null);
@@ -554,6 +556,8 @@ export default function SessionScreen() {
   // The running work row already shows what the agent is doing; the footer covers the gaps.
   const showsLiveWork = timeline.some((row) => row.kind === "work" && row.running);
   const canPrompt = session?.capabilities?.canCollaborate ?? true;
+  // Sending a queued prompt now stops the turn in progress, so it takes Stop's permission.
+  const canSendNow = session?.capabilities?.canManageLifecycle ?? true;
   const archived = session?.status === "archived";
   const pullRequestUrl = useMemo(
     () =>
@@ -778,6 +782,23 @@ export default function SessionScreen() {
     }
   };
 
+  /** Run a queued prompt next, stopping the turn in progress. */
+  const sendNow = async (messageId: string) => {
+    if (!session || sendingNowId) return;
+    haptics.firm();
+    setSendingNowId(messageId);
+    try {
+      await api.sendPromptNow(session.id, messageId);
+      atBottom.current = true;
+      await refresh();
+    } catch (cause) {
+      haptics.error();
+      setSendError(cause instanceof Error ? cause.message : "Could not send it now");
+    } finally {
+      setSendingNowId(null);
+    }
+  };
+
   /** Scroll to the newest activity if the reader is at the end, once layout has settled. */
   const followEnd = (animated: boolean) => {
     if (!atBottom.current) return;
@@ -903,9 +924,40 @@ export default function SessionScreen() {
           ListFooterComponent={
             <>
               {queued.map((item) => (
-                <View key={item.messageId} style={[styles.userTurn, { opacity: 0.6 }]}>
-                  <Text style={styles.author}>Queued</Text>
-                  <View style={[styles.userBubble, styles.queuedBubble]}>
+                <View key={item.messageId} style={styles.userTurn}>
+                  <View style={styles.queuedHeader}>
+                    <Text style={[styles.author, styles.queuedFaded]}>Queued</Text>
+                    {canSendNow ? (
+                      <Pressable
+                        onPress={() => void sendNow(item.messageId)}
+                        disabled={sendingNowId !== null}
+                        hitSlop={10}
+                        style={({ pressed }) => [
+                          styles.sendNow,
+                          sendingNowId !== null &&
+                            sendingNowId !== item.messageId && {
+                              opacity: 0.4,
+                            },
+                          pressed && { opacity: 0.7 },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel="Send now"
+                        accessibilityHint="Stops the current turn and runs this message next"
+                        accessibilityState={{
+                          disabled: sendingNowId !== null,
+                          busy: sendingNowId === item.messageId,
+                        }}
+                      >
+                        {sendingNowId === item.messageId ? (
+                          <InlineSpinner color={colors.accent} />
+                        ) : (
+                          <Icon name="arrowUp" size={12} color={colors.accent} />
+                        )}
+                        <Text style={styles.sendNowLabel}>Send now</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  <View style={[styles.userBubble, styles.queuedBubble, styles.queuedFaded]}>
                     <Text style={styles.userText}>{item.content}</Text>
                   </View>
                 </View>
@@ -1160,6 +1212,10 @@ const useStyles = makeStyles((colors) =>
       borderColor: colors.borderStrong,
     },
     author: { ...type.caption, color: colors.textFaint, fontWeight: "600", marginRight: 4 },
+    queuedHeader: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+    queuedFaded: { opacity: 0.6 },
+    sendNow: { flexDirection: "row", alignItems: "center", gap: 3 },
+    sendNowLabel: { ...type.caption, color: colors.accent, fontWeight: "600" },
     userText: { ...type.body, color: colors.text },
     childResult: {
       borderWidth: StyleSheet.hairlineWidth,

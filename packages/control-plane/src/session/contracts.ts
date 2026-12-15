@@ -87,6 +87,7 @@ export const SessionInternalPaths = {
   promptRequest: "/internal/prompt-request",
   autofix: "/internal/autofix",
   stop: "/internal/stop",
+  sendPromptNow: "/internal/send-prompt-now",
   retrySandboxStart: "/internal/retry-sandbox-start",
   sandboxEvent: "/internal/sandbox-event",
   sandboxError: "/internal/sandbox-error",
