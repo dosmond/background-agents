@@ -22,6 +22,10 @@
         "src/types/repositories.ts": ["duplicates"]
       }
     },
+    "packages/budget-advisor": {
+      "entry": ["test/integration/**/*.test.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
     "packages/control-plane": {
       "entry": ["test/integration/**/*.test.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"]

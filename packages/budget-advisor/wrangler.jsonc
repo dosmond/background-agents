@@ -1,0 +1,15 @@
+// Test-only config for the integration tests. The control plane deploys this package; it has
+// no Worker of its own.
+{
+  "name": "budget-advisor-test",
+  "main": "test/integration/worker.ts",
+  "compatibility_date": "2024-09-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "budget-advisor-test",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+}

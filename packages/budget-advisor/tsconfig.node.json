@@ -1,0 +1,8 @@
+{
+  // The same sources against Node types only, as the control plane's Node host loads them.
+  // A Cloudflare-only global used in src/ fails here.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  }
+}

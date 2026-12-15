@@ -1,0 +1,91 @@
+{
+  "accounts": [
+    {
+      "account_id": "acc-checking",
+      "name": "Plaid Checking",
+      "official_name": "Plaid Gold Standard 0% Interest Checking",
+      "type": "depository",
+      "subtype": "checking",
+      "mask": "0000",
+      "balances": { "current": 110.5, "available": 100, "limit": null, "iso_currency_code": "USD" }
+    },
+    {
+      "account_id": "acc-card",
+      "name": "Plaid Credit Card",
+      "official_name": null,
+      "type": "credit",
+      "subtype": "credit card",
+      "mask": "3333",
+      "balances": { "current": 410, "available": null, "limit": 2000, "iso_currency_code": "USD" }
+    }
+  ],
+  "added": [
+    {
+      "transaction_id": "txn-coffee",
+      "account_id": "acc-card",
+      "amount": 4.33,
+      "date": "2026-03-14",
+      "authorized_date": "2026-03-13",
+      "name": "Starbucks",
+      "merchant_name": "Starbucks",
+      "original_description": "STARBUCKS STORE 01234 SEATTLE WA",
+      "pending": false,
+      "pending_transaction_id": "txn-coffee-pending",
+      "personal_finance_category": {
+        "primary": "FOOD_AND_DRINK",
+        "detailed": "FOOD_AND_DRINK_COFFEE",
+        "confidence_level": "VERY_HIGH",
+        "version": "v2"
+      },
+      "iso_currency_code": "USD"
+    },
+    {
+      "transaction_id": "txn-paycheck",
+      "account_id": "acc-checking",
+      "amount": -1500,
+      "date": "2026-03-15",
+      "authorized_date": null,
+      "name": "ACME CORP PAYROLL",
+      "merchant_name": null,
+      "original_description": null,
+      "pending": false,
+      "pending_transaction_id": null,
+      "personal_finance_category": { "primary": "INCOME", "detailed": "INCOME_SALARY" },
+      "iso_currency_code": "USD"
+    },
+    {
+      "transaction_id": "txn-gas-pending",
+      "account_id": "acc-card",
+      "amount": 19.99,
+      "date": "2026-03-16",
+      "authorized_date": "2026-03-16",
+      "name": "SHELL OIL 5551212",
+      "merchant_name": "Shell",
+      "original_description": "SHELL OIL 5551212",
+      "pending": true,
+      "pending_transaction_id": null,
+      "personal_finance_category": {
+        "primary": "TRANSPORTATION",
+        "detailed": "TRANSPORTATION_GAS"
+      },
+      "iso_currency_code": "USD"
+    }
+  ],
+  "modified": [
+    {
+      "transaction_id": "txn-groceries",
+      "account_id": "acc-card",
+      "amount": 0.07,
+      "date": "2026-03-10",
+      "name": "Corner Market",
+      "merchant_name": "Corner Market",
+      "pending": false,
+      "personal_finance_category": null
+    }
+  ],
+  "removed": [{ "transaction_id": "txn-old-pending", "account_id": "acc-card" }],
+  "next_cursor": "cursor-2",
+  "has_more": false,
+  "transactions_update_status": "HISTORICAL_UPDATE_COMPLETE",
+  "request_id": "req-1"
+}
