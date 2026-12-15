@@ -147,6 +147,11 @@ is the first. Each internal app:
   its model: the categoriser (Haiku) fills in categories Plaid left empty or was unsure of after
   each sync, never overriding a rule or the owner's choice. Budget then suggests a rule when a
   merchant keeps landing in one category.
+- Budget finds recurring payments itself (`src/recurring/detect.ts`, after each sync and daily),
+  then the recurring reviewer (Sonnet) decides whether each new one really recurs, names it and
+  gives it a kind; the owner's corrections always win. Price changes, missed charges and new
+  subscriptions become alerts, pushed to the Owner's phone by the host's `notify` as their
+  notification settings allow.
 
 The local preview runs Budget on made-up data (`packages/budget-advisor/scripts/seed.mjs`) without
 Plaid.

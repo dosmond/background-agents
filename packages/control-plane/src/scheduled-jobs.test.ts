@@ -163,6 +163,9 @@ describe("SCHEDULED_JOBS", () => {
     expect(deps.log.info).toHaveBeenCalledWith("Ran Budget's agents", {
       event: "budget.daily_agents",
       categorise: "unavailable",
+      recurring: null,
+      recurringReview: "unavailable",
+      pushed: 0,
     });
   });
 

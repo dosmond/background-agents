@@ -442,6 +442,28 @@ export function useRuleSuggestions() {
   );
 }
 
+/** Recurring payments as of `today`, loaded on focus and by pulling; they change at sync. */
+export function useRecurring(today: string) {
+  const { api } = useApi();
+  return usePolledResource(
+    () => api.getRecurring(today),
+    () => null,
+    `budget-recurring:${today}`
+  );
+}
+
+export type RecurringResource = ReturnType<typeof useRecurring>;
+
+/** One recurring payment with its charges and open alerts, loaded on focus and by pulling. */
+export function useRecurringSeries(seriesId: string) {
+  const { api } = useApi();
+  return usePolledResource(
+    () => api.getRecurringSeries(seriesId),
+    () => null,
+    `budget-recurring-series:${seriesId}`
+  );
+}
+
 /** The advisor's chats and briefs, checked every few seconds while one is being answered. */
 export function useAdvisorChats() {
   const { api } = useApi();

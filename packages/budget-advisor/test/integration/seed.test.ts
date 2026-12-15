@@ -4,9 +4,11 @@ import type {
   AdvisorChatResponse,
   AdvisorChatsResponse,
   InstitutionsResponse,
+  RecurringResponse,
   TransactionsResponse,
 } from "../../src/api-types";
-import { budgetSeedStatements } from "../../scripts/seed.mjs";
+import { budgetRecurringReviewStatements, budgetSeedStatements } from "../../scripts/seed.mjs";
+import { runDetection } from "../../src/recurring/store";
 import { NOW, testApp } from "./api/harness";
 import { resetLedger } from "./helpers";
 
@@ -51,6 +53,47 @@ describe("the made-up development ledger", () => {
       "transactions",
     ]);
   });
+
+  // Month ends, a short month and a year end, since the seed is built from the day it runs.
+  it.each(["2026-03-20", "2026-12-15", "2026-01-31", "2026-03-01", "2026-12-31"])(
+    "has recurring payments of every kind, with an alert of each kind, on %s",
+    async (day) => {
+      const now = new Date(`${day}T12:00:00Z`);
+      await seed(now);
+      await runDetection(env.DB, now);
+      await env.DB.batch(budgetRecurringReviewStatements(now).map((sql) => env.DB.prepare(sql)));
+      await runDetection(env.DB, now);
+      const app = testApp({}, { withoutPlaid: true, now });
+      const recurring = (await (
+        await app.api(`/budget/recurring?today=${day}`)
+      ).json()) as RecurringResponse;
+      expect(recurring.series.map((series) => series.name).sort()).toEqual([
+        "Car Loan Payment",
+        "City Power and Light",
+        "CloudBox Storage",
+        "Fibre Internet",
+        "Maple Street Apartments",
+        "PowerGym",
+        "Shield Insurance",
+        "Streamflix",
+        "Tunewave",
+      ]);
+      expect(new Set(recurring.series.map((series) => series.kind))).toEqual(
+        new Set(["bill", "loan", "subscription"])
+      );
+      expect(recurring.series.find((series) => series.name === "CloudBox Storage")?.cadence).toBe(
+        "yearly"
+      );
+      expect(recurring.review.map((series) => series.name)).toEqual(["Paws and Whiskers"]);
+      expect(recurring.reviewingCount).toBe(0);
+      expect(recurring.alerts.map((alert) => `${alert.kind}:${alert.seriesName}`).sort()).toEqual([
+        "missed_charge:PowerGym",
+        "new_subscription:Tunewave",
+        "price_change:Streamflix",
+      ]);
+      expect(recurring.upcoming.items.length).toBeGreaterThan(0);
+    }
+  );
 
   it("replaces what was there, and is the same ledger for the same day", async () => {
     await seed(NOW);

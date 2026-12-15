@@ -7,6 +7,7 @@ import type { App, AppEnv } from "./api/deps";
 import { registerInstitutionRoutes } from "./api/institutions";
 import { registerOverviewRoutes } from "./api/overview";
 import { registerPlaidRoutes } from "./api/plaid";
+import { registerRecurringRoutes } from "./api/recurring";
 import { registerRuleSuggestionRoutes } from "./api/rule-suggestions";
 import { registerTransactionRoutes } from "./api/transactions";
 import { BadRequest, Conflict, NotFound } from "./api/validation";
@@ -39,6 +40,7 @@ export function createBudgetApi(): App {
   registerAdvisorRoutes(app);
   registerAgentRunRoutes(app);
   registerRuleSuggestionRoutes(app);
+  registerRecurringRoutes(app);
 
   app.notFound((c) => c.json({ error: "No such Budget route" }, 404));
 

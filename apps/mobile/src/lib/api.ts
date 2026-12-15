@@ -21,6 +21,9 @@ import type {
   AdvisorChatsResponse,
   InstitutionsResponse,
   MonthOverviewResponse,
+  RecurringResponse,
+  RecurringSeriesPatch,
+  RecurringSeriesResponse,
   RuleSuggestionsResponse,
   TransactionsResponse,
 } from "./budget-types";
@@ -407,6 +410,26 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
         connection,
         "POST",
         `/budget/rule-suggestions/${id(suggestionId)}/dismiss`
+      );
+    },
+    getRecurring(today: string) {
+      return json<RecurringResponse>(
+        connection,
+        "GET",
+        `/budget/recurring?today=${encodeURIComponent(today)}`
+      );
+    },
+    getRecurringSeries(seriesId: string) {
+      return json<RecurringSeriesResponse>(connection, "GET", `/budget/recurring/${id(seriesId)}`);
+    },
+    updateRecurringSeries(seriesId: string, patch: RecurringSeriesPatch) {
+      return json<{ ok: true }>(connection, "PATCH", `/budget/recurring/${id(seriesId)}`, patch);
+    },
+    dismissRecurringAlert(alertId: string) {
+      return json<{ ok: true }>(
+        connection,
+        "POST",
+        `/budget/recurring/alerts/${id(alertId)}/dismiss`
       );
     },
     listAdvisorChats() {

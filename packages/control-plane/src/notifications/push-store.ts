@@ -125,6 +125,42 @@ export class PushNotificationStore {
       tokens: results.map((row) => row.token),
     };
   }
+
+  /**
+   * Every active Owner with a registered device, with their preferences and devices: who Budget
+   * notifies, since its ledger is the Owner's. Usually one person.
+   */
+  async ownerRecipients(): Promise<PushRecipient[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT u.id AS user_id, d.token AS token, p.preferences AS preferences
+         FROM users u
+         JOIN user_role_assignments ura ON ura.user_id = u.id
+         JOIN roles r ON r.id = ura.role_id
+         JOIN push_devices d ON d.user_id = u.id
+         LEFT JOIN notification_preferences p ON p.user_id = u.id
+         WHERE r.key = 'owner' AND u.suspended_at IS NULL
+         ORDER BY u.id, d.created_at, d.token`
+      )
+      .all<{ user_id: string; token: string; preferences: string | null }>();
+    const byUser = new Map<string, PushRecipient>();
+    for (const row of results) {
+      const recipient = byUser.get(row.user_id);
+      if (recipient) {
+        recipient.tokens.push(row.token);
+        continue;
+      }
+      byUser.set(row.user_id, {
+        userId: row.user_id,
+        preferences:
+          row.preferences === null
+            ? DEFAULT_NOTIFICATION_PREFERENCES
+            : parseStoredPreferences(row.preferences),
+        tokens: [row.token],
+      });
+    }
+    return [...byUser.values()];
+  }
 }
 
 function parseStoredPreferences(raw: string): NotificationPreferences {

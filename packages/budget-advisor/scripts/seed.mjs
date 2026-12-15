@@ -91,12 +91,29 @@ export function budgetSeedStatements(now = new Date()) {
     ["City Transit", "transport", "demo-credit", 250, 600, 12],
     ["Fuel Stop", "transport", "demo-credit", 3500, 6500, 2],
     ["Everything Store", "shopping", "demo-credit", 1500, 12000, 4],
-    ["Streamflix", "entertainment", "demo-credit", 1599, 1599, 1],
-    ["City Power and Light", "utilities", "demo-checking", 7000, 16000, 1],
-    ["Fibre Internet", "utilities", "demo-checking", 6500, 6500, 1],
     ["Neighbourhood Pharmacy", "health", "demo-credit", 900, 5500, 1],
-    ["Shield Insurance", "insurance", "demo-checking", 14200, 14200, 1],
   ];
+
+  // Recurring payments, each on a fixed day of the month so detection finds them:
+  // [merchant, category, account, day, cents, or null for a bill that varies].
+  const monthly = [
+    ["Streamflix", "entertainment", "demo-credit", 12, 1599],
+    ["Fibre Internet", "utilities", "demo-checking", 8, 6500],
+    ["Shield Insurance", "insurance", "demo-checking", 2, 14200],
+    ["City Power and Light", "utilities", "demo-checking", 20, null],
+  ];
+  const daysAgo = (days) => new Date(today.getTime() - days * DAY_MS);
+  /** The latest date on `dayOfMonth` that is not after today. */
+  const latestOn = (dayOfMonth) => {
+    const date = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), dayOfMonth));
+    return date <= today
+      ? date
+      : new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, dayOfMonth));
+  };
+  // Streamflix went up with its latest charge; the gym stopped charging ten days ago.
+  const streamflixRise = iso(latestOn(12));
+  const gymDue = daysAgo(10);
+  const gymDay = Math.min(gymDue.getUTCDate(), 28);
 
   // Logos for some merchants, drawn inline so the preview needs no network; the rest show the
   // letter that stands in when Plaid has no logo.
@@ -106,6 +123,8 @@ export function budgetSeedStatements(now = new Date()) {
     )}`;
   const logos = {
     Streamflix: logo("#141414", "#e50914", "S"),
+    Tunewave: logo("#7c4dff", "#ffffff", "T"),
+    PowerGym: logo("#d84315", "#ffffff", "PG"),
     "Daily Grind Coffee": logo("#6f4e37", "#ffffff", "DG"),
     "Green Grocer": logo("#2e7d32", "#ffffff", "GG"),
     "Fibre Internet": logo("#1565c0", "#ffffff", "F"),
@@ -114,6 +133,7 @@ export function budgetSeedStatements(now = new Date()) {
 
   // Children before parents, so the foreign keys allow each delete.
   const sql = [
+    "recurring_series",
     "rule_suggestions",
     "agent_runs",
     "advisor_blocks",
@@ -191,13 +211,42 @@ export function budgetSeedStatements(now = new Date()) {
         transaction(day(between(1, 28)), accountId, -between(low, high), merchant, category);
       }
     }
+    for (const [merchant, category, accountId, dayOfMonth, cents] of monthly) {
+      const date = day(dayOfMonth);
+      const amount =
+        cents === null
+          ? between(7000, 16000)
+          : merchant === "Streamflix" && iso(date) === streamflixRise
+            ? 1799
+            : cents;
+      transaction(date, accountId, -amount, merchant, category);
+    }
+    if (day(gymDay) < gymDue) {
+      transaction(day(gymDay), "demo-credit", -4500, "PowerGym", "personal-care");
+    }
   }
+  // A subscription that started two months ago, and one that renews yearly.
+  for (const monthsAgo of [0, 1, 2]) {
+    const started = daysAgo(3);
+    transaction(
+      new Date(
+        Date.UTC(started.getUTCFullYear(), started.getUTCMonth() - monthsAgo, started.getUTCDate())
+      ),
+      "demo-credit",
+      -1099,
+      "Tunewave",
+      "entertainment"
+    );
+  }
+  transaction(daysAgo(385), "demo-credit", -11999, "CloudBox Storage", "services");
+  transaction(daysAgo(20), "demo-credit", -11999, "CloudBox Storage", "services");
   transaction(today, "demo-credit", -1840, "Daily Grind Coffee", "dining", { pending: true });
 
   // Rows the categoriser filled in, and the rule Budget suggests from them.
+  const pawsLatest = latestOn(3);
   for (const monthsAgo of [0, 1, 2]) {
     transaction(
-      new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - monthsAgo, 3)),
+      new Date(Date.UTC(pawsLatest.getUTCFullYear(), pawsLatest.getUTCMonth() - monthsAgo, 3)),
       "demo-credit",
       -between(2500, 6500),
       "Paws and Whiskers",
@@ -411,4 +460,45 @@ function advisorStatements(today, quote, iso) {
   });
 
   return sql;
+}
+
+/**
+ * What Claude's review would have decided about the made-up recurring payments, to run after
+ * Budget's detection has found them (the preview has no runner): most become active with a clean
+ * name, one is left for the owner, and anything else detection found is not recurring. Tunewave,
+ * which started recently, gets its new-subscription alert.
+ * @param {Date} [now]
+ * @returns {string[]}
+ */
+export function budgetRecurringReviewStatements(now = new Date()) {
+  const quote = (value) => (value === null ? "NULL" : `'${String(value).replaceAll("'", "''")}'`);
+  const stamp = quote(now.toISOString());
+  // [name detection gives it, kind, Claude's reason, status]
+  const decisions = [
+    ["Maple Street Apartments", "bill", "Rent, paid on the 1st of each month.", "active"],
+    ["Car Loan Payment", "loan", "The car loan's monthly repayment.", "active"],
+    ["Streamflix", "subscription", "A video streaming subscription.", "active"],
+    ["Fibre Internet", "bill", "Home internet, billed monthly.", "active"],
+    ["Shield Insurance", "bill", "An insurance premium paid monthly.", "active"],
+    ["City Power and Light", "bill", "The electricity bill; it changes with use.", "active"],
+    ["PowerGym", "subscription", "A gym membership.", "active"],
+    ["Tunewave", "subscription", "A music streaming subscription.", "active"],
+    ["CloudBox Storage", "subscription", "Cloud storage, renewed yearly.", "active"],
+    [
+      "Paws and Whiskers",
+      "other",
+      "A pet shop charged about monthly: could be a food delivery plan, or just regular visits.",
+      "unsure",
+    ],
+  ];
+  return [
+    ...decisions.map(
+      ([name, kind, reason, status]) =>
+        `UPDATE recurring_series SET status = ${quote(status)}, decided_by = 'claude', kind = ${quote(kind)}, review_reason = ${quote(reason)}, updated_at = ${stamp} WHERE name = ${quote(name)};`
+    ),
+    `UPDATE recurring_series SET status = 'not_recurring', decided_by = 'claude', updated_at = ${stamp} WHERE status = 'candidate';`,
+    `INSERT OR IGNORE INTO recurring_alerts (id, series_id, kind, detail, charge_date, created_at)
+     SELECT 'demo-alert-tunewave', id, 'new_subscription', '{}', last_charge_date, ${stamp}
+     FROM recurring_series WHERE name = 'Tunewave';`,
+  ];
 }

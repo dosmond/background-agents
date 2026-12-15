@@ -23,6 +23,10 @@ describe("schema", () => {
       "investment_transactions",
       "liabilities",
       "sync_runs",
+      "recurring_series",
+      "recurring_series_keys",
+      "recurring_series_charges",
+      "recurring_alerts",
     ]) {
       expect(names).toContain(table);
     }

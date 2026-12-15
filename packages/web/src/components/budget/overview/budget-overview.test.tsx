@@ -3,7 +3,10 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MonthOverviewResponse } from "@open-inspect/budget-advisor/api-types";
+import type {
+  MonthOverviewResponse,
+  RecurringResponse,
+} from "@open-inspect/budget-advisor/api-types";
 import { BudgetOverview } from "./budget-overview";
 
 expect.extend(matchers);
@@ -16,6 +19,7 @@ const data = vi.hoisted(() => ({
   latest: [] as unknown[],
   error: undefined as unknown,
   advisor: undefined as unknown,
+  recurring: undefined as unknown,
 }));
 vi.mock("@/hooks/use-budget", () => ({
   useBudgetMonth: () => ({ data: data.month, error: data.error }),
@@ -24,6 +28,7 @@ vi.mock("@/hooks/use-budget", () => ({
   useBudgetNetWorth: () => ({ data: data.netWorth }),
   useBudgetTransactions: () => ({ items: data.latest }),
   useBudgetAdvisorChats: () => ({ data: data.advisor }),
+  useBudgetRecurring: () => ({ data: data.recurring }),
 }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.parse("2026-12-14T18:00:00Z") }));
 
@@ -52,7 +57,24 @@ beforeEach(() => {
   data.latest = [];
   data.error = undefined;
   data.advisor = { chats: [], unavailable: null };
+  data.recurring = emptyRecurring();
 });
+
+function emptyRecurring(): RecurringResponse {
+  return {
+    monthlyTotalCents: 0,
+    upcoming: { days: 30, totalCents: 0, items: [] },
+    alerts: [],
+    review: [],
+    reviewingCount: 0,
+    series: [],
+    cancelled: [],
+  };
+}
+
+function due(seriesId: string, name: string, date: string, amountCents: number) {
+  return { seriesId, name, date, amountCents, logoUrl: null, accountName: null };
+}
 afterEach(cleanup);
 
 describe("BudgetOverview", () => {
@@ -62,6 +84,9 @@ describe("BudgetOverview", () => {
     expect(screen.getByText("About the same")).toBeInTheDocument();
     expect(screen.getByText("Nothing needs you right now.")).toBeInTheDocument();
     expect(screen.getByText("No transactions yet.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Subscriptions and bills show here once Budget finds them.")
+    ).toBeInTheDocument();
     expect(screen.getByText("Nothing spent yet this month.")).toBeInTheDocument();
     expect(
       screen.getByText("Net worth appears once an account has a balance.")
@@ -158,5 +183,52 @@ describe("BudgetOverview", () => {
     data.advisor = { chats: [], unavailable: "not_configured" };
     render(<BudgetOverview today={TODAY} />);
     expect(screen.queryByRole("heading", { name: "Advisor" })).toBeNull();
+  });
+
+  it("sums up recurring payments, the next few due and the open alerts", () => {
+    data.recurring = {
+      ...emptyRecurring(),
+      monthlyTotalCents: 412_538,
+      upcoming: {
+        days: 30,
+        totalCents: 412_538,
+        items: [
+          due("s-power", "City Power and Light", "2026-12-14", 9640),
+          due("s-tune", "Tunewave", "2026-12-15", 1099),
+          due("s-rent", "Maple Street Apartments", "2027-01-01", 185_000),
+          due("s-car", "Car Loan Payment", "2027-01-05", 38_500),
+        ],
+      },
+      alerts: [
+        {
+          id: "a-1",
+          seriesId: "s-gym",
+          seriesName: "PowerGym",
+          logoUrl: null,
+          kind: "missed_charge",
+          date: "2026-12-08",
+          previousAmountCents: null,
+          newAmountCents: null,
+          expectedDate: "2026-12-05",
+        },
+      ],
+    };
+    render(<BudgetOverview today={TODAY} />);
+    const recurring = within(screen.getByRole("region", { name: "Recurring this month" }));
+    expect(recurring.getByText("$4,125")).toBeInTheDocument();
+    expect(recurring.getByRole("link", { name: "1 alert to look at" })).toHaveAttribute(
+      "href",
+      "/budget/recurring"
+    );
+    expect(recurring.getByText(/4 payments due in the next 30 days/)).toBeInTheDocument();
+    expect(recurring.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "CCity Power and LightToday$96.40",
+      "TTunewaveTomorrow$10.99",
+      "MMaple Street Apartments1 January$1,850.00",
+    ]);
+    expect(recurring.getByRole("link", { name: "Tunewave" })).toHaveAttribute(
+      "href",
+      "/budget/recurring?open=s-tune"
+    );
   });
 });

@@ -1,4 +1,5 @@
 import type { LedgerDatabase } from "./ledger/db";
+import type { RecurringAlertPush } from "./recurring/store";
 import type { WebhookVerifier } from "./plaid-webhook";
 import type { PlaidEnvironment } from "./plaid/client";
 import type { PlaidClient } from "./plaid/types";
@@ -61,6 +62,11 @@ export interface BudgetDeps {
   enqueueSync(message: SyncMessage): Promise<void>;
   /** Checks a Plaid webhook's signature. Keeps fetched keys, so the host should create it once. */
   verifyWebhook: WebhookVerifier;
+  /**
+   * Sends recurring alerts to the owner's devices as push notifications, honouring their
+   * preferences for each kind. Absent when the host cannot push; the alerts still show in the app.
+   */
+  notify?(pushes: readonly RecurringAlertPush[]): Promise<void>;
   now(): Date;
 }
 

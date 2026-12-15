@@ -15,8 +15,10 @@ import { Button, ErrorBanner } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { useApi } from "@/lib/auth";
 import {
-  NOTIFICATION_KINDS,
+  BUDGET_NOTIFICATION_KINDS,
   NOTIFICATION_KIND_COPY,
+  SESSION_NOTIFICATION_KINDS,
+  type NotificationKind,
   withKind,
   type NotificationPreferences,
 } from "@/lib/notifications";
@@ -157,22 +159,39 @@ export default function NotificationsScreen() {
         />
       </View>
 
-      <Text style={styles.section}>Notify me when</Text>
-      <View style={styles.card}>
-        {NOTIFICATION_KINDS.map((kind) => (
-          <ToggleRow
-            key={kind}
-            label={NOTIFICATION_KIND_COPY[kind].label}
-            detail={NOTIFICATION_KIND_COPY[kind].detail}
-            value={preferences.kinds[kind]}
-            disabled={!preferences.enabled}
-            onChange={(enabled) => save(withKind(preferences, kind, enabled))}
-          />
-        ))}
-      </View>
-      <Text style={styles.footer}>
-        Notifications go to the person who started the session. Tap one to open its session.
-      </Text>
+      {(
+        [
+          {
+            title: "Sessions",
+            kinds: SESSION_NOTIFICATION_KINDS,
+            footer:
+              "Notifications go to the person who started the session. Tap one to open its session.",
+          },
+          {
+            title: "Budget",
+            kinds: BUDGET_NOTIFICATION_KINDS,
+            footer:
+              "About your recurring payments, for the workspace Owner. Tap one to open the payment.",
+          },
+        ] as const
+      ).map((group) => (
+        <View key={group.title}>
+          <Text style={styles.section}>{group.title}</Text>
+          <View style={styles.card}>
+            {group.kinds.map((kind: NotificationKind) => (
+              <ToggleRow
+                key={kind}
+                label={NOTIFICATION_KIND_COPY[kind].label}
+                detail={NOTIFICATION_KIND_COPY[kind].detail}
+                value={preferences.kinds[kind]}
+                disabled={!preferences.enabled}
+                onChange={(enabled) => save(withKind(preferences, kind, enabled))}
+              />
+            ))}
+          </View>
+          <Text style={styles.footer}>{group.footer}</Text>
+        </View>
+      ))}
     </ScrollView>
   );
 }

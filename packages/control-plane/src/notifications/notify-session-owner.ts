@@ -14,8 +14,8 @@
 
 import {
   isNotificationKindEnabled,
-  type NotificationKind,
   type PushNotificationData,
+  type SessionNotificationKind,
 } from "@open-inspect/shared/types/push-notifications";
 import type { SqlDatabase } from "../db/sql-database";
 import type { Logger } from "../logger";
@@ -34,14 +34,14 @@ export const PUSH_RECEIPT_CHECK_DELAY_MS = 15_000;
 const NOTIFICATION_TITLE_MAX_LENGTH = 120;
 const NOTIFICATION_BODY_MAX_LENGTH = 240;
 
-const KIND_TITLES: Record<NotificationKind, string> = {
+const KIND_TITLES: Record<SessionNotificationKind, string> = {
   needs_input: "Agent needs your input",
   turn_finished: "Agent finished",
   session_failed: "Session failed",
   pr_opened: "Pull request opened",
 };
 
-const KIND_DEFAULT_BODIES: Record<NotificationKind, string> = {
+const KIND_DEFAULT_BODIES: Record<SessionNotificationKind, string> = {
   needs_input: "The agent is waiting for you.",
   turn_finished: "Ready for your next prompt.",
   session_failed: "The agent stopped with an error.",
@@ -72,7 +72,7 @@ export type NotifyOutcome = "no_recipient" | "disabled" | "sent" | "failed";
 
 export async function notifySessionOwner(
   deps: NotifySessionOwnerDeps,
-  kind: NotificationKind,
+  kind: SessionNotificationKind,
   session: NotifiedSession,
   detail: NotificationDetail = {}
 ): Promise<NotifyOutcome> {
@@ -128,7 +128,7 @@ export async function notifySessionOwner(
 
 export function buildSessionPushMessage(
   token: string,
-  kind: NotificationKind,
+  kind: SessionNotificationKind,
   session: NotifiedSession,
   detail: NotificationDetail
 ): ExpoPushMessage {

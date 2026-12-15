@@ -5,7 +5,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
 import type { Api } from "./api";
-import { SESSION_NOTIFICATION_CHANNEL_ID } from "./notifications";
+import { BUDGET_NOTIFICATION_CHANNEL_ID, SESSION_NOTIFICATION_CHANNEL_ID } from "./notifications";
 
 /** The Expo push token this device last registered, so signing out can remove it. */
 const REGISTERED_TOKEN_KEY = "open-inspect.push-token.v1";
@@ -20,13 +20,18 @@ export type PushRegistration =
   | { status: "unavailable"; reason: string };
 
 /** Android shows nothing for a channel that does not exist, and asks permission only after one does. */
-export async function ensureSessionChannel(): Promise<void> {
+export async function ensureNotificationChannels(): Promise<void> {
   if (Platform.OS !== "android") return;
   await Notifications.setNotificationChannelAsync(SESSION_NOTIFICATION_CHANNEL_ID, {
     name: "Sessions",
     description: "When an agent needs you, finishes, fails, or opens a pull request",
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 200, 120, 200],
+  });
+  await Notifications.setNotificationChannelAsync(BUDGET_NOTIFICATION_CHANNEL_ID, {
+    name: "Budget",
+    description: "When a recurring payment changes price, misses a charge, or starts",
+    importance: Notifications.AndroidImportance.DEFAULT,
   });
 }
 
@@ -56,7 +61,7 @@ async function obtainPushToken(): Promise<PushRegistration> {
   if (!projectId) {
     return { status: "unavailable", reason: "This build has no EAS project id." };
   }
-  await ensureSessionChannel();
+  await ensureNotificationChannels();
   const current = await Notifications.getPermissionsAsync();
   let status = current.status;
   if (status !== "granted" && current.canAskAgain) {

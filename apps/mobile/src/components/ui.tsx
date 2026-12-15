@@ -243,11 +243,14 @@ export function Segmented<T extends string>({
   value,
   onChange,
   style,
+  fitLabels,
 }: {
   options: readonly { value: T; label: string; detail?: ReactNode }[];
   value: T;
   onChange(value: T): void;
   style?: StyleProp<ViewStyle>;
+  /** Sizes each segment to its label and shares out the room left, for long or uneven labels. */
+  fitLabels?: boolean;
 }) {
   const styles = useStyles();
   return (
@@ -264,7 +267,11 @@ export function Segmented<T extends string>({
               haptics.select();
               onChange(option.value);
             }}
-            style={[styles.segmentItem, active && styles.segmentItemActive]}
+            style={[
+              styles.segmentItem,
+              fitLabels ? styles.segmentItemFitted : styles.segmentItemEqual,
+              active && styles.segmentItemActive,
+            ]}
           >
             <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
               {option.label}
@@ -508,7 +515,6 @@ const useStyles = makeStyles((colors) =>
       borderColor: colors.border,
     },
     segmentItem: {
-      flex: 1,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
@@ -516,6 +522,8 @@ const useStyles = makeStyles((colors) =>
       minHeight: 34,
       borderRadius: radius.sm + 1,
     },
+    segmentItemEqual: { flex: 1 },
+    segmentItemFitted: { flexGrow: 1, flexShrink: 1, flexBasis: "auto", paddingHorizontal: 6 },
     segmentItemActive: { backgroundColor: colors.surfacePressed },
     segmentText: { ...type.label, color: colors.textMuted },
     segmentTextActive: { color: colors.text },

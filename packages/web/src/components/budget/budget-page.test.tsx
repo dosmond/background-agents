@@ -37,10 +37,30 @@ describe("BudgetPage", () => {
       "page"
     );
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
+    expect(
+      screen.getAllByRole("link", { name: /./ }).map((link) => link.getAttribute("href"))
+    ).toEqual([
+      "/budget",
+      "/budget/transactions",
+      "/budget/recurring",
+      "/budget/accounts",
+      "/budget/advisor",
+    ]);
     expect(screen.getByText("Ledger")).toBeInTheDocument();
     expect(screen.getByText("Monday 14 December")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add account" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open sidebar" })).toBeInTheDocument();
+  });
+
+  it("marks Recurring while a payment is open in it", () => {
+    mocks.pathname = "/budget/recurring";
+    render(
+      <BudgetPage>
+        <p>Ledger</p>
+      </BudgetPage>
+    );
+    expect(screen.getByRole("link", { name: "Recurring" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Transactions" })).not.toHaveAttribute("aria-current");
   });
 
   it("shows the notice, and never mounts the page, without budget.access", () => {

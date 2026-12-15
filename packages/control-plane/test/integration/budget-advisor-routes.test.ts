@@ -23,6 +23,7 @@ const USER_IDS = {
 async function cleanBudget(): Promise<void> {
   const db = env.BUDGET_DB!;
   await db.batch([
+    db.prepare("DELETE FROM recurring_series"),
     db.prepare("DELETE FROM sync_runs"),
     db.prepare("DELETE FROM transactions"),
     db.prepare("DELETE FROM category_rules"),
@@ -194,6 +195,14 @@ describe("Budget advisor runner routes", () => {
 
   it("keep the rule suggestions behind sign-in", async () => {
     expect((await SELF.fetch("https://cp.test/budget/rule-suggestions")).status).toBe(401);
+  });
+
+  it("keep recurring payments behind sign-in", async () => {
+    expect((await SELF.fetch("https://cp.test/budget/recurring")).status).toBe(401);
+    const dismiss = await SELF.fetch("https://cp.test/budget/recurring/alerts/a/dismiss", {
+      method: "POST",
+    });
+    expect(dismiss.status).toBe(401);
   });
 });
 

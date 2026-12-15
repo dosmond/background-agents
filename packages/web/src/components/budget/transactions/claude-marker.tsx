@@ -2,10 +2,20 @@ import { SparkleIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 
 /**
- * Marks a category the categoriser chose. Its reason shows on hover here and in full in the
- * transaction's detail, which a tap on the row opens.
+ * Marks what one of Budget's agents decided: a category the categoriser chose, or a recurring
+ * payment Claude reviewed. Its reason shows on hover here and in full in the detail, which a tap
+ * on the row opens.
  */
-export function ClaudeMarker({ reason, className }: { reason: string | null; className?: string }) {
+export function ClaudeMarker({
+  reason,
+  className,
+  decided = "chose this category",
+}: {
+  reason: string | null;
+  className?: string;
+  /** What Claude did, for screen readers: "Claude {decided}". */
+  decided?: string;
+}) {
   return (
     <span
       title={reason ?? undefined}
@@ -16,7 +26,7 @@ export function ClaudeMarker({ reason, className }: { reason: string | null; cla
     >
       <SparkleIcon className="size-3" />
       Claude
-      <span className="sr-only"> chose this category</span>
+      <span className="sr-only"> {decided}</span>
     </span>
   );
 }

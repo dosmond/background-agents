@@ -12,6 +12,9 @@ import type {
   InstitutionsResponse,
   LinkKind,
   MonthOverviewResponse,
+  RecurringResponse,
+  RecurringSeriesPatch,
+  RecurringSeriesResponse,
   RuleSuggestionsResponse,
   TransactionDetailResponse,
   TransactionPatch,
@@ -75,6 +78,18 @@ export function useBudgetCategories() {
 /** Rules Budget suggests from what the owner and the categoriser keep choosing for a merchant. */
 export function useBudgetRuleSuggestions() {
   return useBudgetResource<RuleSuggestionsResponse>(`${BUDGET_API}/rule-suggestions`);
+}
+
+/** Recurring payments, what is due from the viewer's `today`, and their open alerts. */
+export function useBudgetRecurring(today: string) {
+  return useBudgetResource<RecurringResponse>(`${BUDGET_API}/recurring${query({ today })}`);
+}
+
+/** One recurring payment with its charges, newest first, and its open alerts. */
+export function useBudgetRecurringSeries(id: string | null) {
+  return useBudgetResource<RecurringSeriesResponse>(
+    id ? `${BUDGET_API}/recurring/${encodeURIComponent(id)}` : null
+  );
 }
 
 export function useBudgetTransaction(id: string | null) {
@@ -237,6 +252,14 @@ export function useBudgetActions() {
     dismissRuleSuggestion: (id: string) =>
       write<{ ok: true }>(
         `${BUDGET_API}/rule-suggestions/${encodeURIComponent(id)}/dismiss`,
+        "POST"
+      ),
+    /** The owner's correction to a recurring payment; Budget never overrides it. */
+    updateRecurringSeries: (id: string, patch: RecurringSeriesPatch) =>
+      write<{ ok: true }>(`${BUDGET_API}/recurring/${encodeURIComponent(id)}`, "PATCH", patch),
+    dismissRecurringAlert: (id: string) =>
+      write<{ ok: true }>(
+        `${BUDGET_API}/recurring/alerts/${encodeURIComponent(id)}/dismiss`,
         "POST"
       ),
     setAccountHidden: (id: string, isHidden: boolean) =>

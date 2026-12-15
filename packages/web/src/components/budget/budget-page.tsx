@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 export const BUDGET_TABS = [
   { href: "/budget", label: "Overview" },
   { href: "/budget/transactions", label: "Transactions" },
+  { href: "/budget/recurring", label: "Recurring" },
   { href: "/budget/accounts", label: "Accounts" },
   { href: "/budget/advisor", label: "Advisor" },
 ] as const;

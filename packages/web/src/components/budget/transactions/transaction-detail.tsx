@@ -76,7 +76,7 @@ export function TransactionDetail({
   );
 }
 
-function CloseButton({ onClose }: { onClose: () => void }) {
+export function CloseButton({ onClose }: { onClose: () => void }) {
   return (
     <Button
       type="button"
