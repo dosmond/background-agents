@@ -52,6 +52,12 @@ import {
 } from "@/lib/github-autofix-feedback";
 import { getSafeExternalUrl } from "@/lib/urls";
 import { Shimmer } from "@/components/ui/shimmer";
+import { TimelineFindBar } from "@/components/timeline-find-bar";
+import { useTimelineFind } from "@/hooks/use-timeline-find";
+import { FIND_CONTENT_ATTRIBUTE } from "@/lib/timeline-find-highlight";
+import type { TimelineFindMatch } from "@/lib/timeline-find";
+
+const FIND_CONTENT = { [FIND_CONTENT_ATTRIBUTE]: "" };
 
 const EMPTY_PROMPT_QUEUE: PromptQueueItem[] = [];
 const EMPTY_EXPANDED_SECTIONS: ReadonlySet<string> = new Set();
@@ -202,6 +208,27 @@ export function SessionTimeline({
     });
   }, [revealTask, rowVirtualizer, virtualRows]);
 
+  const showFindMatch = useCallback(
+    (match: TimelineFindMatch) => {
+      const { workGroupMessageId, taskSectionKey } = match;
+      if (workGroupMessageId) {
+        setExpandedWorkGroups((expanded) => new Set(expanded).add(workGroupMessageId));
+      }
+      if (taskSectionKey) {
+        setExpandedTaskSections((expanded) => new Set(expanded).add(taskSectionKey));
+      }
+      // Stop following new output so the match stays in view.
+      isNearBottomRef.current = false;
+      rowVirtualizer.scrollToIndex(match.rowIndex, { align: "center" });
+    },
+    [rowVirtualizer]
+  );
+  const find = useTimelineFind({
+    rows: virtualRows,
+    containerRef: scrollContainerRef,
+    showMatch: showFindMatch,
+  });
+
   const toggleToolCall = useCallback((event: ToolCallEvent) => {
     const key = toolCallKey(event);
     setExpandedToolCalls((expanded) => {
@@ -333,8 +360,30 @@ export function SessionTimeline({
       // absolutely-positioned descendants (e.g. sr-only live-status spans in
       // task rows). Without it they anchor to the document, escape every
       // ancestor overflow clip, and grow the page itself.
-      className="relative h-full overflow-y-auto overflow-x-hidden px-3 pt-4 pb-8 [overflow-anchor:none] sm:px-6"
+      className={cn(
+        "relative h-full overflow-y-auto overflow-x-hidden px-3 pb-8 [overflow-anchor:none] sm:px-6",
+        // Room for the find bar, so it never covers the first line.
+        find.isOpen ? "pt-14" : "pt-4"
+      )}
     >
+      {find.isOpen && (
+        // Pinned to the top of the viewport without taking any room from the rows: the bar rests
+        // on the strip's lower edge, in the padding above the first row.
+        <div className="sticky top-0 z-20 h-0">
+          <div className="absolute bottom-2 right-0 max-w-full">
+            <TimelineFindBar
+              inputRef={find.inputRef}
+              query={find.query}
+              onQueryChange={find.changeQuery}
+              matchCount={find.matchCount}
+              activeIndex={find.activeIndex}
+              onNext={find.next}
+              onPrevious={find.previous}
+              onClose={find.close}
+            />
+          </div>
+        </div>
+      )}
       <div className="relative w-full min-w-0 max-w-3xl mx-auto">
         {showSkeleton ? (
           <TimelineSkeleton />
@@ -654,6 +703,7 @@ function UserMessageEvent({
               </p>
             )}
             <pre
+              {...FIND_CONTENT}
               tabIndex={boundedRawAutofix ? 0 : undefined}
               className={cn(
                 "whitespace-pre-wrap font-sans text-sm leading-6 text-foreground wrap-anywhere",
@@ -686,12 +736,14 @@ function AssistantMessageEvent({ event, animateIn, copied, onCopyContent }: Even
       copyButtonClassName={MESSAGE_ACTION_CLASS_NAME}
       onCopyContent={onCopyContent}
     >
-      <SafeMarkdown
-        content={event.content}
-        className={`text-sm leading-6${animateIn ? " [&>*]:animate-block-fade" : ""}`}
-        linkMode="repositoryFiles"
-        renderMermaid
-      />
+      <div {...FIND_CONTENT}>
+        <SafeMarkdown
+          content={event.content}
+          className={`text-sm leading-6${animateIn ? " [&>*]:animate-block-fade" : ""}`}
+          linkMode="repositoryFiles"
+          renderMermaid
+        />
+      </div>
     </MessageFrame>
   );
 }
@@ -702,7 +754,9 @@ function ToolResultEvent({ event }: EventRendererProps) {
   return (
     <div className="flex min-w-0 items-start gap-2 py-1 text-sm text-destructive">
       <ErrorIcon className="h-4 w-4 shrink-0" />
-      <TimelineRowContent time={formatEventTime(event)}>{event.error}</TimelineRowContent>
+      <TimelineRowContent time={formatEventTime(event)}>
+        <span {...FIND_CONTENT}>{event.error}</span>
+      </TimelineRowContent>
     </div>
   );
 }
@@ -744,7 +798,14 @@ function ErrorEvent({ event }: EventRendererProps) {
 
   return (
     <StatusRow tone="destructive" time={formatEventTime(event)}>
-      Error{event.error ? `: ${event.error}` : ""}
+      Error
+      {event.error ? (
+        <>
+          : <span {...FIND_CONTENT}>{event.error}</span>
+        </>
+      ) : (
+        ""
+      )}
     </StatusRow>
   );
 }
@@ -754,7 +815,7 @@ function WarningEvent({ event }: EventRendererProps) {
 
   return (
     <StatusRow tone="warning" time={formatEventTime(event)}>
-      {event.message}
+      <span {...FIND_CONTENT}>{event.message}</span>
     </StatusRow>
   );
 }
@@ -765,7 +826,14 @@ function ExecutionCompleteEvent({ event }: EventRendererProps) {
   if (event.success === false) {
     return (
       <StatusRow tone="destructive" time={formatEventTime(event)}>
-        Execution failed{event.error ? `: ${event.error}` : ""}
+        Execution failed
+        {event.error ? (
+          <>
+            : <span {...FIND_CONTENT}>{event.error}</span>
+          </>
+        ) : (
+          ""
+        )}
       </StatusRow>
     );
   }
