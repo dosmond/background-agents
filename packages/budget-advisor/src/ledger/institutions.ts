@@ -10,6 +10,8 @@ export interface InstitutionRow {
   name: string;
   access_token_encrypted: string | null;
   transactions_cursor: string | null;
+  /** 1 when the next sync must start from the beginning of the history, ignoring the cursor. */
+  refetch_requested: number;
   status: InstitutionStatus;
   last_synced_at: string | null;
   created_at: string;
@@ -99,9 +101,10 @@ export async function setInstitutionStatus(
   await db.prepare("UPDATE institutions SET status = ? WHERE id = ?").bind(status, id).run();
 }
 
+/** Saves the cursor the next sync starts from, which also completes any requested refetch. */
 export async function saveCursor(db: LedgerDatabase, id: string, cursor: string): Promise<void> {
   await db
-    .prepare("UPDATE institutions SET transactions_cursor = ? WHERE id = ?")
+    .prepare("UPDATE institutions SET transactions_cursor = ?, refetch_requested = 0 WHERE id = ?")
     .bind(cursor, id)
     .run();
 }

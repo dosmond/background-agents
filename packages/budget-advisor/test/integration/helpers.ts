@@ -146,6 +146,10 @@ export function plaidTransaction(overrides: Partial<PlaidTransaction> = {}): Pla
     pendingPlaidTransactionId: null,
     plaidCategory: null,
     plaidCategoryPrimary: null,
+    plaidCategoryConfidence: null,
+    logoUrl: null,
+    website: null,
+    merchantEntityId: null,
     ...overrides,
   };
 }
@@ -204,6 +208,7 @@ export async function institutionRow(id: string) {
     id: string;
     status: string;
     transactions_cursor: string | null;
+    refetch_requested: number;
     last_synced_at: string | null;
     access_token_encrypted: string | null;
   }>();

@@ -98,6 +98,20 @@ export function budgetSeedStatements(now = new Date()) {
     ["Shield Insurance", "insurance", "demo-checking", 14200, 14200, 1],
   ];
 
+  // Logos for some merchants, drawn inline so the preview needs no network; the rest show the
+  // letter that stands in when Plaid has no logo.
+  const logo = (background, foreground, glyph) =>
+    `data:image/svg+xml;utf8,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="${background}"/><text x="32" y="43" font-family="Helvetica,Arial,sans-serif" font-size="30" font-weight="700" text-anchor="middle" fill="${foreground}">${glyph}</text></svg>`
+    )}`;
+  const logos = {
+    Streamflix: logo("#141414", "#e50914", "S"),
+    "Daily Grind Coffee": logo("#6f4e37", "#ffffff", "DG"),
+    "Green Grocer": logo("#2e7d32", "#ffffff", "GG"),
+    "Fibre Internet": logo("#1565c0", "#ffffff", "F"),
+    "City Transit": logo("#ffb300", "#212121", "CT"),
+  };
+
   // Children before parents, so the foreign keys allow each delete.
   const sql = [
     "advisor_blocks",
@@ -135,8 +149,8 @@ export function budgetSeedStatements(now = new Date()) {
     sequence += 1;
     const id = `demo-txn-${sequence}`;
     sql.push(
-      `INSERT INTO transactions (id, account_id, plaid_transaction_id, posted_date, amount_cents, merchant_name, description, merchant_key, is_pending, category_id, category_source, transfer_group_id)
-       VALUES (${quote(id)}, ${quote(accountId)}, ${quote(`plaid-${id}`)}, ${quote(iso(date))}, ${amountCents}, ${quote(merchant)}, ${quote(`${merchant.toUpperCase()} ${between(1000, 9999)}`)}, ${quote(merchant.toLowerCase())}, ${extra.pending ? 1 : 0}, ${quote(categoryId)}, ${quote(categoryId === "uncategorised" ? "none" : "plaid")}, ${quote(extra.transferGroup ?? null)});`
+      `INSERT INTO transactions (id, account_id, plaid_transaction_id, posted_date, amount_cents, merchant_name, description, merchant_key, is_pending, category_id, category_source, transfer_group_id, logo_url)
+       VALUES (${quote(id)}, ${quote(accountId)}, ${quote(`plaid-${id}`)}, ${quote(iso(date))}, ${amountCents}, ${quote(merchant)}, ${quote(`${merchant.toUpperCase()} ${between(1000, 9999)}`)}, ${quote(merchant.toLowerCase())}, ${extra.pending ? 1 : 0}, ${quote(categoryId)}, ${quote(categoryId === "uncategorised" ? "none" : "plaid")}, ${quote(extra.transferGroup ?? null)}, ${quote(logos[merchant] ?? null)});`
     );
   }
 

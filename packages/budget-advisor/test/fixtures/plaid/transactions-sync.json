@@ -31,6 +31,9 @@
       "original_description": "STARBUCKS STORE 01234 SEATTLE WA",
       "pending": false,
       "pending_transaction_id": "txn-coffee-pending",
+      "logo_url": "https://plaid-merchant-logos.plaid.com/starbucks_956.png",
+      "website": "starbucks.com",
+      "merchant_entity_id": "NZAJQ5wYdo1W1p39X5q5gpb15OMe39pj4pJBb",
       "personal_finance_category": {
         "primary": "FOOD_AND_DRINK",
         "detailed": "FOOD_AND_DRINK_COFFEE",

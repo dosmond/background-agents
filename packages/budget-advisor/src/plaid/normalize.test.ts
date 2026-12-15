@@ -35,6 +35,32 @@ describe("amounts", () => {
   });
 });
 
+describe("merchant details", () => {
+  it("falls back to a counterparty's logo when the transaction has none", () => {
+    const row = normalizeTransaction({
+      ...base,
+      amount: 1,
+      counterparties: [{ logo_url: null }, { logo_url: "https://logos.example/acme.png" }],
+    });
+    expect(row.logoUrl).toBe("https://logos.example/acme.png");
+  });
+
+  it("keeps only https logos", () => {
+    const insecure = { ...base, amount: 1, logo_url: "http://logos.example/acme.png" };
+    expect(normalizeTransaction(insecure).logoUrl).toBeNull();
+    expect(normalizeTransaction({ ...base, amount: 1, logo_url: "not a url" }).logoUrl).toBeNull();
+  });
+
+  it("leaves every detail null when Plaid has none", () => {
+    expect(normalizeTransaction({ ...base, amount: 1 })).toMatchObject({
+      plaidCategoryConfidence: null,
+      logoUrl: null,
+      website: null,
+      merchantEntityId: null,
+    });
+  });
+});
+
 describe("transactions sync page", () => {
   const page = normalizeTransactionsSync(syncFixture);
 
@@ -57,6 +83,10 @@ describe("transactions sync page", () => {
       pendingPlaidTransactionId: "txn-coffee-pending",
       plaidCategory: "FOOD_AND_DRINK_COFFEE",
       plaidCategoryPrimary: "FOOD_AND_DRINK",
+      plaidCategoryConfidence: "VERY_HIGH",
+      logoUrl: "https://plaid-merchant-logos.plaid.com/starbucks_956.png",
+      website: "starbucks.com",
+      merchantEntityId: "NZAJQ5wYdo1W1p39X5q5gpb15OMe39pj4pJBb",
     });
   });
 

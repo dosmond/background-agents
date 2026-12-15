@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ApiTransaction } from "@open-inspect/budget-advisor/api-types";
 import { formatCents, shortDay } from "@/lib/budget-format";
+import { MerchantLogo } from "../merchant-logo";
 
 export function LatestTransactions({
   transactions,
@@ -36,21 +37,30 @@ export function LatestTransactions({
             {transactions.map((transaction) => (
               <tr key={transaction.id}>
                 <td className="w-full max-w-0 py-3 pr-4">
-                  <Link
-                    href={`/budget/transactions?open=${encodeURIComponent(transaction.id)}`}
-                    className="block truncate font-medium text-foreground hover:underline"
-                  >
-                    {transaction.merchantName ?? transaction.description}
-                  </Link>
-                  <p className="truncate text-muted-foreground">
-                    {[
-                      shortDay(transaction.postedDate, today),
-                      transaction.isTransfer ? "Transfer" : transaction.categoryName,
-                      transaction.isPending ? "Pending" : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
+                  <div className="flex items-start gap-3">
+                    <MerchantLogo
+                      name={transaction.merchantName ?? transaction.description}
+                      logoUrl={transaction.logoUrl}
+                      className="mt-1"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        href={`/budget/transactions?open=${encodeURIComponent(transaction.id)}`}
+                        className="block truncate font-medium text-foreground hover:underline"
+                      >
+                        {transaction.merchantName ?? transaction.description}
+                      </Link>
+                      <p className="truncate text-muted-foreground">
+                        {[
+                          shortDay(transaction.postedDate, today),
+                          transaction.isTransfer ? "Transfer" : transaction.categoryName,
+                          transaction.isPending ? "Pending" : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                  </div>
                 </td>
                 <td className="py-3 text-right align-top whitespace-nowrap text-foreground tabular-nums">
                   {formatCents(transaction.amountCents)}

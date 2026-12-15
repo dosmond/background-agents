@@ -7,6 +7,7 @@ import {
   type TransactionDay,
 } from "@/lib/budget-transactions";
 import { cn } from "@/lib/utils";
+import { MerchantLogo } from "../merchant-logo";
 
 /** The transactions a day at a time, each day with what it adds up to. */
 export function TransactionList({
@@ -59,31 +60,40 @@ export function TransactionList({
                     className={cn("relative hover:bg-muted/50", open && "lg:bg-accent-muted")}
                   >
                     <td className="w-full max-w-0 py-3 pr-4 pl-3">
-                      <p className="truncate font-medium text-foreground">
-                        <Link
-                          href={hrefFor(transaction.id)}
-                          scroll={false}
-                          aria-current={open ? "true" : undefined}
-                          className="focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                        >
-                          <span className="absolute inset-0" />
-                          {transactionTitle(transaction)}
-                        </Link>
-                      </p>
-                      <p className="flex items-center gap-2 text-muted-foreground">
-                        <span className="truncate">
-                          {transaction.accountName}
-                          <span className="sm:hidden">
-                            {" · "}
-                            {uncategorised ? "Uncategorised" : category}
-                          </span>
-                        </span>
-                        {transaction.isPending ? (
-                          <span className="inline-flex items-center rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
-                            Pending
-                          </span>
-                        ) : null}
-                      </p>
+                      <div className="flex items-start gap-3">
+                        <MerchantLogo
+                          name={transactionTitle(transaction)}
+                          logoUrl={transaction.logoUrl}
+                          className="mt-1"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium text-foreground">
+                            <Link
+                              href={hrefFor(transaction.id)}
+                              scroll={false}
+                              aria-current={open ? "true" : undefined}
+                              className="focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                            >
+                              <span className="absolute inset-0" />
+                              {transactionTitle(transaction)}
+                            </Link>
+                          </p>
+                          <p className="flex items-center gap-2 text-muted-foreground">
+                            <span className="truncate">
+                              {transaction.accountName}
+                              <span className="sm:hidden">
+                                {" · "}
+                                {uncategorised ? "Uncategorised" : category}
+                              </span>
+                            </span>
+                            {transaction.isPending ? (
+                              <span className="inline-flex items-center rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+                                Pending
+                              </span>
+                            ) : null}
+                          </p>
+                        </div>
+                      </div>
                     </td>
                     <td
                       className={cn(

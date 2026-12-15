@@ -50,8 +50,9 @@ export async function applyTransactions(
         .prepare(
           `INSERT INTO transactions (id, account_id, plaid_transaction_id, posted_date,
              authorized_date, amount_cents, merchant_name, description, merchant_key, is_pending,
-             plaid_category, plaid_category_primary)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             plaid_category, plaid_category_primary, plaid_category_confidence, logo_url,
+             website, merchant_entity_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (plaid_transaction_id) DO UPDATE SET
              account_id = excluded.account_id,
              posted_date = excluded.posted_date,
@@ -62,7 +63,11 @@ export async function applyTransactions(
              merchant_key = excluded.merchant_key,
              is_pending = excluded.is_pending,
              plaid_category = excluded.plaid_category,
-             plaid_category_primary = excluded.plaid_category_primary`
+             plaid_category_primary = excluded.plaid_category_primary,
+             plaid_category_confidence = excluded.plaid_category_confidence,
+             logo_url = excluded.logo_url,
+             website = excluded.website,
+             merchant_entity_id = excluded.merchant_entity_id`
         )
         .bind(
           newId(),
@@ -76,7 +81,11 @@ export async function applyTransactions(
           merchantKey(row.merchantName, row.description),
           row.isPending ? 1 : 0,
           row.plaidCategory,
-          row.plaidCategoryPrimary
+          row.plaidCategoryPrimary,
+          row.plaidCategoryConfidence,
+          row.logoUrl,
+          row.website,
+          row.merchantEntityId
         )
     );
   }
@@ -145,6 +154,9 @@ export interface TransactionListItem {
   amountCents: number;
   merchantName: string | null;
   description: string;
+  /** Plaid's logo for the merchant, an https URL. */
+  logoUrl: string | null;
+  website: string | null;
   isPending: boolean;
   categoryId: string;
   categoryName: string;
@@ -212,7 +224,7 @@ function filterClauses(filters: Omit<TransactionFilters, "cursor" | "limit">): {
 }
 
 const LIST_COLUMNS = `t.id, t.account_id, a.name AS account_name, t.posted_date, t.amount_cents,
-  t.merchant_name, t.description, t.is_pending, t.category_id, c.name AS category_name,
+  t.merchant_name, t.description, t.logo_url, t.website, t.is_pending, t.category_id, c.name AS category_name,
   t.category_source, t.transfer_group_id, t.notes`;
 
 interface ListRow {
@@ -223,6 +235,8 @@ interface ListRow {
   amount_cents: number;
   merchant_name: string | null;
   description: string;
+  logo_url: string | null;
+  website: string | null;
   is_pending: number;
   category_id: string;
   category_name: string;
@@ -240,6 +254,8 @@ function listItem(row: ListRow): TransactionListItem {
     amountCents: row.amount_cents,
     merchantName: row.merchant_name,
     description: row.description,
+    logoUrl: row.logo_url,
+    website: row.website,
     isPending: row.is_pending === 1,
     categoryId: row.category_id,
     categoryName: row.category_name,

@@ -14,6 +14,7 @@ import {
   shortDate,
   transactionSections,
   transactionsPath,
+  merchantInitial,
   transactionTitle,
 } from "./budget";
 import type {
@@ -45,6 +46,7 @@ function transaction(overrides: Partial<BudgetTransaction> = {}): BudgetTransact
     amountCents: -1_250,
     merchantName: "Corner Cafe",
     description: "CORNER CAFE 0042",
+    logoUrl: null,
     isPending: false,
     categoryId: "c1",
     categoryName: "Eating out",
@@ -161,6 +163,12 @@ describe("transactions", () => {
   it("names a transaction by its merchant, or its statement text", () => {
     expect(transactionTitle(transaction())).toBe("Corner Cafe");
     expect(transactionTitle(transaction({ merchantName: null }))).toBe("CORNER CAFE 0042");
+  });
+
+  it("shows a merchant without a logo by its first letter or digit", () => {
+    expect(merchantInitial("  corner cafe")).toBe("C");
+    expect(merchantInitial("#7-Eleven")).toBe("7");
+    expect(merchantInitial("***")).toBe("·");
   });
 
   it("builds the list's path from the filters that are set", () => {
