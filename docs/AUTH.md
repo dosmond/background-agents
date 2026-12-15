@@ -560,6 +560,10 @@ permission as soon as its owner does, and a suspended owner's tokens are refused
 - Workspace management permissions (members, roles, secrets, and settings) are withheld from tokens,
   and the token routes accept only a browser session, so a token can never issue or revoke tokens. A
   token's `skills.manage` also needs `skills.read`.
+- `budget.access` (the Owner's Budget) is grantable only by explicit choice, so the phone app can
+  open Budget. No preset includes it, and the consent page leaves it unticked even when an app asks
+  for it: the Owner ticks **Use Budget** by hand. Only the Owner role holds the permission, so no
+  one else's token can carry it.
 - One administrative permission is short-lived instead: `integrations.manage`, for changing global
   integration settings (`GET`, `PUT` and `DELETE /integration-settings/:id`) from the command line.
   A token whose grant names it lives at most a day, however long it was asked to; the consent page
