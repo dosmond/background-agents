@@ -1,0 +1,68 @@
+packages/control-plane/test/integration/budget-advisor-routes.test.ts
+  s_593b6662c1599f::t_6bcadf1cc692c9 55-60
+packages/budget-advisor/src/deps.ts
+  s_593b6662c1599f::t_1d10706d945aaf 3,19-20
+packages/budget-advisor/test/integration/fake-plaid.ts
+  s_593b6662c1599f::t_1d10706d945aaf 111-113
+packages/control-plane/src/budget-advisor/deps.ts
+  s_593b6662c1599f::t_1d10706d945aaf 56,58,60
+packages/web/src/components/budget/accounts/budget-accounts.tsx
+  s_593b6662c1599f::t_d757fe273f8f99 165-167,225,233,279-281,329,338-339,379-389
+packages/budget-advisor/src/plaid/types.ts
+  s_593b6662c1599f::t_1d10706d945aaf 135-136
+packages/budget-advisor/src/plaid/client.test.ts
+  s_593b6662c1599f::t_058de223bc1563 90-96
+packages/web/src/app/api/delegated-auth-paths.test.ts
+  s_593b6662c1599f::t_d757fe273f8f99 39,101-104
+packages/web/src/components/budget/accounts/budget-accounts.test.tsx
+  s_593b6662c1599f::t_3bbedfd60f1866 30,95-107,148-153,158-167
+  s_593b6662c1599f::t_058de223bc1563 154-157
+  s_593b6662c1599f::t_6bcadf1cc692c9 241
+  s_593b6662c1599f::t_9d60dc38d51c1c 168-169
+packages/control-plane/src/router.policy.test.ts
+  s_593b6662c1599f::t_de346169fb3557 67,90,93-94
+packages/budget-advisor/test/integration/api/routes.test.ts
+  s_593b6662c1599f::t_d757fe273f8f99 182,220-256
+  s_593b6662c1599f::t_47b92770eb8c96 257-258
+packages/budget-advisor/src/plaid/client.ts
+  s_593b6662c1599f::t_1d10706d945aaf 188-191
+packages/web/src/hooks/use-budget.test.tsx
+  s_593b6662c1599f::t_3bbedfd60f1866 113-121
+packages/control-plane/src/budget-advisor/deps.test.ts
+  s_593b6662c1599f::t_6bcadf1cc692c9 55
+packages/budget-advisor/test/integration/api/harness.ts
+  s_593b6662c1599f::t_1d10706d945aaf 6,71-72,82-86
+packages/budget-advisor/src/api/institutions.ts
+  s_593b6662c1599f::t_409103669e5349 99
+  s_593b6662c1599f::t_1d10706d945aaf 73,89-98,100-107
+  s_593b6662c1599f::t_1866e1e8354d60 108-109
+packages/budget-advisor/test/integration/jobs/sync.test.ts
+  s_593b6662c1599f::t_1d10706d945aaf 43-47,62-66
+packages/budget-advisor/src/api-types.ts
+  s_593b6662c1599f::t_1d10706d945aaf 55-56
+packages/web/src/app/api/budget/institutions/[id]/sandbox/reset-login/route.ts
+  s_593b6662c1599f::t_d757fe273f8f99 1-6
+packages/web/src/hooks/use-budget.ts
+  s_593b6662c1599f::t_d757fe273f8f99 186-191
+packages/web/src/components/budget/overview/budget-overview.test.tsx
+  s_593b6662c1599f::t_3bbedfd60f1866 47,82
+packages/web/src/app/api/delegated-auth-routes.test.ts
+  s_593b6662c1599f::t_d757fe273f8f99 22,389-392
+  s_593b6662c1599f::t_f6e3fde4bff2c8 393
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "02ebb76c34b14fa86f87341fba1535220e2900d4",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}
