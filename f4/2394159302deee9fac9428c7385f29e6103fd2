@@ -1,0 +1,19 @@
+apps/desktop/scripts/install-mac.mjs
+  s_e4d5f89ffa49bf::t_ce001e4137705a 64-67,69-71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f42394159302deee9fac9428c7385f29e6103fd2",
+  "prompts": {},
+  "sessions": {
+    "s_e4d5f89ffa49bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6962dc0d-5e29-4038-ad5c-58637a435e65",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

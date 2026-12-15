@@ -1,0 +1,72 @@
+packages/control-plane/src/session/message-queue.ts
+  s_3e245be56df099::t_7b84a59bf152b2 26-28
+  s_3e245be56df099::t_deb15f2a1f610f 861
+  s_3e245be56df099::t_41f28232c8a11b 941-942
+  s_3e245be56df099::t_4b330ec1c378e6 834,839,841
+  s_3e245be56df099::t_170b1aca559508 903-940,943-949
+  s_3e245be56df099::t_958cbc09ac382f 25
+packages/control-plane/src/session/session-message-inbox.ts
+  s_3e245be56df099::t_98756792f0d91d 1-229
+packages/control-plane/src/session/http/routes.ts
+  s_3e245be56df099::t_1cc7fc1dce5288 65
+  s_3e245be56df099::t_b7acaaa028fdba 174
+packages/control-plane/src/routes/session-children.ts
+  s_3e245be56df099::t_1ba61a89bbf0a5 72-74,77
+  s_3e245be56df099::t_01a9b25749bae1 21-26
+packages/control-plane/src/routes/session-messages.ts
+  s_3e245be56df099::t_6fec22dd4af90b 1-288
+  s_3e245be56df099::t_b45771dbb30070 289-294
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_3e245be56df099::t_b3ea6758fb6d47 50
+packages/control-plane/test/integration/session-messages.test.ts
+  s_3e245be56df099::t_3b8270263974af 1-121,157-336
+  s_3e245be56df099::t_86d99137346bd8 122-156
+  s_3e245be56df099::t_2116fdc56c2bed 337-343
+packages/control-plane/src/db/session-message-preferences.ts
+  s_3e245be56df099::t_bd18a596507eb7 1-53
+packages/control-plane/src/routes/sessions.ts
+  s_3e245be56df099::t_844d84fffbcd07 40
+  s_3e245be56df099::t_5c358586e5527e 19
+packages/control-plane/src/router.policy.test.ts
+  s_3e245be56df099::t_2a5158c22ef1e0 626-639
+  s_3e245be56df099::t_e66e22a9a1f40c 66,69-70,1099-1101
+packages/control-plane/test/integration/cleanup.ts
+  s_3e245be56df099::t_a65d9309221cff 45
+packages/control-plane/src/session/components.ts
+  s_3e245be56df099::t_dfcdab582e616e 1064-1065
+  s_3e245be56df099::t_5a2ab82338cd37 140
+  s_3e245be56df099::t_e365953e1072fb 1119
+terraform/d1/migrations/0119_session_message_preferences.sql
+  s_3e245be56df099::t_21a27167311c62 1-10
+packages/control-plane/src/routes/sandbox-acting-viewer.ts
+  s_3e245be56df099::t_11489e2edf6985 1-77
+packages/control-plane/src/session/contracts.ts
+  s_3e245be56df099::t_04ac23a6a72784 125
+packages/control-plane/src/session/child-result.ts
+  s_3e245be56df099::t_ab0858ca187879 33
+packages/control-plane/src/session/session-message-inbox.test.ts
+  s_3e245be56df099::t_1f57f7980b820a 1-158
+  s_3e245be56df099::t_ce30bd9ef58b91 159-162
+packages/control-plane/src/session/message-repository.ts
+  s_3e245be56df099::t_966ca04b3abed5 316-332
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_3e245be56df099::t_e78b13a39efca1 94-98,100-105,108,111-117,120-122,131-144,146-154,156,158-170,176-177,182-183,188-198,201-204,207-212,232,238-242,245-246,251-253,260-266,269,271-272,275-280,291,295-296,300
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_3e245be56df099::t_fece6c1b391b9a 23,129-131,407-410,740,789
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f935595a89feaf2ca8d1b34eb4b7f01e91dbb00d",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
