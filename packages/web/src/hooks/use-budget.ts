@@ -45,9 +45,10 @@ export function useBudgetInstitutions() {
   return useBudgetResource<InstitutionsResponse>(`${BUDGET_API}/institutions`);
 }
 
-export function useBudgetMonth(month?: string) {
+/** The month containing the viewer's `today`, against the month before by the same day. */
+export function useBudgetMonth(today: string) {
   return useBudgetResource<MonthOverviewResponse>(
-    `${BUDGET_API}/overview/month${query({ month })}`
+    `${BUDGET_API}/overview/month${query({ today })}`
   );
 }
 

@@ -638,7 +638,16 @@ describe("overview", () => {
     expect(february).toMatchObject({ month: "2026-02", throughDate: "2026-02-28", spentCents: 0 });
   });
 
-  it.each(["?month=2026-04", "?month=2026-13", "?month=March"])(
+  it("uses the viewer's date when it is within a day of the server's", async () => {
+    const app = testApp();
+    const late = (await (
+      await app.api("/budget/overview/month?today=2026-03-19")
+    ).json()) as MonthOverviewResponse;
+    expect(late.throughDate).toBe("2026-03-19");
+    expect((await app.api("/budget/overview/month?today=2026-03-22")).status).toBe(400);
+  });
+
+  it.each(["?month=2026-04", "?month=2026-13", "?month=March", "?today=soon"])(
     "refuses the month %s",
     async (query) => {
       expect((await testApp().api(`/budget/overview/month${query}`)).status).toBe(400);
