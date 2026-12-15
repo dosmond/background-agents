@@ -29,7 +29,7 @@ import type { SessionListItem } from "@/lib/api-types";
 import { useApi } from "@/lib/auth";
 import { relativeTime, sessionTitle } from "@/lib/format";
 import { haptics } from "@/lib/haptics";
-import { useSessionList, type SessionFilter } from "@/lib/hooks";
+import { useBudgetAccess, useSessionList, type SessionFilter } from "@/lib/hooks";
 import { groupSessions, pullRequestState, type PullRequestState } from "@/lib/session-groups";
 import {
   settleSwipedSessions,
@@ -158,6 +158,7 @@ export default function SessionsScreen() {
   const [query, setQuery] = useState("");
   const { data, error, loading, refreshing, refresh } = useSessionList(filter);
   const usage = useClaudeUsage();
+  const budget = useBudgetAccess();
   const archived = filter === "archived";
   const sheet = useActionSheet();
   const [swiped, setSwiped] = useState<SwipedSessions>(() => new Map());
@@ -249,11 +250,14 @@ export default function SessionsScreen() {
               setQuery("");
             }}
           />
+          {budget ? (
+            <IconButton icon="wallet" label="Budget" onPress={() => router.push("/budget")} />
+          ) : null}
           <IconButton icon="settings" label="Settings" onPress={() => router.push("/settings")} />
         </View>
       ),
     });
-  }, [navigation, connection.appName, usage, archived]);
+  }, [navigation, connection.appName, usage, archived, budget]);
 
   const sections = useMemo(() => {
     const needle = query.trim().toLowerCase();

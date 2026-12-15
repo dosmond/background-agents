@@ -14,6 +14,15 @@ import type {
   SessionStatus,
 } from "./api-types";
 import type { PendingImage } from "./attachments";
+import { transactionsPath, type TransactionQuery } from "./budget";
+import type {
+  AdvisorAskResponse,
+  AdvisorChatResponse,
+  AdvisorChatsResponse,
+  InstitutionsResponse,
+  MonthOverviewResponse,
+  TransactionsResponse,
+} from "./budget-types";
 import type { CanvasBoard, CanvasState } from "./canvas";
 import type { NotificationPreferences } from "./notifications";
 import type { RepoRef } from "./repo-suggestions";
@@ -360,6 +369,41 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
       return json<{ mode: SessionMessageMode }>(connection, "PUT", "/session-message-preferences", {
         mode,
       });
+    },
+
+    // Budget: the Owner's, and only with a token whose grant names budget.access.
+    getBudgetInstitutions() {
+      return json<InstitutionsResponse>(connection, "GET", "/budget/institutions");
+    },
+    getBudgetMonth(today: string) {
+      return json<MonthOverviewResponse>(
+        connection,
+        "GET",
+        `/budget/overview/month?today=${encodeURIComponent(today)}`
+      );
+    },
+    listBudgetTransactions(query: TransactionQuery) {
+      return json<TransactionsResponse>(connection, "GET", transactionsPath(query));
+    },
+    listAdvisorChats() {
+      return json<AdvisorChatsResponse>(connection, "GET", "/budget/advisor/chats");
+    },
+    getAdvisorChat(chatId: string) {
+      return json<AdvisorChatResponse>(connection, "GET", `/budget/advisor/chats/${id(chatId)}`);
+    },
+    startAdvisorChat(question: string, today: string) {
+      return json<AdvisorAskResponse>(connection, "POST", "/budget/advisor/chats", {
+        question,
+        today,
+      });
+    },
+    askAdvisor(chatId: string, question: string, today: string) {
+      return json<{ turnId: string }>(
+        connection,
+        "POST",
+        `/budget/advisor/chats/${id(chatId)}/turns`,
+        { question, today }
+      );
     },
   };
 }

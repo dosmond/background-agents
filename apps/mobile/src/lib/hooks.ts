@@ -14,6 +14,14 @@ import type {
   SessionStatus,
 } from "./api-types";
 import { useApi } from "./auth";
+import { appendPage, OVERVIEW_TRANSACTION_COUNT } from "./budget";
+import { ADVISOR_POLL_INTERVAL_MS, hasOpenTurn } from "./budget-advisor";
+import type {
+  BudgetInstitution,
+  BudgetTransaction,
+  MonthOverviewResponse,
+  TransactionsResponse,
+} from "./budget-types";
 import { readingOrder } from "./canvas";
 import { deriveSubagents, subagentFeed } from "./subagents";
 
@@ -374,4 +382,146 @@ export function useSessionDiff(sessionId: string, working: boolean) {
   }, [load]);
 
   return { data, error, loading: data === null && error === null, refreshing, refresh };
+}
+
+/**
+ * Whether this sign-in can open Budget: the token's grant names budget.access and its owner is
+ * the Owner. Asked once per sign-in; any refusal, or a deployment without Budget, hides it.
+ */
+export function useBudgetAccess(): boolean {
+  const { api } = useApi();
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    api.listAdvisorChats().then(
+      () => !cancelled && setAllowed(true),
+      () => !cancelled && setAllowed(false)
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+  return allowed;
+}
+
+export interface BudgetOverview {
+  month: MonthOverviewResponse;
+  institutions: BudgetInstitution[];
+  /** This month's newest transactions. */
+  latest: BudgetTransaction[];
+}
+
+/** Budget's overview for `today`, loaded on focus and by pulling; bank data moves at sync. */
+export function useBudgetOverview(today: string) {
+  const { api } = useApi();
+  return usePolledResource<BudgetOverview>(
+    async () => {
+      const [month, { institutions }, { items }] = await Promise.all([
+        api.getBudgetMonth(today),
+        api.getBudgetInstitutions(),
+        api.listBudgetTransactions({
+          from: `${today.slice(0, 7)}-01`,
+          to: today,
+          limit: OVERVIEW_TRANSACTION_COUNT,
+        }),
+      ]);
+      return { month, institutions, latest: items };
+    },
+    () => null,
+    `budget-overview:${today}`
+  );
+}
+
+/** The advisor's chats and briefs, checked every few seconds while one is being answered. */
+export function useAdvisorChats() {
+  const { api } = useApi();
+  return usePolledResource(
+    () => api.listAdvisorChats(),
+    (data) => (data?.chats.some((chat) => chat.answering) ? ADVISOR_POLL_INTERVAL_MS : null),
+    "advisor-chats"
+  );
+}
+
+/**
+ * One chat, checked every ADVISOR_POLL_INTERVAL_MS while a turn is pending or running. `wake`
+ * loads it again at once and resumes checking, as after asking a question.
+ */
+export function useAdvisorChat(chatId: string) {
+  const { api } = useApi();
+  const [wakeCount, setWakeCount] = useState(0);
+  const resource = usePolledResource(
+    () => api.getAdvisorChat(chatId),
+    (data) => (hasOpenTurn(data?.turns) ? ADVISOR_POLL_INTERVAL_MS : null),
+    `advisor-chat:${chatId}`,
+    String(wakeCount)
+  );
+  const wake = useCallback(() => setWakeCount((count) => count + 1), []);
+  return { ...resource, wake };
+}
+
+/**
+ * Budget's transactions matching `q`, a page at a time. A change of `q` starts again from the
+ * first page; `loadMore` follows `nextCursor`.
+ */
+export function useBudgetTransactions(q: string) {
+  const { api, signOut } = useApi();
+  const [data, setData] = useState<TransactionsResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // An answer to an earlier search is dropped when it arrives after a later one was asked.
+  const generation = useRef(0);
+
+  const fail = useCallback(
+    async (cause: unknown) => {
+      if (cause instanceof ApiError && cause.isUnauthorized) {
+        await signOut("Your access expired or was revoked. Sign in again.");
+        return;
+      }
+      setError(cause instanceof Error ? cause.message : "Something went wrong");
+    },
+    [signOut]
+  );
+
+  const loadFirst = useCallback(async () => {
+    const mine = ++generation.current;
+    try {
+      const page = await api.listBudgetTransactions({ q });
+      if (mine !== generation.current) return;
+      setData(page);
+      setError(null);
+    } catch (cause) {
+      if (mine === generation.current) await fail(cause);
+    }
+  }, [api, q, fail]);
+
+  // A new search keeps the rows shown until its first page arrives.
+  useEffect(() => {
+    void loadFirst();
+  }, [loadFirst]);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    await loadFirst();
+    setRefreshing(false);
+  }, [loadFirst]);
+
+  const loadMore = useCallback(async () => {
+    const cursor = data?.nextCursor;
+    if (!cursor || loadingMore) return;
+    const mine = generation.current;
+    setLoadingMore(true);
+    try {
+      const page = await api.listBudgetTransactions({ q, cursor });
+      if (mine !== generation.current) return;
+      setData((current) => (current ? appendPage(current, page) : page));
+    } catch (cause) {
+      if (mine === generation.current) await fail(cause);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [api, q, data?.nextCursor, loadingMore, fail]);
+
+  const loading = data === null && error === null;
+  return { data, error, loading, refreshing, loadingMore, refresh, loadMore };
 }
