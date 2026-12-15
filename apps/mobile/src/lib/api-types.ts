@@ -127,6 +127,8 @@ export type SandboxEvent =
       childResult?: ChildResultOrigin;
       /** Set when another session's agent, or a person from outside the chat, sent the message. */
       sessionMessage?: SessionMessageOrigin;
+      /** The model the prompt ran on; absent from events stored before it was recorded. */
+      model?: string;
     }
   | { type: "token"; content: string; messageId: string; partId?: string; timestamp: number }
   | {

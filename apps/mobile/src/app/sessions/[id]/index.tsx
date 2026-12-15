@@ -56,7 +56,7 @@ import { useApi } from "@/lib/auth";
 import { HARNESS_LABELS, modelDisplayName, sessionTitle, STATUS_LABELS } from "@/lib/format";
 import { haptics } from "@/lib/haptics";
 import { useKeyboardHeight } from "@/lib/keyboard";
-import { sessionModelChoices } from "@/lib/models";
+import { latestPromptModel, sessionModelChoices } from "@/lib/models";
 import {
   diffSummary,
   isWorking,
@@ -84,9 +84,9 @@ const SANDBOX_STARTING = ["pending", "spawning", "connecting", "warming"];
 const CHILD_RESULT_OUTCOMES = { completed: "Finished", failed: "Failed", stopped: "Stopped" };
 
 /**
- * The model picked for each session's next prompts, when it isn't the session's own. The control
- * plane takes a model per prompt and doesn't remember it, so this is kept for the life of the app
- * (like the web app keeps it for the life of the page) and coming back to a session keeps it.
+ * The model picked here for each session's next prompts. The control plane records the model on a
+ * prompt only once it runs, so a pick is kept for the life of the app: a prompt queued behind a
+ * running one still goes to it, and so does the next.
  */
 const chosenModels = new Map<string, string>();
 
@@ -589,16 +589,24 @@ export default function SessionScreen() {
     };
   }, [api]);
 
-  // The model the next prompt goes to: the one picked here, or the session's own.
-  const model = chosenModel ?? session?.model;
+  // The model the session runs on now: its latest prompt's, or its own until a prompt says.
+  const currentModel = useMemo(
+    () => latestPromptModel(data?.timeline.events ?? []) ?? session?.model,
+    [data?.timeline.events, session?.model]
+  );
+  // The model the next prompt goes to: the one picked here, or the one the session runs on.
+  const model = chosenModel ?? currentModel;
   const modelChoices = useMemo(
-    () => (session ? sessionModelChoices(session.harness, enabledModels ?? [], session.model) : []),
-    [session, enabledModels]
+    () =>
+      session
+        ? sessionModelChoices(session.harness, enabledModels ?? [], [session.model, currentModel])
+        : [],
+    [session, enabledModels, currentModel]
   );
 
   const chooseModel = (next: string) => {
-    // Picking the session's own model clears the override, so prompts follow the session again.
-    const override = next === session?.model ? null : next;
+    // Picking the model the session runs on clears the pick, so prompts follow the session again.
+    const override = next === currentModel ? null : next;
     if (override) chosenModels.set(id, override);
     else chosenModels.delete(id);
     setChosenModel(override);
@@ -729,7 +737,7 @@ export default function SessionScreen() {
       const uploaded = await api.uploadAttachments(session.id, images);
       await api.sendPrompt(session.id, text || ATTACHMENT_ONLY_MESSAGE, {
         attachments: uploaded,
-        model: chosenModel ?? undefined,
+        model,
       });
       setDraft("");
       attachments.clear();
@@ -748,7 +756,7 @@ export default function SessionScreen() {
   const answerQuestion = async (text: string): Promise<string | null> => {
     if (!session) return "The session isn't loaded yet.";
     try {
-      await api.sendPrompt(session.id, text, { model: chosenModel ?? undefined });
+      await api.sendPrompt(session.id, text, { model });
       haptics.success();
       atBottom.current = true;
       await refresh();
@@ -953,7 +961,7 @@ export default function SessionScreen() {
               <Chip
                 icon="cpu"
                 label={modelDisplayName(model).replace(/^Claude /, "")}
-                selected={chosenModel !== null}
+                selected={model !== session.model}
                 accessibilityLabel={`Model: ${modelDisplayName(model)}. Change the model for your next messages`}
                 onPress={openModelPicker}
               />

@@ -4,7 +4,7 @@
  * Claude Agent runs Anthropic models, Codex OpenAI models, and OpenCode any. The control plane
  * refuses a prompt whose model the session's harness can't run, so this only narrows the picker.
  */
-import type { HarnessId } from "./api-types";
+import type { HarnessId, TimelineEnvelope } from "./api-types";
 
 export function harnessRuns(harness: HarnessId, model: string): boolean {
   if (harness === "claude") return model.startsWith("anthropic/");
@@ -14,15 +14,33 @@ export function harnessRuns(harness: HarnessId, model: string): boolean {
 
 /**
  * The models a running session can switch to: the enabled ones its harness runs, in their
- * enabled order. The session's own model is always offered, first if it isn't enabled any more,
- * so switching back to it is always possible.
+ * enabled order. The models it uses (its own, and the one its latest prompt ran on) are always
+ * offered, first if they aren't enabled any more, so switching back to them is always possible.
  */
 export function sessionModelChoices(
   harness: HarnessId,
   enabledModels: readonly string[],
-  sessionModel: string | undefined
+  inUse: readonly (string | undefined)[]
 ): string[] {
   const runnable = enabledModels.filter((model) => harnessRuns(harness, model));
-  if (!sessionModel || runnable.includes(sessionModel)) return runnable;
-  return [sessionModel, ...runnable];
+  const missing = inUse.filter(
+    (model, index): model is string =>
+      Boolean(model) && !runnable.includes(model!) && inUse.indexOf(model) === index
+  );
+  return [...missing, ...runnable];
+}
+
+/**
+ * The model the session's latest prompt ran on, which a prompt can switch from the session's own,
+ * or undefined when the latest prompt (or an older event) doesn't record one.
+ */
+export function latestPromptModel(envelopes: readonly TimelineEnvelope[]): string | undefined {
+  let latestSequence = -Infinity;
+  let model: string | undefined;
+  for (const { event, timelineSequence } of envelopes) {
+    if (event.type !== "user_message" || timelineSequence < latestSequence) continue;
+    latestSequence = timelineSequence;
+    model = typeof event.model === "string" ? event.model : undefined;
+  }
+  return model;
 }

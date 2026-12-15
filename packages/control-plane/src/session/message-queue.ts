@@ -591,7 +591,8 @@ export class SessionMessageQueue {
       parseStoredSessionAttachments(message.attachments, () =>
         this.log.error("prompt.invalid_stored_attachments")
       ),
-      message.origin_context
+      message.origin_context,
+      resolvedModel
     );
     const gitIdentity = resolveParticipantGitIdentity(author, this.scmProvider);
     const requestedEffort =
@@ -829,7 +830,9 @@ export class SessionMessageQueue {
     messageId: string,
     now: number,
     attachments?: ResolvedSessionAttachment[],
-    originContext?: string | null
+    originContext?: string | null,
+    /** The model the prompt runs on, recorded so clients can show the session's current model. */
+    model?: string
   ): UserMessageEventWithOrigin {
     let origin: GitHubAutofixOrigin | undefined;
     let childResult: ChildResultOrigin | undefined;
@@ -861,6 +864,7 @@ export class SessionMessageQueue {
       ...(origin ? { origin } : {}),
       ...(childResult ? { childResult } : {}),
       ...(sessionMessage ? { sessionMessage } : {}),
+      ...(model ? { model } : {}),
     };
   }
 
