@@ -23,7 +23,11 @@ import {
   SessionNotPromptableError,
   LocalSessionPromptRefusedError,
   SandboxPromptBlockedError,
+  PROMPT_NOT_PENDING_MESSAGE,
 } from "../../message-queue";
+import { z } from "zod";
+
+const sendPromptNowRequestSchema = z.object({ messageId: z.string().min(1) });
 
 /**
  * The response for a prompt the session refused, or null for any other error. Every route that
@@ -111,6 +115,20 @@ export class MessagesHandler {
 
   async stop(): Promise<Response> {
     return Response.json(await this.messageService.stop());
+  }
+
+  async sendPromptNow(request: Request): Promise<Response> {
+    const body = sendPromptNowRequestSchema.safeParse(await request.json().catch(() => null));
+    if (!body.success) {
+      return Response.json({ error: "messageId is required" }, { status: 400 });
+    }
+    if (!(await this.messageService.sendPromptNow(body.data.messageId))) {
+      return Response.json(
+        { error: PROMPT_NOT_PENDING_MESSAGE, code: "PROMPT_NOT_PENDING" },
+        { status: 409 }
+      );
+    }
+    return Response.json({ status: "sent_now" });
   }
 
   listEvents(url: URL): Response {

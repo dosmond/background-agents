@@ -8,6 +8,9 @@ import { ASK_USER_TOOL_NAME, parseAskUserQuestions, type AskUserQuestion } from 
 import { parseSavedCanvasBoard, SAVE_CANVAS_BOARD_TOOL_NAME } from "./canvas";
 import { formatDuration, toolLabel } from "./tool-labels";
 
+/** The error a turn ends with when someone stopped it (the shared package's EXECUTION_STOPPED_REASON). */
+export const EXECUTION_STOPPED_REASON = "Execution was stopped";
+
 /** One entry of a session's folded event timeline. Built from the raw events. */
 export type TimelineItem =
   | {
@@ -260,7 +263,16 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
           messageId: String(e.messageId),
           timestamp,
         });
-        if (!e.success && e.error) {
+        if (!e.success && e.error === EXECUTION_STOPPED_REASON) {
+          // Someone stopped the turn; nothing went wrong.
+          upsert({
+            kind: "notice",
+            key: `stopped:${eventId}`,
+            message: "Stopped",
+            tone: "info",
+            timestamp,
+          });
+        } else if (!e.success && e.error) {
           upsert({ kind: "error", key: `error:${eventId}`, message: String(e.error), timestamp });
         }
         break;

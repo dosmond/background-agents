@@ -158,27 +158,28 @@ separate accounts remain possible and require an administrator to merge them.
 
 ### Sessions
 
-| Endpoint                        | Method    | Description                          |
-| ------------------------------- | --------- | ------------------------------------ |
-| `/sessions`                     | GET       | List workspace sessions              |
-| `/sessions`                     | POST      | Create new session                   |
-| `/sessions/:id`                 | GET       | Get canonical session snapshot       |
-| `/sessions/:id`                 | DELETE    | Delete session                       |
-| `/sessions/:id/sandbox-access`  | GET       | Get sandbox connection details       |
-| `/sessions/:id/prompt`          | POST      | Enqueue prompt                       |
-| `/sessions/:id/stop`            | POST      | Stop execution                       |
-| `/sessions/:id/ws`              | WebSocket | Real-time connection                 |
-| `/sessions/:id/events`          | GET       | Paginated events                     |
-| `/sessions/:id/artifacts`       | GET       | List artifacts                       |
-| `/sessions/:id/participants`    | GET       | List runtime participants            |
-| `/sessions/:id/messages`        | GET       | List messages                        |
-| `/sessions/:id/pr`              | POST      | Create pull request                  |
-| `/sessions/:id/scm-credentials` | POST      | Broker sandbox git credentials       |
-| `/sessions/:id/sandbox-secrets` | POST      | Refresh the sandbox's secrets        |
-| `/sessions/:id/ws-token`        | POST      | Generate WebSocket token             |
-| `/sessions/:id/archive`         | POST      | Archive session                      |
-| `/sessions/:id/unarchive`       | POST      | Unarchive session                    |
-| `/sessions/batch-archive`       | POST      | Archive explicitly selected sessions |
+| Endpoint                        | Method    | Description                                                           |
+| ------------------------------- | --------- | --------------------------------------------------------------------- |
+| `/sessions`                     | GET       | List workspace sessions                                               |
+| `/sessions`                     | POST      | Create new session                                                    |
+| `/sessions/:id`                 | GET       | Get canonical session snapshot                                        |
+| `/sessions/:id`                 | DELETE    | Delete session                                                        |
+| `/sessions/:id/sandbox-access`  | GET       | Get sandbox connection details                                        |
+| `/sessions/:id/prompt`          | POST      | Enqueue prompt                                                        |
+| `/sessions/:id/stop`            | POST      | Stop execution                                                        |
+| `/sessions/:id/queue/send-now`  | POST      | Run a queued prompt (`messageId`) next, stopping the turn in progress |
+| `/sessions/:id/ws`              | WebSocket | Real-time connection                                                  |
+| `/sessions/:id/events`          | GET       | Paginated events                                                      |
+| `/sessions/:id/artifacts`       | GET       | List artifacts                                                        |
+| `/sessions/:id/participants`    | GET       | List runtime participants                                             |
+| `/sessions/:id/messages`        | GET       | List messages                                                         |
+| `/sessions/:id/pr`              | POST      | Create pull request                                                   |
+| `/sessions/:id/scm-credentials` | POST      | Broker sandbox git credentials                                        |
+| `/sessions/:id/sandbox-secrets` | POST      | Refresh the sandbox's secrets                                         |
+| `/sessions/:id/ws-token`        | POST      | Generate WebSocket token                                              |
+| `/sessions/:id/archive`         | POST      | Archive session                                                       |
+| `/sessions/:id/unarchive`       | POST      | Unarchive session                                                     |
+| `/sessions/batch-archive`       | POST      | Archive explicitly selected sessions                                  |
 
 ### Design Canvas
 

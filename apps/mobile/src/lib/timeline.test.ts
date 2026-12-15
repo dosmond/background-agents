@@ -189,6 +189,22 @@ describe("buildTimeline", () => {
     ]);
   });
 
+  it("shows a stopped turn as stopped, not as an error", () => {
+    const items = buildTimeline([
+      envelope({
+        type: "execution_complete",
+        messageId: "m1",
+        success: false,
+        error: "Execution was stopped",
+      }),
+    ]);
+    expect(items).toMatchObject([
+      { kind: "turn_end", messageId: "m1" },
+      { kind: "notice", message: "Stopped", tone: "info" },
+    ]);
+    expect(items.some((item) => item.kind === "error")).toBe(false);
+  });
+
   it("shows the agent's screenshots and videos, captioned", () => {
     const items = buildTimeline([
       envelope({

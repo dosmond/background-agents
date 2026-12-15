@@ -129,6 +129,64 @@ describe("managing a session's lifecycle with a token", () => {
     ).toEqual([{ status: "failed" }]);
   });
 
+  it("sends a queued prompt now: the running turn stops and the prompt goes first", async () => {
+    const { stub, sessionName } = await initSession({ userId: OWNER });
+    await waitForSandboxStatus(stub, "failed");
+    const [owner] = await queryDO<{ id: string }>(
+      stub,
+      "SELECT id FROM participants WHERE user_id = ?",
+      OWNER
+    );
+    const now = Date.now();
+    for (const [id, status, createdAt] of [
+      ["running", "processing", now - 3000],
+      ["older", "pending", now - 2000],
+      ["urgent", "pending", now - 1000],
+    ] as const) {
+      await seedMessage(stub, {
+        id,
+        authorId: owner!.id,
+        content: id,
+        source: "web",
+        status,
+        createdAt,
+        ...(status === "processing" ? { startedAt: createdAt } : {}),
+      });
+    }
+    const token = await issueToken(OWNER, ["sessions.read", "sessions.lifecycle"]);
+
+    const sent = await withToken(token, `/sessions/${sessionName}/queue/send-now`, {
+      method: "POST",
+      body: { messageId: "urgent" },
+    });
+    expect(sent.status).toBe(200);
+    await expect(sent.json()).resolves.toEqual({ status: "sent_now" });
+    expect(
+      await queryDO<{ id: string; status: string; prioritized: number }>(
+        stub,
+        "SELECT id, status, prioritized_at IS NOT NULL AS prioritized FROM messages ORDER BY id"
+      )
+    ).toEqual([
+      { id: "older", status: "pending", prioritized: 0 },
+      { id: "running", status: "failed", prioritized: 0 },
+      { id: "urgent", status: "pending", prioritized: 1 },
+    ]);
+
+    // A prompt that is no longer queued is refused, and the request changes nothing.
+    const refused = await withToken(token, `/sessions/${sessionName}/queue/send-now`, {
+      method: "POST",
+      body: { messageId: "running" },
+    });
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toMatchObject({ code: "PROMPT_NOT_PENDING" });
+
+    const missing = await withToken(token, `/sessions/${sessionName}/queue/send-now`, {
+      method: "POST",
+      body: {},
+    });
+    expect(missing.status).toBe(400);
+  });
+
   it("needs sessions.lifecycle: sessions.read and sessions.collaborate cannot", async () => {
     const { sessionName } = await initSession({ userId: OWNER, title: "Kept" });
     const token = await issueToken(OWNER, ["sessions.read", "sessions.collaborate"]);
@@ -138,10 +196,11 @@ describe("managing a session's lifecycle with a token", () => {
       ["POST", "archive"],
       ["POST", "unarchive"],
       ["POST", "stop"],
+      ["POST", "queue/send-now"],
     ] as const) {
       const response = await withToken(token, `/sessions/${sessionName}/${route}`, {
         method,
-        body: { title: "Refused" },
+        body: { title: "Refused", messageId: "any" },
       });
       expect(response.status, route).toBe(403);
       await expect(response.json()).resolves.toMatchObject({

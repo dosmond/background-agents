@@ -53,6 +53,8 @@ const participantsResponseSchema = z.object({
   ),
 });
 
+const sendPromptNowBodySchema = z.object({ messageId: z.string().min(1) });
+
 type SessionParams = { id: string };
 type ProxyHandler = (
   request: Request,
@@ -88,6 +90,21 @@ function simpleProxy(config: SimpleProxyConfig): ProxyHandler {
 
     return response;
   };
+}
+
+async function handleSendPromptNow(
+  request: Request,
+  _env: Env,
+  params: SessionParams,
+  ctx: SessionRouteContext
+): Promise<Response> {
+  const body = await parseBody(request, sendPromptNowBodySchema, "messageId is required");
+  if (body instanceof Response) return body;
+  return ctx.sessionRuntime.fetch(params.id, SessionInternalPaths.sendPromptNow, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 async function handleSandboxError(
@@ -406,6 +423,10 @@ sessionRuntimeProxyRoutes.post(
       c,
       simpleProxy({ internalPath: SessionInternalPaths.stop, runtimeMethod: "POST" })
     )
+);
+/** Run a queued prompt next, stopping the turn in progress: the WebSocket's `send_prompt_now`. */
+sessionRuntimeProxyRoutes.post("/sessions/:id/queue/send-now", LIFECYCLE_WITH_TOKENS, (c) =>
+  dispatchSession(c, handleSendPromptNow)
 );
 /** Start a fresh sandbox for a session whose sandbox failed to start; queued prompts then run. */
 sessionRuntimeProxyRoutes.post(
