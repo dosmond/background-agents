@@ -113,7 +113,7 @@ import { ScmCredentialsService } from "./scm-credentials-service";
 import { ParticipantService } from "./participant-service";
 import { resolveCurrentGitHubAccessToken } from "./identity";
 import { CallbackNotificationService } from "./callback-notification-service";
-import type { NotificationKind } from "@open-inspect/shared/types/push-notifications";
+import type { SessionNotificationKind } from "@open-inspect/shared/types/push-notifications";
 import { notifySessionOwner, type NotificationDetail } from "../notifications/notify-session-owner";
 import { completeGitHubReviewStatus } from "./github-review-status";
 import { UserEnvResolver } from "./user-env-resolver";
@@ -451,7 +451,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
 
   // Push notifications to the owner's phone. Sending reads D1 once and runs in the background, so
   // it never delays or fails the session.
-  const notifyOwner = (kind: NotificationKind, detail?: NotificationDetail): void => {
+  const notifyOwner = (kind: SessionNotificationKind, detail?: NotificationDetail): void => {
     const session = sessionCoreRepository.getSession();
     // A child session reports to the agent that spawned it, not to the person.
     if (!session || session.parent_session_id) return;

@@ -3,6 +3,7 @@ import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import { createBudgetApi } from "../../../src/app";
 import type { BudgetDeps, SyncMessage } from "../../../src/deps";
 import { createWebhookVerifier } from "../../../src/plaid-webhook";
+import type { RecurringAlertPush } from "../../../src/recurring/store";
 import type { PlaidEnvironment } from "../../../src/plaid/client";
 import { fakePlaid, type FakePlaid, type FakePlaidScript } from "../fake-plaid";
 
@@ -72,7 +73,10 @@ export interface TestApp {
   advisor: FakeAdvisor;
   /** Messages the app put on the sync queue. */
   queued: SyncMessage[];
-  /** How many times the app queued the agents job. */
+  /** Each batch of recurring alerts handed to the host to push. */
+  pushes: RecurringAlertPush[][];
+  /** Make `notify` throw. */
+  failPush: boolean;
   /** The dependencies the app runs with, for calling jobs directly. */
   deps: BudgetDeps;
   /** A request to the API, as the host forwards it after its own sign-in check. */
@@ -90,11 +94,15 @@ export interface TestAppOptions {
   withoutAdvisor?: boolean;
   /** Defaults to `NOW`. */
   now?: Date;
+  /** Run as a host that cannot push. */
+  withoutPush?: boolean;
 }
 
 export function testApp(script: FakePlaidScript = {}, options: TestAppOptions = {}): TestApp {
   const plaid = fakePlaid({ webhookKey: webhookPublicJwk, ...script });
   const queued: SyncMessage[] = [];
+  const pushes: RecurringAlertPush[][] = [];
+  const pushState = { fail: false };
   const advisor: FakeAdvisor = {
     started: [],
     runs: [],
@@ -132,6 +140,12 @@ export function testApp(script: FakePlaidScript = {}, options: TestAppOptions = 
     verifyWebhook: createWebhookVerifier(),
     now: () => options.now ?? NOW,
   };
+  if (!options.withoutPush) {
+    deps.notify = async (batch) => {
+      pushes.push([...batch]);
+      if (pushState.fail) throw new Error("push service down");
+    };
+  }
   const app = createBudgetApi();
   const api = async (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
@@ -145,6 +159,13 @@ export function testApp(script: FakePlaidScript = {}, options: TestAppOptions = 
     plaid,
     advisor,
     queued,
+    pushes,
+    get failPush() {
+      return pushState.fail;
+    },
+    set failPush(value: boolean) {
+      pushState.fail = value;
+    },
     deps,
     api,
     async webhook(payload, options) {

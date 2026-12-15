@@ -57,7 +57,7 @@ async function row(id: string) {
 
 /** Starts a categorise run through the job and returns the runner's view of it. */
 async function startRun(app: TestApp) {
-  expect(await runAgentsJob(app.deps)).toEqual({ categorise: "started" });
+  expect(await runAgentsJob(app.deps)).toMatchObject({ categorise: "started" });
   const started = app.advisor.runs.at(-1)!;
   return { ...started, runner: runner(app, started.runId, started.token) };
 }
@@ -107,15 +107,15 @@ describe("which transactions the categoriser gets", () => {
 
   it("starts nothing when there is nothing to do, a run is open, or no subscription", async () => {
     const app = testApp();
-    expect(await runAgentsJob(app.deps)).toEqual({ categorise: "nothing_to_do" });
+    expect(await runAgentsJob(app.deps)).toMatchObject({ categorise: "nothing_to_do" });
 
     await seedTransaction(accountId);
     app.advisor.credential = null;
-    expect(await runAgentsJob(app.deps)).toEqual({ categorise: "no_subscription" });
+    expect(await runAgentsJob(app.deps)).toMatchObject({ categorise: "no_subscription" });
 
     app.advisor.credential = "claude-setup-token";
-    expect(await runAgentsJob(app.deps)).toEqual({ categorise: "started" });
-    expect(await runAgentsJob(app.deps)).toEqual({ categorise: "busy" });
+    expect(await runAgentsJob(app.deps)).toMatchObject({ categorise: "started" });
+    expect(await runAgentsJob(app.deps)).toMatchObject({ categorise: "busy" });
     expect(app.advisor.runs).toHaveLength(1);
   });
 
@@ -123,15 +123,15 @@ describe("which transactions the categoriser gets", () => {
     await seedTransaction(accountId);
     const app = testApp();
     app.advisor.failStart = true;
-    expect(await runAgentsJob(app.deps)).toEqual({ categorise: "failed" });
+    expect(await runAgentsJob(app.deps)).toMatchObject({ categorise: "failed" });
     app.advisor.failStart = false;
-    expect(await runAgentsJob(app.deps)).toEqual({ categorise: "started" });
+    expect(await runAgentsJob(app.deps)).toMatchObject({ categorise: "started" });
   });
 
   it("does nothing on a host without the runner", async () => {
     await seedTransaction(accountId);
     const app = testApp({}, { withoutAdvisor: true });
-    expect(await runAgentsJob(app.deps)).toEqual({ categorise: "unavailable" });
+    expect(await runAgentsJob(app.deps)).toMatchObject({ categorise: "unavailable" });
   });
 });
 
@@ -273,7 +273,7 @@ describe("a categorise run", () => {
     expect((await run.finish({ errorCode: "timed_out" })).status).toBe(200);
     expect(await row(id)).toMatchObject({ agent_reviewed: 0 });
     expect(app.advisor.runs).toHaveLength(1);
-    expect(await runAgentsJob(app.deps)).toEqual({ categorise: "started" });
+    expect(await runAgentsJob(app.deps)).toMatchObject({ categorise: "started" });
   });
 });
 

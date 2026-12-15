@@ -1,7 +1,8 @@
 /**
- * Push notifications to a session owner's phone: what they can be told about, which of those they
- * want, and the device tokens they register. The control plane sends them through Expo's push
- * service; the mobile app registers devices and edits preferences.
+ * Push notifications to a person's phone: what they can be told about, which of those they want,
+ * and the device tokens they register. The control plane sends them through Expo's push service;
+ * the mobile app registers devices and edits preferences. Session notifications go to the
+ * session's owner; Budget's go to the deployment's Owner, whose ledger it is.
  */
 
 import { z } from "zod";
@@ -15,11 +16,31 @@ import { z } from "zod";
  * - `session_failed`: the turn ended in an error, including a sandbox that failed to start.
  * - `pr_opened`: the agent opened a pull request.
  */
-export const NOTIFICATION_KINDS = [
+export const SESSION_NOTIFICATION_KINDS = [
   "needs_input",
   "turn_finished",
   "session_failed",
   "pr_opened",
+] as const;
+export type SessionNotificationKind = (typeof SESSION_NOTIFICATION_KINDS)[number];
+
+/**
+ * What Budget tells its Owner about a recurring payment.
+ *
+ * - `budget_price_change`: a subscription or bill charged a different amount.
+ * - `budget_missed_charge`: an expected charge did not come.
+ * - `budget_new_subscription`: a new recurring payment started.
+ */
+export const BUDGET_NOTIFICATION_KINDS = [
+  "budget_price_change",
+  "budget_missed_charge",
+  "budget_new_subscription",
+] as const;
+export type BudgetNotificationKind = (typeof BUDGET_NOTIFICATION_KINDS)[number];
+
+export const NOTIFICATION_KINDS = [
+  ...SESSION_NOTIFICATION_KINDS,
+  ...BUDGET_NOTIFICATION_KINDS,
 ] as const;
 
 export const notificationKindSchema = z.enum(NOTIFICATION_KINDS);
@@ -33,6 +54,9 @@ export const notificationPreferencesSchema = z.strictObject({
     turn_finished: z.boolean(),
     session_failed: z.boolean(),
     pr_opened: z.boolean(),
+    budget_price_change: z.boolean(),
+    budget_missed_charge: z.boolean(),
+    budget_new_subscription: z.boolean(),
   }),
 }) satisfies z.ZodType<{ enabled: boolean; kinds: Record<NotificationKind, boolean> }>;
 
@@ -46,6 +70,9 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
     turn_finished: false,
     session_failed: true,
     pr_opened: true,
+    budget_price_change: true,
+    budget_missed_charge: true,
+    budget_new_subscription: true,
   },
 };
 
@@ -97,10 +124,20 @@ export const pushDeviceRegistrationSchema = z.strictObject({
 
 export type PushDeviceRegistration = z.infer<typeof pushDeviceRegistrationSchema>;
 
-/** The `data` payload of every notification, read by the app when the notification is tapped. */
+/** The `data` payload of a session notification, read by the app when the notification is tapped. */
 export interface PushNotificationData {
   sessionId: string;
-  kind: NotificationKind;
+  kind: SessionNotificationKind;
+}
+
+/**
+ * The `data` payload of a Budget notification. One about a single recurring payment names it;
+ * a summary of several opens the Recurring screen.
+ */
+export interface BudgetPushNotificationData {
+  budgetScreen: "recurring";
+  kind?: BudgetNotificationKind;
+  budgetSeriesId?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -5,6 +5,7 @@ import {
   categoriserSystemPrompt,
 } from "../agents/categoriser";
 import { afterRunFinished } from "../agents/jobs";
+import { RECURRING_REVIEW_TOOLS, reviewPrompt, reviewSystemPrompt } from "../recurring/review";
 import {
   authorizeRun,
   finishRun,
@@ -40,11 +41,16 @@ interface AgentKindSpec {
   prompt(run: AgentRunRow, itemCount: number): string;
 }
 
-const KINDS: Partial<Record<AgentRunKind, AgentKindSpec>> = {
+const KINDS: Record<AgentRunKind, AgentKindSpec> = {
   categorise: {
     tools: CATEGORISER_TOOLS,
     systemPrompt: categoriserSystemPrompt,
     prompt: (_run, count) => categoriserPrompt(count),
+  },
+  recurring_review: {
+    tools: RECURRING_REVIEW_TOOLS,
+    systemPrompt: reviewSystemPrompt,
+    prompt: (_run, count) => reviewPrompt(count),
   },
 };
 

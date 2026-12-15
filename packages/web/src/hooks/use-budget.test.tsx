@@ -9,6 +9,8 @@ import {
   budgetTransactionsPath,
   useBudgetActions,
   useBudgetInstitutions,
+  useBudgetRecurring,
+  useBudgetRecurringSeries,
   useBudgetTransactions,
 } from "./use-budget";
 
@@ -152,6 +154,44 @@ describe("useBudgetActions", () => {
     await result.current.disconnectInstitution("i1", { keepHistory: true });
     expect(mocks.fetch).toHaveBeenCalledWith("/api/budget/institutions/i1?keepHistory=true", {
       method: "DELETE",
+    });
+  });
+
+  it("corrects a recurring payment and dismisses an alert, then reloads both views", async () => {
+    let name = "STREAMFLIX";
+    mocks.fetcher.mockImplementation(async (path: string) =>
+      path.startsWith("/api/budget/recurring?")
+        ? { series: [{ id: "s 1", name }] }
+        : { series: { id: "s 1", name } }
+    );
+    mocks.fetch.mockResolvedValue(Response.json({ ok: true }));
+    const { result } = renderHook(
+      () => ({
+        list: useBudgetRecurring("2026-12-15"),
+        detail: useBudgetRecurringSeries("s 1"),
+        actions: useBudgetActions(),
+      }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.detail.data?.series.name).toBe("STREAMFLIX"));
+    expect(mocks.fetcher).toHaveBeenCalledWith("/api/budget/recurring?today=2026-12-15");
+    expect(mocks.fetcher).toHaveBeenCalledWith("/api/budget/recurring/s%201");
+
+    name = "Streamflix";
+    await act(() => result.current.actions.updateRecurringSeries("s 1", { name }));
+    expect(mocks.fetch).toHaveBeenCalledWith("/api/budget/recurring/s%201", {
+      method: "PATCH",
+      body: JSON.stringify({ name: "Streamflix" }),
+      headers: { "Content-Type": "application/json" },
+    });
+    await waitFor(() => {
+      expect(result.current.list.data?.series[0]?.name).toBe("Streamflix");
+      expect(result.current.detail.data?.series.name).toBe("Streamflix");
+    });
+
+    await result.current.actions.dismissRecurringAlert("a/1");
+    expect(mocks.fetch).toHaveBeenLastCalledWith("/api/budget/recurring/alerts/a%2F1/dismiss", {
+      method: "POST",
     });
   });
 

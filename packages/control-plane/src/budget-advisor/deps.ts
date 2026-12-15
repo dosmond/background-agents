@@ -1,6 +1,6 @@
 /**
  * What the control plane hands Budget (packages/budget-advisor): its database, Plaid, the job
- * queue and a clock, built from the deployment's settings. "Budget" here is the personal
+ * queue, push notifications and a clock, built from the deployment's settings. "Budget" here is the personal
  * ledger app, not a session's spending cap (session/budget-authorization.ts).
  */
 
@@ -17,6 +17,7 @@ import {
 import type { SqlDatabase } from "../db/sql-database";
 import type { Env } from "../types";
 import { budgetAdvisorAccess } from "./advisor";
+import { notifyBudgetOwner } from "./notify";
 
 /**
  * Daily at 10:00 UTC: queue a full sync of every connected Budget institution, a safety net
@@ -48,6 +49,16 @@ export function budgetDeps(env: Env, db: SqlDatabase): BudgetDeps | null {
     enqueueSync: (payload) => env.JOBS.send({ kind: "budget.sync", payload }),
     verifyWebhook,
     now: () => new Date(),
+    notify: (pushes) =>
+      notifyBudgetOwner(
+        {
+          db,
+          // Bound so a Worker's global fetch is not called with a foreign `this`.
+          fetch: (input, init) => fetch(input, init),
+          expoAccessToken: env.EXPO_ACCESS_TOKEN,
+        },
+        pushes
+      ),
   };
 }
 

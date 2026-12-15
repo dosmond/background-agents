@@ -91,3 +91,45 @@ export const LOW_PLAID_CONFIDENCE = ["LOW", "UNKNOWN"] as const;
 
 /** Transactions that must agree on a merchant's category before a rule is suggested. */
 export const RULE_SUGGESTION_MIN_TRANSACTIONS = 3;
+
+/** How far back recurring detection looks for charges, in days. */
+export const RECURRING_LOOKBACK_DAYS = 400;
+
+/** A charge joins an amount cluster when it is within this fraction of the cluster's median. */
+export const RECURRING_AMOUNT_TOLERANCE = 0.05;
+
+/** The Claude model that reviews what detection found: better judgement than the categoriser's. */
+export const RECURRING_REVIEW_MODEL = "claude-sonnet-5-5";
+
+/** Most candidate series one recurring_review run is given. */
+export const RECURRING_REVIEW_BATCH_SIZE = 30;
+
+/** Charges of a series the review sees, newest first. */
+export const RECURRING_REVIEW_CHARGES = 12;
+
+/** Longest name Claude may give a series, in characters. */
+export const MAX_RECURRING_NAME_LENGTH = 60;
+
+/** A price change must exceed this fraction of the typical amount, and `RECURRING_PRICE_CHANGE_MIN_CENTS`. */
+export const RECURRING_PRICE_CHANGE_FRACTION = 0.05;
+
+/** A price change must exceed this many cents, and `RECURRING_PRICE_CHANGE_FRACTION`. */
+export const RECURRING_PRICE_CHANGE_MIN_CENTS = 100;
+
+/** Missed expected charges in a row after which a series "may have ended". */
+export const RECURRING_ENDED_AFTER_MISSES = 2;
+
+/** A series that turns active is new when its first charge is this recent, in days. */
+export const NEW_SUBSCRIPTION_WINDOW_DAYS = 100;
+
+/** Alerts whose event is older than this, in days, are shown but never pushed. */
+export const RECURRING_PUSH_WINDOW_DAYS = 7;
+
+/** "Upcoming" on the Recurring screen covers this many days. */
+export const RECURRING_UPCOMING_DAYS = 30;
+
+/**
+ * Detection raises an alert only for an event this recent, in days, so the first detection over a
+ * year of history does not fill the screen with old price changes and misses.
+ */
+export const RECURRING_ALERT_WINDOW_DAYS = 45;

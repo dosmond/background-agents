@@ -6,6 +6,7 @@ import {
   useBudgetInstitutions,
   useBudgetMonth,
   useBudgetNetWorth,
+  useBudgetRecurring,
   useBudgetTransactions,
 } from "@/hooks/use-budget";
 import { useNow } from "@/hooks/use-now";
@@ -18,6 +19,7 @@ import { LatestTransactions } from "./latest-transactions";
 import { MonthSummary } from "./month-summary";
 import { NeedsAttention } from "./needs-attention";
 import { OverTime } from "./over-time";
+import { RecurringSummary } from "./recurring-summary";
 import { StatStrip } from "@/components/budget/stat-strip";
 
 const LATEST_TRANSACTION_COUNT = 4;
@@ -31,6 +33,7 @@ export function BudgetOverview({ today }: { today: string }) {
   const from = `${recentMonths(today, OVERVIEW_HISTORY_MONTHS)[0]}-01`;
   const cashflow = useBudgetCashflow(from, today);
   const netWorth = useBudgetNetWorth(from, today);
+  const recurring = useBudgetRecurring(today);
 
   const failed = [month, institutions, cashflow, netWorth].some((resource) => resource.error);
   if (!month.data) {
@@ -92,6 +95,7 @@ export function BudgetOverview({ today }: { today: string }) {
           <NeedsAttention
             items={attentionItems(institutions.data?.institutions ?? [], data, new Date(now))}
           />
+          <RecurringSummary recurring={recurring.data} today={today} />
           <LatestTransactions transactions={latest.items} today={today} />
         </div>
       </div>

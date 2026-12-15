@@ -112,7 +112,15 @@ describe("POST /push-devices and DELETE /push-devices/:token", () => {
 describe("GET and PUT /notification-preferences", () => {
   const custom: NotificationPreferences = {
     enabled: true,
-    kinds: { needs_input: true, turn_finished: true, session_failed: false, pr_opened: true },
+    kinds: {
+      needs_input: true,
+      turn_finished: true,
+      session_failed: false,
+      pr_opened: true,
+      budget_price_change: false,
+      budget_missed_charge: true,
+      budget_new_subscription: true,
+    },
   };
 
   it("returns the defaults, then what the caller saved", async () => {

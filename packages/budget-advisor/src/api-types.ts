@@ -290,3 +290,102 @@ export interface AdvisorChatResponse {
   chat: ApiAdvisorChatSummary;
   turns: ApiAdvisorTurn[];
 }
+
+// --- recurring payments ---------------------------------------------------------------------
+
+export type RecurringKind = "subscription" | "bill" | "loan" | "other";
+export type RecurringStatus = "candidate" | "unsure" | "active" | "not_recurring" | "cancelled";
+export type RecurringCadence = "weekly" | "biweekly" | "monthly" | "quarterly" | "yearly";
+export type RecurringAlertKind = "price_change" | "missed_charge" | "new_subscription";
+
+export interface ApiRecurringSeries {
+  id: string;
+  name: string;
+  kind: RecurringKind;
+  status: RecurringStatus;
+  /** Who last decided the status: Budget's detection, Claude's review, or the owner. */
+  decidedBy: "detection" | "claude" | "owner";
+  cadence: RecurringCadence;
+  /** "variable" for a bill whose amount changes from charge to charge. */
+  amountKind: "fixed" | "variable";
+  /** Positive: money out. The median of the last three charges. */
+  typicalAmountCents: number;
+  monthlyAmountCents: number;
+  firstChargeDate: string;
+  lastChargeDate: string;
+  nextExpectedDate: string;
+  /** Expected charges in a row that never came. */
+  missedCycles: number;
+  /** Two or more expected charges have not come: the owner may have cancelled it. */
+  mayHaveEnded: boolean;
+  logoUrl: string | null;
+  website: string | null;
+  accountName: string | null;
+  /** Claude's one-line reason for its decision. */
+  reviewReason: string | null;
+}
+
+export interface ApiRecurringAlert {
+  id: string;
+  seriesId: string;
+  seriesName: string;
+  logoUrl: string | null;
+  kind: RecurringAlertKind;
+  /** The event's date: the charge's, or for a missed charge the day it became overdue. */
+  date: string;
+  /** A price change's amounts. */
+  previousAmountCents: number | null;
+  newAmountCents: number | null;
+  /** A missed charge's expected date. */
+  expectedDate: string | null;
+}
+
+/** One charge due in the upcoming window. */
+export interface ApiRecurringDue {
+  seriesId: string;
+  name: string;
+  date: string;
+  amountCents: number;
+  logoUrl: string | null;
+  accountName: string | null;
+}
+
+export interface RecurringResponse {
+  /** The monthly equivalent of every active series that has not stopped. */
+  monthlyTotalCents: number;
+  /** Charges due from `today` over the next RECURRING_UPCOMING_DAYS days. */
+  upcoming: { days: number; totalCents: number; items: ApiRecurringDue[] };
+  /** Open alerts, newest first. */
+  alerts: ApiRecurringAlert[];
+  /** Series Claude could not decide on: the owner confirms them or not. */
+  review: ApiRecurringSeries[];
+  /** Series found but not yet reviewed by Claude. */
+  reviewingCount: number;
+  /** Every active series. */
+  series: ApiRecurringSeries[];
+  cancelled: ApiRecurringSeries[];
+}
+
+export interface ApiRecurringCharge {
+  transactionId: string;
+  date: string;
+  /** Positive: money out. */
+  amountCents: number;
+  description: string;
+  accountName: string;
+}
+
+export interface RecurringSeriesResponse {
+  series: ApiRecurringSeries;
+  /** Newest first. */
+  charges: ApiRecurringCharge[];
+  alerts: ApiRecurringAlert[];
+}
+
+/** The owner's changes to a series. Each one makes the owner its decider. */
+export interface RecurringSeriesPatch {
+  name?: string;
+  kind?: RecurringKind;
+  /** "active" confirms it is recurring. */
+  status?: "active" | "not_recurring" | "cancelled";
+}

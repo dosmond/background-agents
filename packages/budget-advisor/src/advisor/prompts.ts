@@ -63,8 +63,8 @@ export function briefQuestion(weekOf: string): string {
   return `Write my weekly brief. Cover last week, ${lastWeekStart} to ${lastWeekEnd}:
 - How last week's spending compares with a typical week over the previous two months, and which categories or merchants explain the difference.
 - How this month is going so far against last month by the same day.
-- Anything unusual: large or new charges, a recurring charge that changed, or money left uncategorised.
-- Card and loan payments due in the next two weeks, if the banks report them.
+- Anything unusual: large or new charges, recurring payments that changed price, missed a charge or are new, or money left uncategorised.
+- Recurring payments, and card and loan payments the banks report, due in the next two weeks.
 Start with one sentence that sums the week up. Use a chart or table where it helps. Keep the whole brief short enough to read in a minute.`;
 }
 

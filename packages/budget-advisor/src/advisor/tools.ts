@@ -14,6 +14,7 @@ import { listCategories } from "../ledger/categorize";
 import { addDays, type LedgerDatabase } from "../ledger/db";
 import { monthOf, monthOverview } from "../ledger/month";
 import { cashflowByMonth, netWorthSeries } from "../ledger/overview";
+import { listRecurring } from "../recurring/store";
 import { addBlock, recordStep, setFollowUps } from "./store";
 
 /**
@@ -542,60 +543,42 @@ const listCategoriesTool: AdvisorTool = {
   },
 };
 
-const getRecurringCharges: AdvisorTool = {
-  name: "get_recurring_charges",
+const getRecurringPayments: AdvisorTool = {
+  name: "get_recurring_payments",
   description:
-    "Merchants charged in at least three different months of a recent period, such as subscriptions and bills, with how often, the average charge and the latest date. Amounts are dollars.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      months: { type: "integer", description: "How many months back to look, 3 to 24. Default 6." },
-    },
-  },
-  async run({ db, turnId, today }, input) {
-    const months = integer(input, "months", { min: 3, max: 24, fallback: 6 });
-    const from = addDays(today, -Math.round(months * 30.44));
-    const { results } = await db
-      .prepare(
-        `SELECT ${MERCHANT} AS merchant, c.name AS category,
-                COUNT(DISTINCT substr(t.posted_date, 1, 7)) AS months_charged,
-                COUNT(*) AS count, -SUM(t.amount_cents) AS spent_cents,
-                -CAST(ROUND(AVG(t.amount_cents)) AS INTEGER) AS average_cents,
-                MAX(t.posted_date) AS last_date
-         ${SPENDING_FROM}
-         WHERE ${SPENDING} AND t.amount_cents < 0 AND t.posted_date BETWEEN ? AND ?
-         GROUP BY t.merchant_key
-         HAVING months_charged >= 3
-         ORDER BY spent_cents DESC
-         LIMIT ?`
-      )
-      .bind(from, today, MAX_ADVISOR_GROUPS)
-      .all<{
-        merchant: string;
-        category: string;
-        months_charged: number;
-        count: number;
-        spent_cents: number;
-        average_cents: number;
-        last_date: string;
-      }>();
-    const count = results.reduce((sum, row) => sum + row.count, 0);
+    "The owner's known recurring payments (subscriptions, bills, loans), each with its cadence, usual charge, monthly equivalent and next expected date, plus open alerts: price changes, missed charges and new subscriptions. Amounts are dollars. Series marked may_have_ended have missed two or more charges.",
+  inputSchema: { type: "object", properties: {} },
+  async run({ db, turnId, today }) {
+    const recurring = await listRecurring(db, today);
     await recordStep(db, turnId, {
-      summary: `Charges that repeat month to month since ${rangeLabel(from, from, today)}: ${plural(results.length, "merchant")}.`,
-      transactionCount: count,
+      summary: `Read ${plural(recurring.series.length, "recurring payment")} and ${plural(recurring.alerts.length, "alert")}.`,
+      transactionCount: 0,
     });
     return {
-      from,
-      to: today,
-      charges: results.map((row) => ({
-        merchant: row.merchant,
-        category: row.category,
-        months_charged: row.months_charged,
-        charges: row.count,
-        average_charge: dollars(row.average_cents),
-        total: dollars(row.spent_cents),
-        last_charged: row.last_date,
+      monthly_total: dollars(recurring.monthlyTotalCents),
+      due_in_next_days: recurring.upcoming.days,
+      due_total: dollars(recurring.upcoming.totalCents),
+      payments: recurring.series.map((series) => ({
+        name: series.name,
+        kind: series.kind,
+        cadence: series.cadence,
+        usual_charge: dollars(series.typicalAmountCents),
+        varies: series.amountKind === "variable",
+        monthly_equivalent: dollars(series.monthlyAmountCents),
+        last_charged: series.lastChargeDate,
+        next_expected: series.nextExpectedDate,
+        may_have_ended: series.mayHaveEnded,
+        account: series.accountName,
       })),
+      alerts: recurring.alerts.map((alert) => ({
+        payment: alert.seriesName,
+        kind: alert.kind,
+        date: alert.date,
+        previous_charge: dollars(alert.previousAmountCents),
+        new_charge: dollars(alert.newAmountCents),
+        expected_date: alert.expectedDate,
+      })),
+      cancelled: recurring.cancelled.map((series) => series.name),
     };
   },
 };
@@ -893,7 +876,7 @@ export const ADVISOR_TOOLS: readonly AdvisorTool[] = [
   getIncomeAndSpending,
   listAccounts,
   listCategoriesTool,
-  getRecurringCharges,
+  getRecurringPayments,
   getHoldings,
   getNetWorth,
   showSpendingByDay,

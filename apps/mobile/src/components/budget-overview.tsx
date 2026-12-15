@@ -1,9 +1,10 @@
 import { useEffect } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ChartLegend, LedgerTransactionRow, RunningTotalChart } from "@/components/budget-blocks";
 import { Icon } from "@/components/icons";
+import { MerchantLogo } from "@/components/merchant-logo";
 import { Button, EmptyState, ErrorBanner, SectionHeader, Skeleton } from "@/components/ui";
 import {
   attentionItems,
@@ -12,21 +13,80 @@ import {
   monthHeadline,
   monthName,
 } from "@/lib/budget";
-import type { MonthOverviewResponse } from "@/lib/budget-types";
-import { useBudgetOverview } from "@/lib/hooks";
+import { dueLabel, OVERVIEW_UPCOMING_COUNT, upcomingAmount } from "@/lib/budget-recurring";
+import type { MonthOverviewResponse, RecurringResponse } from "@/lib/budget-types";
+import { useBudgetOverview, type RecurringResource } from "@/lib/hooks";
 import { radius, spacing, type } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-context";
+
+/**
+ * Recurring payments in brief: what they cost a month, the next few due, and how many alerts are
+ * open. A tap opens the Recurring segment.
+ */
+function RecurringCard({
+  recurring,
+  today,
+  onPress,
+}: {
+  recurring: RecurringResponse;
+  today: string;
+  onPress(): void;
+}) {
+  const colors = useColors();
+  const styles = useStyles();
+  const next = recurring.upcoming.items.slice(0, OVERVIEW_UPCOMING_COUNT);
+  const alerts = recurring.alerts.length;
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.recurringCard, pressed && { opacity: 0.7 }]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityHint="Opens recurring payments"
+    >
+      <View style={styles.recurringHead}>
+        <View style={styles.recurringTitleBlock}>
+          <Text style={styles.statLabel}>Recurring this month</Text>
+          <Text style={styles.statValue}>{formatWholeCents(recurring.monthlyTotalCents)}</Text>
+        </View>
+        {alerts > 0 ? (
+          <View style={styles.recurringAlerts}>
+            <Icon name="error" size={14} color={colors.warning} />
+            <Text style={[styles.recurringAlertsText, { color: colors.warning }]}>
+              {alerts} {alerts === 1 ? "alert" : "alerts"}
+            </Text>
+          </View>
+        ) : null}
+        <Icon name="chevronRight" size={16} color={colors.textFaint} />
+      </View>
+      {next.map((due) => (
+        <View key={`${due.seriesId}:${due.date}`} style={styles.recurringRow}>
+          <MerchantLogo name={due.name} logoUrl={due.logoUrl} />
+          <Text style={styles.recurringName} numberOfLines={1}>
+            {due.name}
+          </Text>
+          <Text style={styles.recurringWhen}>{dueLabel(due.date, today)}</Text>
+          <Text style={styles.recurringAmount}>{upcomingAmount(due, recurring.series)}</Text>
+        </View>
+      ))}
+    </Pressable>
+  );
+}
 
 /** The month so far against the last by the same day, what needs attention, and the latest spending. */
 export function BudgetOverview({
   today,
   onMonth,
+  recurring,
   onShowTransactions,
+  onShowRecurring,
 }: {
   today: string;
   /** Hears the month once it loads, for the advisor's suggested questions. */
   onMonth(month: MonthOverviewResponse): void;
+  /** Recurring payments, loaded by the screen; the card shows once they have. */
+  recurring: RecurringResource;
   onShowTransactions(): void;
+  onShowRecurring(): void;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -71,7 +131,12 @@ export function BudgetOverview({
   return (
     <ScrollView
       contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xl }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => void Promise.all([refresh(), recurring.refresh()])}
+        />
+      }
     >
       {error ? <ErrorBanner message={error} onRetry={refresh} /> : null}
       <View style={styles.headline}>
@@ -106,6 +171,10 @@ export function BudgetOverview({
           <Text style={styles.statValue}>{formatWholeCents(data.month.previousSpentCents)}</Text>
         </View>
       </View>
+
+      {recurring.data && (recurring.data.series.length > 0 || recurring.data.alerts.length > 0) ? (
+        <RecurringCard recurring={recurring.data} today={today} onPress={onShowRecurring} />
+      ) : null}
 
       {attention.length > 0 ? (
         <>
@@ -188,6 +257,30 @@ const useStyles = makeStyles((colors) =>
     },
     statLabel: { ...type.caption, color: colors.textMuted },
     statValue: { ...type.headline, color: colors.text, fontVariant: ["tabular-nums"] },
+    recurringCard: {
+      marginHorizontal: spacing.lg,
+      marginTop: spacing.md,
+      padding: spacing.md,
+      gap: spacing.sm,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    recurringHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+    recurringTitleBlock: { flex: 1, gap: 2 },
+    recurringAlerts: { flexDirection: "row", alignItems: "center", gap: 4 },
+    recurringAlertsText: { ...type.label },
+    recurringRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+    recurringName: { ...type.subhead, flex: 1, color: colors.text },
+    recurringWhen: { ...type.caption, color: colors.textMuted },
+    recurringAmount: {
+      ...type.subhead,
+      minWidth: 56,
+      textAlign: "right",
+      color: colors.text,
+      fontVariant: ["tabular-nums"],
+    },
     attention: {
       flexDirection: "row",
       gap: spacing.md,

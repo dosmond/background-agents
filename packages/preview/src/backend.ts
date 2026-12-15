@@ -3,7 +3,11 @@ import { join } from "node:path";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { buildServiceAuthHeaders } from "@open-inspect/shared/service-auth";
-import { budgetSeedStatements } from "@open-inspect/budget-advisor/dev-seed";
+import { runDetection } from "@open-inspect/budget-advisor";
+import {
+  budgetRecurringReviewStatements,
+  budgetSeedStatements,
+} from "@open-inspect/budget-advisor/dev-seed";
 import {
   BUDGET_STORE_FILE,
   GLOBAL_STORE_FILE,
@@ -108,6 +112,18 @@ export async function startPreviewBackend(options: {
     });
     try {
       await budgetDb.batch(budgetSeedStatements().map((sql) => budgetDb.prepare(sql)));
+      // Detection finds the recurring payments; the seed then decides them as Claude would, and
+      // detection runs again to raise the active ones' alerts, already counted as pushed.
+      const now = new Date();
+      await runDetection(budgetDb, now);
+      await budgetDb.batch(
+        budgetRecurringReviewStatements(now).map((sql) => budgetDb.prepare(sql))
+      );
+      await runDetection(budgetDb, now);
+      await budgetDb
+        .prepare("UPDATE recurring_alerts SET notified_at = ?")
+        .bind(now.toISOString())
+        .run();
     } finally {
       budgetDb.close();
     }

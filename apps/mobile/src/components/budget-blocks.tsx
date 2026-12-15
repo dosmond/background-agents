@@ -262,6 +262,18 @@ function CategoryComparison({ block }: { block: CategoryComparisonBlock }) {
   );
 }
 
+/** Marks what Claude decided: a category Budget's categoriser chose, a payment it found recurs. */
+export function ClaudeMarker() {
+  const colors = useColors();
+  const styles = useStyles();
+  return (
+    <View style={styles.claudeMarker}>
+      <Icon name="sparkles" size={10} color={colors.accent} />
+      <Text style={styles.claudeMarkerText}>Claude</Text>
+    </View>
+  );
+}
+
 /** One transaction: who, what and when on the left, the amount on the right. */
 export function TransactionRow({
   title,
@@ -299,12 +311,7 @@ export function TransactionRow({
           {title}
         </Text>
         <View style={styles.transactionDetailRow}>
-          {byClaude ? (
-            <View style={styles.claudeMarker}>
-              <Icon name="sparkles" size={10} color={colors.accent} />
-              <Text style={styles.claudeMarkerText}>Claude</Text>
-            </View>
-          ) : null}
+          {byClaude ? <ClaudeMarker /> : null}
           <Text style={styles.transactionDetail} numberOfLines={1}>
             {pending ? "Pending · " : ""}
             {detail}

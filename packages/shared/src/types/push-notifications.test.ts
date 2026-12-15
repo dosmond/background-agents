@@ -12,7 +12,15 @@ describe("notification preferences", () => {
   it("defaults on for everything but finished turns", () => {
     expect(DEFAULT_NOTIFICATION_PREFERENCES).toEqual({
       enabled: true,
-      kinds: { needs_input: true, turn_finished: false, session_failed: true, pr_opened: true },
+      kinds: {
+        needs_input: true,
+        turn_finished: false,
+        session_failed: true,
+        pr_opened: true,
+        budget_price_change: true,
+        budget_missed_charge: true,
+        budget_new_subscription: true,
+      },
     });
     expect(Object.keys(DEFAULT_NOTIFICATION_PREFERENCES.kinds).sort()).toEqual(
       [...NOTIFICATION_KINDS].sort()
@@ -42,7 +50,10 @@ describe("notification preferences", () => {
       })
     ).toEqual({
       enabled: false,
-      kinds: { needs_input: true, turn_finished: true, session_failed: true, pr_opened: true },
+      kinds: {
+        ...DEFAULT_NOTIFICATION_PREFERENCES.kinds,
+        turn_finished: true,
+      },
     });
   });
 
