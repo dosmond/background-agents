@@ -56,8 +56,9 @@ columns without touching owner-set fields. The flag clears when that sync saves 
 rather than clearing the cursor in the migration, so a sync by the previous Worker version during
 the deploy cannot use up the refetch.
 
-Screens show the logo, or a letter tile in a colour derived from the merchant name when there is
-none.
+Screens show the logo, or the merchant name's first letter on a neutral tile when there is none or
+it does not load. The local preview's seed gives five merchants inline SVG logos so both cases show
+without network access.
 
 ### One runner for every Budget agent
 
