@@ -48,6 +48,7 @@ export const PERMISSION_IDS = [
   "automations.read",
   "automations.trigger.any",
   "automations.trigger.own",
+  "budget.access",
   "commit_signing.manage",
   "environments.images.manage",
   "environments.manage",
@@ -178,12 +179,20 @@ const grantedPermissionsSchema = z
 /** Validates keys for system-defined roles. */
 export const builtInRoleKeySchema = z.enum(BUILT_IN_ROLE_KEYS);
 
+/**
+ * Permissions only the Owner holds: neither the Administrator role nor a
+ * custom role can carry them. Budget is here because it is one person's bank
+ * data, not a workspace resource an administrator should be able to open.
+ */
+const OWNER_ONLY_PERMISSIONS: ReadonlySet<PermissionId> = new Set<PermissionId>([
+  "budget.access",
+  "workspace.transfer_ownership",
+]);
+
 /** Returns the canonical effective grants for a system-defined role. */
 export function permissionsForBuiltInRole(role: BuiltInRoleKey): PermissionId[] {
   if (role === "owner") return [...PERMISSION_IDS];
-  if (role === "administrator") {
-    return PERMISSION_IDS.filter((permission) => permission !== "workspace.transfer_ownership");
-  }
+  if (role === "administrator") return PERMISSION_IDS.filter(isCustomRolePermission);
   const permissions = role === "member" ? MEMBER_PERMISSIONS : VIEWER_PERMISSIONS;
   return PERMISSION_IDS.filter((permission) => permissions.has(permission));
 }
@@ -195,7 +204,7 @@ export function isRegisteredPermission(value: string): value is PermissionId {
 
 /** Reports whether a permission may be delegated through a custom role. */
 export function isCustomRolePermission(permission: PermissionId): boolean {
-  return permission !== "workspace.transfer_ownership";
+  return !OWNER_ONLY_PERMISSIONS.has(permission);
 }
 
 const roleNameSchema = z.string().min(1);
