@@ -19,8 +19,10 @@ import {
 
 const NOW = new Date("2026-03-20T12:00:00Z");
 let institutionId: string;
+const agentRuns: string[] = [];
 
 beforeEach(async () => {
+  agentRuns.length = 0;
   await resetLedger();
   institutionId = await seedConnectedInstitution();
 });
@@ -45,7 +47,11 @@ function deps(script: FakePlaidScript, sent: SyncMessage[] = []): BudgetDeps {
       environment: "sandbox",
       tokenEncryptionKey: env.TEST_TOKEN_ENCRYPTION_KEY,
     },
-    advisor: null,
+    advisor: {
+      model: "claude-test",
+      startRun: async ({ runPath }) => void agentRuns.push(runPath),
+      credential: async () => "claude-setup-token",
+    },
     enqueueSync: async (message) => void sent.push(message),
     verifyWebhook: createWebhookVerifier(),
     now: () => NOW,
@@ -150,6 +156,14 @@ describe("transactions sync", () => {
       "SELECT as_of_date, balance_cents FROM balance_snapshots"
     ).first();
     expect(snapshot).toEqual({ as_of_date: "2026-03-20", balance_cents: 123400 });
+  });
+
+  it("starts the categoriser after a sync that brought new rows, and only then", async () => {
+    await run({ pages: threePages() }).result;
+    expect(agentRuns).toEqual([expect.stringMatching(/^\/budget\/agent-runs\//)]);
+    await env.DB.prepare("UPDATE agent_runs SET status = 'done'").run();
+    await run({ pages: [page({ nextCursor: "c9" })] }).result;
+    expect(agentRuns).toHaveLength(1);
   });
 
   it("changes nothing when run again with no new data", async () => {

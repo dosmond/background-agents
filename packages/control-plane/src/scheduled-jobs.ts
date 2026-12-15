@@ -14,7 +14,11 @@
  * it needs no leader election.
  */
 
-import { createWeeklyBrief, enqueueAllInstitutions } from "@open-inspect/budget-advisor";
+import {
+  createWeeklyBrief,
+  enqueueAllInstitutions,
+  runAgentsJob,
+} from "@open-inspect/budget-advisor";
 import { checkAutofixQueueHealth } from "./autofix/queue-health";
 import {
   BUDGET_DAILY_SYNC_CRON,
@@ -96,6 +100,9 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
       if (!deps) return;
       const queued = await enqueueAllInstitutions(deps, "cron");
       log.info("Queued the daily Budget sync", { event: "budget.daily_sync", queued });
+      // Syncs start Budget's agents when they bring new rows; this catches runs that failed.
+      const agents = await runAgentsJob(deps);
+      log.info("Ran Budget's agents", { event: "budget.daily_agents", ...agents });
     },
   },
   {

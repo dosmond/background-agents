@@ -16,6 +16,7 @@
 
 import {
   ADVISOR_RUNNER_PATHS,
+  AGENT_RUNNER_PATHS,
   createBudgetApi,
   PLAID_WEBHOOK_PATH,
 } from "@open-inspect/budget-advisor";
@@ -46,7 +47,10 @@ const BUDGET_ROUTE = {
   cacheControl: "private, no-store",
 } as const;
 
-/** Routes that authenticate themselves: Plaid's signed webhook and the advisor runner's turn routes. */
+/**
+ * Routes that authenticate themselves: Plaid's signed webhook, and the runner's routes for an
+ * advisor turn or an agent run, which check that run's token.
+ */
 const SELF_AUTHENTICATED_ROUTE = {
   ...SCM_AGNOSTIC_HANDLER_AUTHENTICATED_ROUTE,
   authorization: NO_AUTHORIZATION,
@@ -55,6 +59,7 @@ const SELF_AUTHENTICATED_ROUTE = {
 const SELF_AUTHENTICATED_PATHS: ReadonlySet<string> = new Set([
   PLAID_WEBHOOK_PATH,
   ...ADVISOR_RUNNER_PATHS,
+  ...AGENT_RUNNER_PATHS,
 ]);
 
 const budgetApi = createBudgetApi();

@@ -50,6 +50,8 @@ function transaction(overrides: Partial<BudgetTransaction> = {}): BudgetTransact
     isPending: false,
     categoryId: "c1",
     categoryName: "Eating out",
+    categorySource: "plaid",
+    categoryReason: null,
     isTransfer: false,
     ...overrides,
   };

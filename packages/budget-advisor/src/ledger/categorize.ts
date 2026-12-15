@@ -4,7 +4,8 @@ import { ID_CHUNK_SIZE, chunk, newId, placeholders, type LedgerDatabase } from "
 /**
  * Sets category and source for every matched row the owner has not categorised by hand. The
  * first match wins: a saved rule for the merchant, then Plaid's detailed category, then Plaid's
- * primary category, then Uncategorised.
+ * primary category, then Uncategorised. A row the categoriser decided keeps its category unless
+ * a rule now covers its merchant: Plaid sending the row again must not undo Claude's choice.
  */
 const RECATEGORISE_SQL = `
   UPDATE transactions SET
@@ -20,8 +21,11 @@ const RECATEGORISE_SQL = `
       WHEN EXISTS (SELECT 1 FROM plaid_category_map m
         WHERE m.plaid_category IN (transactions.plaid_category, transactions.plaid_category_primary))
         THEN 'plaid'
-      ELSE 'none' END
-  WHERE category_source != 'manual'`;
+      ELSE 'none' END,
+    category_reason = NULL
+  WHERE category_source != 'manual'
+    AND (category_source != 'agent'
+      OR EXISTS (SELECT 1 FROM category_rules r WHERE r.merchant_key = transactions.merchant_key))`;
 
 /** Categorises the given transactions, skipping any the owner categorised by hand. */
 export async function categorize(
@@ -69,7 +73,10 @@ export async function setManualCategory(
   if (!row) return false;
 
   await db
-    .prepare("UPDATE transactions SET category_id = ?, category_source = 'manual' WHERE id = ?")
+    .prepare(
+      `UPDATE transactions SET category_id = ?, category_source = 'manual', category_reason = NULL
+       WHERE id = ?`
+    )
     .bind(categoryId, transactionId)
     .run();
   if (options.saveRule) await saveRule(db, row.merchant_key, categoryId, options.now);

@@ -57,10 +57,13 @@ export async function webhookSignature(
 
 /** A runner that records the turns it is given and answers nothing by itself. */
 export interface FakeAdvisor {
+  /** Advisor turns the runner was asked to answer. */
   started: Array<{ turnId: string; token: string }>;
+  /** Agent runs the runner was asked to work on. */
+  runs: Array<{ runId: string; token: string }>;
   /** What `credential()` returns. */
   credential: string | null;
-  /** Make `startTurn` throw. */
+  /** Make `startRun` throw. */
   failStart: boolean;
 }
 
@@ -69,6 +72,9 @@ export interface TestApp {
   advisor: FakeAdvisor;
   /** Messages the app put on the sync queue. */
   queued: SyncMessage[];
+  /** How many times the app queued the agents job. */
+  /** The dependencies the app runs with, for calling jobs directly. */
+  deps: BudgetDeps;
   /** A request to the API, as the host forwards it after its own sign-in check. */
   api(path: string, init?: RequestInit): Promise<Response>;
   /** A signed Plaid webhook. */
@@ -89,7 +95,12 @@ export interface TestAppOptions {
 export function testApp(script: FakePlaidScript = {}, options: TestAppOptions = {}): TestApp {
   const plaid = fakePlaid({ webhookKey: webhookPublicJwk, ...script });
   const queued: SyncMessage[] = [];
-  const advisor: FakeAdvisor = { started: [], credential: "claude-setup-token", failStart: false };
+  const advisor: FakeAdvisor = {
+    started: [],
+    runs: [],
+    credential: "claude-setup-token",
+    failStart: false,
+  };
   const deps: BudgetDeps = {
     db: env.DB,
     plaid: options.withoutPlaid
@@ -103,9 +114,13 @@ export function testApp(script: FakePlaidScript = {}, options: TestAppOptions = 
       ? null
       : {
           model: "claude-test",
-          async startTurn(turn) {
+          async startRun({ runPath, token }) {
             if (advisor.failStart) throw new Error("runner down");
-            advisor.started.push(turn);
+            const turn = /^\/budget\/advisor\/turns\/([^/]+)$/.exec(runPath);
+            const run = /^\/budget\/agent-runs\/([^/]+)$/.exec(runPath);
+            if (turn) advisor.started.push({ turnId: turn[1]!, token });
+            else if (run) advisor.runs.push({ runId: run[1]!, token });
+            else throw new Error(`Unexpected run path ${runPath}`);
           },
           async credential() {
             return advisor.credential;
@@ -130,6 +145,7 @@ export function testApp(script: FakePlaidScript = {}, options: TestAppOptions = 
     plaid,
     advisor,
     queued,
+    deps,
     api,
     async webhook(payload, options) {
       const body = typeof payload === "string" ? payload : JSON.stringify(payload);

@@ -31,12 +31,12 @@ describe("budgetAdvisorAccess", () => {
     const advisor = budgetAdvisorAccess(env(), DB, fetchImpl)!;
     expect(advisor.model).toBe(BUDGET_ADVISOR_MODEL);
 
-    await advisor.startTurn({ turnId: "turn-1", token: "turn-token" });
+    await advisor.startRun({ runPath: "/budget/advisor/turns/turn-1", token: "turn-token" });
 
     const [url, init] = fetchImpl.mock.calls[0]! as unknown as [string, RequestInit];
     expect(url).toBe("https://acme--open-inspect-api-start-budget-advisor-turn.modal.run");
     expect(JSON.parse(init.body as string)).toEqual({
-      turn_id: "turn-1",
+      run_path: "/budget/advisor/turns/turn-1",
       turn_token: "turn-token",
       api_base_url: "https://api.example.com",
     });
@@ -67,7 +67,7 @@ describe("budgetAdvisorAccess", () => {
       env({ MODAL_WORKSPACE: undefined, MODAL_API_URL: "http://127.0.0.1:9000/" }),
       DB,
       fetchImpl
-    )!.startTurn({ turnId: "t", token: "k" });
+    )!.startRun({ runPath: "/budget/advisor/turns/t", token: "k" });
     expect(fetchImpl.mock.calls[0]![0]).toBe("http://127.0.0.1:9000/api-start-budget-advisor-turn");
   });
 
@@ -77,6 +77,8 @@ describe("budgetAdvisorAccess", () => {
       DB,
       vi.fn(async () => new Response("no", { status: 503 }))
     )!;
-    await expect(advisor.startTurn({ turnId: "t", token: "k" })).rejects.toThrow("503");
+    await expect(
+      advisor.startRun({ runPath: "/budget/advisor/turns/t", token: "k" })
+    ).rejects.toThrow("503");
   });
 });

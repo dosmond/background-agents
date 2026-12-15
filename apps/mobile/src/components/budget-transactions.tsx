@@ -12,9 +12,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LedgerTransactionRow } from "@/components/budget-blocks";
 import { Icon } from "@/components/icons";
+import { RuleSuggestions } from "@/components/rule-suggestions";
 import { EmptyState, ErrorBanner, SectionHeader, SkeletonRows } from "@/components/ui";
 import { formatWholeCents, transactionSections } from "@/lib/budget";
-import { useBudgetTransactions } from "@/lib/hooks";
+import type { BudgetRuleSuggestion } from "@/lib/budget-types";
+import { useApi } from "@/lib/auth";
+import { useBudgetTransactions, useRuleSuggestions } from "@/lib/hooks";
 import { radius, spacing, type } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-context";
 
@@ -35,6 +38,13 @@ export function BudgetTransactions({ today }: { today: string }) {
   const { data, error, loading, refreshing, loadingMore, refresh, loadMore } =
     useBudgetTransactions(query);
   const sections = useMemo(() => transactionSections(data?.items ?? [], today), [data, today]);
+  const { api } = useApi();
+  const suggestions = useRuleSuggestions();
+  // A rule recategorises the merchant's transactions, so both lists load again after one.
+  const answerSuggestion = async (suggestion: BudgetRuleSuggestion, accept: boolean) => {
+    await (accept ? api.acceptRuleSuggestion : api.dismissRuleSuggestion)(suggestion.id);
+    await Promise.all([suggestions.refresh(), accept ? refresh() : undefined]);
+  };
 
   return (
     <View style={styles.screen}>
@@ -76,7 +86,20 @@ export function BudgetTransactions({ today }: { today: string }) {
           stickySectionHeadersEnabled
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+          ListHeaderComponent={
+            query ? undefined : (
+              <RuleSuggestions
+                suggestions={suggestions.data?.suggestions ?? []}
+                onAnswer={answerSuggestion}
+              />
+            )
+          }
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void Promise.all([refresh(), suggestions.refresh()])}
+            />
+          }
           onEndReached={() => void loadMore()}
           onEndReachedThreshold={0.5}
           contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xl }}

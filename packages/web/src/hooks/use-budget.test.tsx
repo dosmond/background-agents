@@ -96,6 +96,33 @@ describe("useBudgetTransactions", () => {
     expect(result.current.hasMore).toBe(false);
     expect(result.current.summary).toEqual({ count: 3, spentCents: 10, receivedCents: 0 });
   });
+
+  it("reloads every page after a Budget write", async () => {
+    let category = "Shopping";
+    mocks.fetcher.mockImplementation(async (path: string) => ({
+      ...(path.includes("cursor=")
+        ? page(["t-2"], null)
+        : page(["t-1"], "c-1", { count: 2, spentCents: 10, receivedCents: 0 })),
+      items: [{ id: path.includes("cursor=") ? "t-2" : "t-1", categoryName: category }],
+    }));
+    mocks.fetch.mockResolvedValue(Response.json({ ok: true }));
+    const { result } = renderHook(
+      () => ({ list: useBudgetTransactions({}), actions: useBudgetActions() }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.list.items).toHaveLength(1));
+    act(() => void result.current.list.loadMore());
+    await waitFor(() => expect(result.current.list.items).toHaveLength(2));
+
+    category = "Groceries";
+    await act(() => result.current.actions.acceptRuleSuggestion("s-1"));
+    await waitFor(() =>
+      expect(result.current.list.items.map((item) => item.categoryName)).toEqual([
+        "Groceries",
+        "Groceries",
+      ])
+    );
+  });
 });
 
 describe("useBudgetActions", () => {

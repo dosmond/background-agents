@@ -22,6 +22,7 @@ import { SEARCH_DEBOUNCE_MS } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { TransactionDetail } from "./transaction-detail";
 import { TransactionFilters } from "./transaction-filters";
+import { RuleSuggestions } from "./rule-suggestions";
 import { TransactionList } from "./transaction-list";
 
 /**
@@ -91,6 +92,7 @@ export function BudgetTransactions({ today }: { today: string }) {
           }
           today={today}
         />
+        <RuleSuggestions />
         {list.error ? (
           <ErrorBanner role="alert" className="mt-8">
             Transactions could not load. Refresh the page to try again.

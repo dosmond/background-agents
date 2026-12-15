@@ -7,7 +7,8 @@ export type AccountType = "depository" | "credit" | "loan" | "investment" | "oth
 export type InstitutionStatus = "ok" | "needs_repair" | "error" | "disconnected";
 export type SyncTrigger = "initial" | "webhook" | "cron" | "manual";
 export type SyncOutcome = "ok" | "needs_repair" | "error";
-export type CategorySource = "manual" | "rule" | "plaid" | "none";
+/** Who chose a transaction's category: the owner, a rule, the categoriser (Claude), Plaid, or nobody. */
+export type CategorySource = "manual" | "rule" | "agent" | "plaid" | "none";
 export type Stance = "protected" | "flexible" | "minimise";
 export type LinkKind = "bank" | "investment";
 
@@ -71,6 +72,8 @@ export interface ApiTransaction {
   categoryId: string;
   categoryName: string;
   categorySource: CategorySource;
+  /** The categoriser's reason, when `categorySource` is "agent". */
+  categoryReason: string | null;
   isTransfer: boolean;
   notes: string | null;
 }
@@ -125,6 +128,22 @@ export interface ApiRule {
   merchantKey: string;
   categoryId: string;
   categoryName: string;
+}
+
+/** "Always put this merchant in that category?", from agreeing choices for the merchant. */
+export interface ApiRuleSuggestion {
+  id: string;
+  merchantKey: string;
+  /** How the merchant appears on screen: Plaid's name for it, or the statement text. */
+  merchantName: string;
+  logoUrl: string | null;
+  categoryId: string;
+  categoryName: string;
+  transactionCount: number;
+}
+
+export interface RuleSuggestionsResponse {
+  suggestions: ApiRuleSuggestion[];
 }
 
 export interface ApiCategorySpending {

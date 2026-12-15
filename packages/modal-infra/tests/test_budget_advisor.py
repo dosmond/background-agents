@@ -83,7 +83,7 @@ class FakeBudget:
 async def _run(budget: FakeBudget, agent: Any, **kwargs: Any) -> str:
     return await run_turn(
         api_base_url=BASE,
-        turn_id="t1",
+        run_path="/budget/advisor/turns/t1",
         turn_token=TOKEN,
         agent=agent,
         transport=budget.transport,
@@ -172,7 +172,7 @@ async def test_stops_quietly_when_the_turn_closes_while_the_agent_works():
                 headers={"Authorization": "Bearer other"},
                 transport=budget.transport,
             ),
-            "t1",
+            "/budget/advisor/turns/t1",
         ).call_tool("get_spending", {})
     assert await _run(budget, agent) == "closed"
     assert budget.finished == []
@@ -211,7 +211,7 @@ def _context() -> TurnContext:
 
 
 def test_gives_the_agent_budgets_tools_and_nothing_else(tmp_path: Path):
-    api = TurnApi(httpx.AsyncClient(base_url=BASE), "t1")
+    api = TurnApi(httpx.AsyncClient(base_url=BASE), "/budget/advisor/turns/t1")
     options = build_options(_context(), api, tmp_path)
 
     assert options.tools == []
@@ -252,7 +252,11 @@ async def test_denies_every_tool_outside_budgets_server(tool_name: str, denied: 
 
 
 class TestStartEndpoint:
-    REQUEST: ClassVar[dict[str, str]] = {"turn_id": "t1", "turn_token": TOKEN, "api_base_url": BASE}
+    REQUEST: ClassVar[dict[str, str]] = {
+        "run_path": "/budget/agent-runs/r1",
+        "turn_token": TOKEN,
+        "api_base_url": BASE,
+    }
 
     @pytest.fixture
     def spawn(self, monkeypatch):
@@ -264,7 +268,33 @@ class TestStartEndpoint:
 
     async def test_spawns_the_runner_for_an_allowed_host(self, spawn):
         assert await functions.start_turn(dict(self.REQUEST), "Bearer x") == {"success": True}
-        spawn.assert_awaited_once_with(api_base_url=BASE, turn_id="t1", turn_token=TOKEN)
+        spawn.assert_awaited_once_with(
+            api_base_url=BASE, run_path="/budget/agent-runs/r1", turn_token=TOKEN
+        )
+
+    async def test_still_takes_an_advisor_turns_id(self, spawn):
+        request = {"turn_id": "t1", "turn_token": TOKEN, "api_base_url": BASE}
+        assert await functions.start_turn(request, "Bearer x") == {"success": True}
+        spawn.assert_awaited_once_with(
+            api_base_url=BASE, run_path="/budget/advisor/turns/t1", turn_token=TOKEN
+        )
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"run_path": "/budget/accounts"},
+            {"run_path": "/budget/agent-runs/r1/../../plaid"},
+            {"run_path": "https://evil.example.com/budget/agent-runs/r1"},
+            {"turn_id": "t1/../x"},
+            {},
+        ],
+    )
+    async def test_refuses_any_other_path(self, spawn, body: dict[str, str]):
+        request = {"turn_token": TOKEN, "api_base_url": BASE, **body}
+        with pytest.raises(HTTPException) as error:
+            await functions.start_turn(request, "Bearer x")
+        assert error.value.status_code == 400
+        spawn.assert_not_awaited()
 
     @pytest.mark.parametrize(
         "url", ["https://evil.example.com", "http://cp.example.com", "file:///etc/passwd"]
@@ -277,7 +307,9 @@ class TestStartEndpoint:
 
     async def test_refuses_a_request_missing_the_token(self, spawn):
         with pytest.raises(HTTPException) as error:
-            await functions.start_turn({"turn_id": "t1", "api_base_url": BASE}, "Bearer x")
+            await functions.start_turn(
+                {"run_path": "/budget/agent-runs/r1", "api_base_url": BASE}, "Bearer x"
+            )
         assert error.value.status_code == 400
         spawn.assert_not_awaited()
 

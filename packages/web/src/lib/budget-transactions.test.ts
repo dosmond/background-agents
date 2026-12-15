@@ -27,6 +27,7 @@ function transaction(overrides: Partial<ApiTransaction>): ApiTransaction {
     categoryId: "cat-groceries",
     categoryName: "Groceries",
     categorySource: "plaid",
+    categoryReason: null,
     isTransfer: false,
     notes: null,
     ...overrides,

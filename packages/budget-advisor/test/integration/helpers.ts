@@ -12,6 +12,8 @@ const seededCategoryIds = (
 export async function resetLedger(): Promise<void> {
   const placeholders = seededCategoryIds.map(() => "?").join(", ");
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM rule_suggestions"),
+    env.DB.prepare("DELETE FROM agent_runs"),
     env.DB.prepare("DELETE FROM advisor_chats"),
     env.DB.prepare("DELETE FROM sync_runs"),
     env.DB.prepare("DELETE FROM liabilities"),
@@ -88,7 +90,9 @@ export interface SeedTransaction {
   plaidCategory: string | null;
   plaidCategoryPrimary: string | null;
   categoryId: string;
-  categorySource: "manual" | "rule" | "plaid" | "none";
+  categorySource: "manual" | "rule" | "agent" | "plaid" | "none";
+  categoryReason: string | null;
+  plaidCategoryConfidence: string | null;
   transferGroupId: string | null;
   notes: string | null;
 }
@@ -103,8 +107,9 @@ export async function seedTransaction(
   await env.DB.prepare(
     `INSERT INTO transactions (id, account_id, plaid_transaction_id, posted_date, amount_cents,
        merchant_name, description, merchant_key, is_pending, plaid_category, plaid_category_primary,
-       category_id, category_source, transfer_group_id, notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       category_id, category_source, transfer_group_id, notes, category_reason,
+       plaid_category_confidence)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -121,7 +126,9 @@ export async function seedTransaction(
       overrides.categoryId ?? "uncategorised",
       overrides.categorySource ?? "none",
       overrides.transferGroupId ?? null,
-      overrides.notes ?? null
+      overrides.notes ?? null,
+      overrides.categoryReason ?? null,
+      overrides.plaidCategoryConfidence ?? null
     )
     .run();
   return id;

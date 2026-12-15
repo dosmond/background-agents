@@ -1,8 +1,9 @@
 /**
  * The Budget advisor's runner, as this deployment provides it: a Modal function that runs Claude
  * through the Agent SDK on the owner's subscription with no tools but the ledger's
- * (packages/modal-infra/src/budget_advisor). The control plane only starts it; the runner then
- * calls Budget's turn routes, which check the turn's token, for everything else.
+ * (packages/modal-infra/src/budget_advisor). The control plane only starts it, for an advisor turn
+ * or a run of Budget's agents; the runner then calls that run's routes, which check its token,
+ * for everything else.
  */
 
 import type { AdvisorAccess } from "@open-inspect/budget-advisor";
@@ -20,13 +21,16 @@ import type { SqlDatabase } from "../db/sql-database";
 import { modalEndpointUrl } from "../sandbox/client";
 import type { Env } from "../types";
 
-/** The model the advisor asks for. */
+/** The model the advisor's chat asks for. Budget's own agents name theirs per run. */
 export const BUDGET_ADVISOR_MODEL = "claude-opus-5-5";
 
-/** Modal's name for the endpoint that starts a turn (modal-infra `api_start_budget_advisor_turn`). */
+/**
+ * Modal's name for the endpoint that starts a run of the runner, an advisor turn or one of
+ * Budget's agents (modal-infra `api_start_budget_advisor_turn`).
+ */
 export const START_TURN_FUNCTION = "api-start-budget-advisor-turn";
 
-/** How long the control plane waits for the runner to accept a turn. */
+/** How long the control plane waits for the runner to accept a run. */
 const START_TURN_TIMEOUT_MS = 30_000;
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -49,7 +53,7 @@ export function budgetAdvisorAccess(
   );
   return {
     model: BUDGET_ADVISOR_MODEL,
-    async startTurn({ turnId, token }) {
+    async startRun({ runPath, token }) {
       const response = await fetchImpl(url, {
         method: "POST",
         headers: {
@@ -57,7 +61,7 @@ export function budgetAdvisorAccess(
           Authorization: `Bearer ${await generateInternalToken(secret)}`,
         },
         body: JSON.stringify({
-          turn_id: turnId,
+          run_path: runPath,
           turn_token: token,
           api_base_url: new URL(workerUrl).origin,
         }),

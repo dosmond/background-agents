@@ -114,6 +114,8 @@ export function budgetSeedStatements(now = new Date()) {
 
   // Children before parents, so the foreign keys allow each delete.
   const sql = [
+    "rule_suggestions",
+    "agent_runs",
     "advisor_blocks",
     "advisor_steps",
     "advisor_turns",
@@ -149,8 +151,8 @@ export function budgetSeedStatements(now = new Date()) {
     sequence += 1;
     const id = `demo-txn-${sequence}`;
     sql.push(
-      `INSERT INTO transactions (id, account_id, plaid_transaction_id, posted_date, amount_cents, merchant_name, description, merchant_key, is_pending, category_id, category_source, transfer_group_id, logo_url)
-       VALUES (${quote(id)}, ${quote(accountId)}, ${quote(`plaid-${id}`)}, ${quote(iso(date))}, ${amountCents}, ${quote(merchant)}, ${quote(`${merchant.toUpperCase()} ${between(1000, 9999)}`)}, ${quote(merchant.toLowerCase())}, ${extra.pending ? 1 : 0}, ${quote(categoryId)}, ${quote(categoryId === "uncategorised" ? "none" : "plaid")}, ${quote(extra.transferGroup ?? null)}, ${quote(logos[merchant] ?? null)});`
+      `INSERT INTO transactions (id, account_id, plaid_transaction_id, posted_date, amount_cents, merchant_name, description, merchant_key, is_pending, category_id, category_source, category_reason, agent_reviewed, transfer_group_id, logo_url)
+       VALUES (${quote(id)}, ${quote(accountId)}, ${quote(`plaid-${id}`)}, ${quote(iso(date))}, ${amountCents}, ${quote(merchant)}, ${quote(`${merchant.toUpperCase()} ${between(1000, 9999)}`)}, ${quote(merchant.toLowerCase())}, ${extra.pending ? 1 : 0}, ${quote(categoryId)}, ${quote(extra.claudeReason ? "agent" : categoryId === "uncategorised" ? "none" : "plaid")}, ${quote(extra.claudeReason ?? null)}, ${extra.claudeReason ? 1 : 0}, ${quote(extra.transferGroup ?? null)}, ${quote(logos[merchant] ?? null)});`
     );
   }
 
@@ -191,6 +193,22 @@ export function budgetSeedStatements(now = new Date()) {
     }
   }
   transaction(today, "demo-credit", -1840, "Daily Grind Coffee", "dining", { pending: true });
+
+  // Rows the categoriser filled in, and the rule Budget suggests from them.
+  for (const monthsAgo of [0, 1, 2]) {
+    transaction(
+      new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - monthsAgo, 3)),
+      "demo-credit",
+      -between(2500, 6500),
+      "Paws and Whiskers",
+      "shopping",
+      { claudeReason: "Paws and Whiskers is a pet supply shop." }
+    );
+  }
+  sql.push(
+    `INSERT INTO rule_suggestions (id, merchant_key, category_id, transaction_count, status, created_at)
+     VALUES ('demo-suggestion-1', 'paws and whiskers', 'shopping', 3, 'open', ${quote(today.toISOString())});`
+  );
 
   // A balance for each account every week, drifting towards today's balance.
   const totalDays = Math.round((today.getTime() - start.getTime()) / DAY_MS);

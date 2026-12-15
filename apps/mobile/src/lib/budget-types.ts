@@ -38,7 +38,26 @@ export interface BudgetTransaction {
   isPending: boolean;
   categoryId: string;
   categoryName: string;
+  /** Who chose the category: "agent" is Budget's categoriser, Claude. */
+  categorySource: "plaid" | "rule" | "manual" | "agent" | "none";
+  /** Claude's reason, when `categorySource` is "agent". */
+  categoryReason: string | null;
   isTransfer: boolean;
+}
+
+/** A rule Budget suggests: a merchant whose transactions keep going to one category. */
+export interface BudgetRuleSuggestion {
+  id: string;
+  merchantKey: string;
+  merchantName: string;
+  logoUrl: string | null;
+  categoryId: string;
+  categoryName: string;
+  transactionCount: number;
+}
+
+export interface RuleSuggestionsResponse {
+  suggestions: BudgetRuleSuggestion[];
 }
 
 export interface TransactionSummary {

@@ -33,13 +33,14 @@ export interface PlaidAccess {
  */
 export interface AdvisorAccess {
   /**
-   * Asks the runner to answer a turn. Resolves once the runner has accepted it; the answer comes
-   * back later through the turn's routes, authenticated with `token`.
+   * Asks the runner to work on an advisor turn or an agent run. `runPath` is the run's base path
+   * (`/budget/advisor/turns/:id` or `/budget/agent-runs/:id`), whose routes the runner calls
+   * back with `token`. Resolves once the runner has accepted the run.
    */
-  startTurn(turn: { turnId: string; token: string }): Promise<void>;
+  startRun(run: { runPath: string; token: string }): Promise<void>;
   /** The owner's Claude subscription token, or null when there is none to use. */
   credential(): Promise<string | null>;
-  /** The Claude model the runner asks for. */
+  /** The Claude model the advisor's chat asks for. Agent runs name their own. */
   model: string;
 }
 

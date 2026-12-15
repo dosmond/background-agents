@@ -33,6 +33,9 @@ const state = vi.hoisted(() => ({
   detail: undefined as unknown,
   detailIds: [] as unknown[],
   updateTransaction: vi.fn(),
+  suggestions: [] as unknown[],
+  acceptRuleSuggestion: vi.fn(),
+  dismissRuleSuggestion: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -106,7 +109,12 @@ vi.mock("@/hooks/use-budget", async (importOriginal) => ({
     },
   }),
   useBudgetMonth: () => ({ data: { uncategorised: { count: 2, spentCents: 1520 } } }),
-  useBudgetActions: () => ({ updateTransaction: state.updateTransaction }),
+  useBudgetRuleSuggestions: () => ({ data: { suggestions: state.suggestions } }),
+  useBudgetActions: () => ({
+    updateTransaction: state.updateTransaction,
+    acceptRuleSuggestion: state.acceptRuleSuggestion,
+    dismissRuleSuggestion: state.dismissRuleSuggestion,
+  }),
 }));
 
 const TODAY = "2026-12-14";
@@ -125,6 +133,7 @@ const GROCER: ApiTransaction = {
   categoryId: "cat-dining",
   categoryName: "Dining and drinks",
   categorySource: "plaid",
+  categoryReason: null,
   isTransfer: false,
   notes: null,
 };
@@ -157,6 +166,9 @@ beforeEach(() => {
   state.detailIds = [];
   state.items = [GROCER];
   state.detail = GROCER_DETAIL;
+  state.suggestions = [];
+  state.acceptRuleSuggestion.mockReset().mockResolvedValue({ ok: true });
+  state.dismissRuleSuggestion.mockReset().mockResolvedValue({ ok: true });
 });
 afterEach(() => {
   cleanup();
@@ -286,5 +298,58 @@ describe("BudgetTransactions", () => {
     await user.click(panel.getByRole("switch", { name: "Transfer between my accounts" }));
     await user.click(panel.getByRole("button", { name: "Save changes" }));
     expect(await panel.findByRole("alert")).toHaveTextContent("That category does not exist");
+  });
+
+  it("marks a category Claude chose, and gives its reason in the detail", () => {
+    const byClaude: ApiTransaction = {
+      ...GROCER,
+      categoryId: "cat-groceries",
+      categoryName: "Groceries",
+      categorySource: "agent",
+      categoryReason: "Green Grocer is a grocery store.",
+    };
+    state.items = [byClaude];
+    state.detail = { ...GROCER_DETAIL, transaction: byClaude };
+    renderPage("open=tx-grocer");
+
+    const table = within(screen.getByRole("table"));
+    expect(table.getAllByText("Claude")[0]).toHaveAttribute(
+      "title",
+      "Green Grocer is a grocery store."
+    );
+    expect(detailPanel().getByText("Green Grocer is a grocery store.")).toBeInTheDocument();
+  });
+
+  it("shows no marker for a category from Plaid, a rule or the owner", () => {
+    renderPage("open=tx-grocer");
+    expect(screen.queryByText("Claude")).not.toBeInTheDocument();
+  });
+
+  it("offers suggested rules to add or dismiss", async () => {
+    const user = userEvent.setup();
+    state.suggestions = [
+      {
+        id: "sug-1",
+        merchantKey: "green grocer",
+        merchantName: "Green Grocer",
+        logoUrl: null,
+        categoryId: "cat-groceries",
+        categoryName: "Groceries",
+        transactionCount: 4,
+      },
+    ];
+    renderPage();
+    const section = within(screen.getByRole("region", { name: "Suggested rules" }));
+    expect(section.getByText(/You or Claude put its last 4 there/)).toBeInTheDocument();
+
+    await user.click(section.getByRole("button", { name: "Add the rule for Green Grocer" }));
+    expect(state.acceptRuleSuggestion).toHaveBeenCalledWith("sug-1");
+    await user.click(section.getByRole("button", { name: "Dismiss the rule for Green Grocer" }));
+    expect(state.dismissRuleSuggestion).toHaveBeenCalledWith("sug-1");
+  });
+
+  it("shows no suggestions section when there are none", () => {
+    renderPage();
+    expect(screen.queryByRole("region", { name: "Suggested rules" })).not.toBeInTheDocument();
   });
 });

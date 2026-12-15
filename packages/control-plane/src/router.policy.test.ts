@@ -64,13 +64,16 @@ describe("route policy table", () => {
 
   it("keeps Budget to the Owner and their chosen tokens, except routes that check their own credential", () => {
     const budget = routes.filter((route) => route.path.startsWith("/budget/"));
-    expect(budget).toHaveLength(28);
-    // Plaid signs its webhook; the advisor runner holds a token for one open turn.
+    expect(budget).toHaveLength(34);
+    // Plaid signs its webhook; the runner holds a token for one open turn or agent run.
     const open = new Set([
       "POST /budget/webhooks/plaid",
       "GET /budget/advisor/turns/:id/context",
       "POST /budget/advisor/turns/:id/tools/:name",
       "POST /budget/advisor/turns/:id/finish",
+      "GET /budget/agent-runs/:id/context",
+      "POST /budget/agent-runs/:id/tools/:name",
+      "POST /budget/agent-runs/:id/finish",
     ]);
     for (const route of budget) {
       if (open.has(`${route.method} ${route.path}`)) {
@@ -94,11 +97,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(339);
+    expect(routes).toHaveLength(345);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(264);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(339);
+    expect(new Set(paths).size).toBe(270);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(345);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",

@@ -143,6 +143,10 @@ is the first. Each internal app:
   (`packages/modal-infra/src/budget_advisor/`) with no built-in tools: only Budget's read-only
   ledger tools, served back through the control plane with a per-turn token. A weekly brief starts
   each Monday from `SCHEDULED_JOBS`.
+- Budget's own agents use the same runner as agent runs (`/budget/agent-runs/:id`), each kind naming
+  its model: the categoriser (Haiku) fills in categories Plaid left empty or was unsure of after
+  each sync, never overriding a rule or the owner's choice. Budget then suggests a rule when a
+  merchant keeps landing in one category.
 
 The local preview runs Budget on made-up data (`packages/budget-advisor/scripts/seed.mjs`) without
 Plaid.

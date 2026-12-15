@@ -159,6 +159,11 @@ describe("SCHEDULED_JOBS", () => {
       [{ kind: "budget.sync", payload: { institutionId: "inst-1", trigger: "cron" } }],
       [{ kind: "budget.sync", payload: { institutionId: "inst-2", trigger: "cron" } }],
     ]);
+    // Without the advisor's runner, Budget's agents have nothing to start.
+    expect(deps.log.info).toHaveBeenCalledWith("Ran Budget's agents", {
+      event: "budget.daily_agents",
+      categorise: "unavailable",
+    });
   });
 
   it("does nothing for Budget on a deployment without it", async () => {

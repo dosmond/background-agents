@@ -8,6 +8,7 @@ import {
 } from "@/lib/budget-transactions";
 import { cn } from "@/lib/utils";
 import { MerchantLogo } from "../merchant-logo";
+import { ClaudeMarker } from "./claude-marker";
 
 /** The transactions a day at a time, each day with what it adds up to. */
 export function TransactionList({
@@ -54,6 +55,7 @@ export function TransactionList({
                 const uncategorised = isUncategorised(transaction);
                 const category = transactionCategory(transaction);
                 const open = transaction.id === openId;
+                const byClaude = transaction.categorySource === "agent";
                 return (
                   <tr
                     key={transaction.id}
@@ -86,6 +88,12 @@ export function TransactionList({
                                 {uncategorised ? "Uncategorised" : category}
                               </span>
                             </span>
+                            {byClaude ? (
+                              <ClaudeMarker
+                                reason={transaction.categoryReason}
+                                className="sm:hidden"
+                              />
+                            ) : null}
                             {transaction.isPending ? (
                               <span className="inline-flex items-center rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                                 Pending
@@ -101,7 +109,10 @@ export function TransactionList({
                         uncategorised ? "font-medium text-foreground" : "text-muted-foreground"
                       )}
                     >
-                      {category}
+                      <span className="inline-flex items-center gap-2">
+                        {category}
+                        {byClaude ? <ClaudeMarker reason={transaction.categoryReason} /> : null}
+                      </span>
                     </td>
                     <td className="py-3 pr-3 text-right align-top whitespace-nowrap text-foreground tabular-nums">
                       {formatSignedCents(transaction.amountCents)}

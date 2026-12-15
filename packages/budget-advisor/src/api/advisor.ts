@@ -75,7 +75,7 @@ function titleFrom(text: string): string {
 async function startTurn(deps: BudgetDeps, turn: { turnId: string; token: string }): Promise<void> {
   const advisor = requireAdvisor(deps);
   try {
-    await advisor.startTurn(turn);
+    await advisor.startRun({ runPath: `/budget/advisor/turns/${turn.turnId}`, token: turn.token });
   } catch (error) {
     await finishTurn(deps.db, turn.turnId, { errorCode: "runner_unavailable" }, deps.now());
     console.log(

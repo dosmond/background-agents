@@ -1,3 +1,4 @@
+import { runAgentsJob } from "../agents/jobs";
 import {
   INVESTMENT_RESYNC_OVERLAP_DAYS,
   MAX_PAGINATION_RESTARTS,
@@ -84,6 +85,21 @@ async function fetchAllChanges(
       }
       throw error;
     }
+  }
+}
+
+/** Starts Budget's agents for new rows. Their failure must not fail a sync that has finished. */
+async function startAgents(deps: BudgetDeps, institutionId: string): Promise<void> {
+  try {
+    await runAgentsJob(deps);
+  } catch (error) {
+    console.log(
+      JSON.stringify({
+        event: "sync.agents_not_started",
+        institutionId,
+        name: error instanceof Error ? error.name : "unknown",
+      })
+    );
   }
 }
 
@@ -221,6 +237,7 @@ export async function syncInstitution(
     if (nextCursor) await saveCursor(db, institutionId, nextCursor);
     await markSynced(db, institutionId, deps.now());
     await finishSyncRun(db, runId, { outcome: "ok", ...counts, now: deps.now() });
+    if (counts.added + counts.modified > 0) await startAgents(deps, institutionId);
     console.log(
       JSON.stringify({
         event: "sync.ok",

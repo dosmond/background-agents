@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import useSWRInfinite from "swr/infinite";
 import type {
@@ -12,6 +12,7 @@ import type {
   InstitutionsResponse,
   LinkKind,
   MonthOverviewResponse,
+  RuleSuggestionsResponse,
   TransactionDetailResponse,
   TransactionPatch,
   TransactionsResponse,
@@ -69,6 +70,11 @@ export function useBudgetNetWorth(from: string, to: string) {
 
 export function useBudgetCategories() {
   return useBudgetResource<{ categories: ApiCategory[] }>(`${BUDGET_API}/categories`);
+}
+
+/** Rules Budget suggests from what the owner and the categoriser keep choosing for a merchant. */
+export function useBudgetRuleSuggestions() {
+  return useBudgetResource<RuleSuggestionsResponse>(`${BUDGET_API}/rule-suggestions`);
 }
 
 export function useBudgetTransaction(id: string | null) {
@@ -129,10 +135,16 @@ export function budgetTransactionsPath(
   })}`;
 }
 
+/**
+ * Reloads every page of each transaction list on screen. SWR's filtered `mutate` skips infinite
+ * lists, so a Budget write reaches them through their own `mutate`, which refetches all pages.
+ */
+const transactionListReloads = new Set<() => Promise<unknown>>();
+
 /** Newest first, a page at a time; `loadMore` asks for the page before the last one loaded. */
 export function useBudgetTransactions(filters: TransactionFilters, limit?: number) {
   const { allowed } = useBudgetAccess();
-  const { data, error, isLoading, isValidating, size, setSize } =
+  const { data, error, isLoading, isValidating, size, setSize, mutate } =
     useSWRInfinite<TransactionsResponse>(
       (index, previous: TransactionsResponse | null) => {
         if (!allowed) return null;
@@ -142,6 +154,11 @@ export function useBudgetTransactions(filters: TransactionFilters, limit?: numbe
       },
       { revalidateFirstPage: false }
     );
+  useEffect(() => {
+    const reload = () => mutate();
+    transactionListReloads.add(reload);
+    return () => void transactionListReloads.delete(reload);
+  }, [mutate]);
   const pages = data ?? [];
   const last = pages[pages.length - 1];
   return {
@@ -193,7 +210,11 @@ function isBudgetKey(key: unknown): boolean {
 /** Budget's writes. Each one refreshes Budget's reads once it succeeds. */
 export function useBudgetActions() {
   const { mutate } = useSWRConfig();
-  const refresh = useCallback(() => mutate(isBudgetKey), [mutate]);
+  const refresh = useCallback(
+    () =>
+      Promise.all([mutate(isBudgetKey), ...[...transactionListReloads].map((reload) => reload())]),
+    [mutate]
+  );
   const write = useCallback(
     async <T>(path: BrowserApiPath, method: string, body?: unknown): Promise<T> => {
       const result = await budgetWrite<T>(path, method, body);
@@ -206,6 +227,18 @@ export function useBudgetActions() {
   return {
     updateTransaction: (id: string, patch: TransactionPatch) =>
       write<{ ok: true }>(`${BUDGET_API}/transactions/${encodeURIComponent(id)}`, "PATCH", patch),
+    /** Saves a suggested rule, which recategorises the merchant's other transactions. */
+    acceptRuleSuggestion: (id: string) =>
+      write<{ ok: true }>(
+        `${BUDGET_API}/rule-suggestions/${encodeURIComponent(id)}/accept`,
+        "POST"
+      ),
+    /** Drops a suggestion; the same merchant and category is not suggested again. */
+    dismissRuleSuggestion: (id: string) =>
+      write<{ ok: true }>(
+        `${BUDGET_API}/rule-suggestions/${encodeURIComponent(id)}/dismiss`,
+        "POST"
+      ),
     setAccountHidden: (id: string, isHidden: boolean) =>
       write<{ ok: true }>(`${BUDGET_API}/accounts/${encodeURIComponent(id)}`, "PATCH", {
         isHidden,
