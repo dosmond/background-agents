@@ -125,6 +125,10 @@ export async function syncInstitution(
     );
     const today = toIsoDate(deps.now());
     const item = await plaid.client.getItem(accessToken);
+    // The transactions feed lists only the accounts its changes belong to. Without this, an
+    // account with nothing new keeps a stale balance, and an Item whose history Plaid has not
+    // loaded yet shows no accounts at all.
+    await upsertAccounts(db, institutionId, await plaid.client.getAccounts(accessToken));
     const fullRun = trigger !== "webhook";
     const touchedDates: Array<string | null> = [];
     let nextCursor: string | null = null;
