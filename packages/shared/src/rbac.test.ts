@@ -12,6 +12,7 @@ import {
   resolveScopedPermission,
   replaceMemberRoleInputSchema,
   replaceMemberStatusInputSchema,
+  roleSummarySchema,
   roleReferenceSchema,
 } from "./rbac";
 
@@ -183,6 +184,34 @@ describe("RBAC registry", () => {
   it("reserves personal profile management for Member and above", () => {
     expect(permissionsForBuiltInRole("member")).toContain("skill_profiles.manage_own");
     expect(permissionsForBuiltInRole("viewer")).not.toContain("skill_profiles.manage_own");
+  });
+
+  it("drops permission ids this build does not know from responses", () => {
+    const role = { id: "role_builtin_owner", key: "owner", name: "Owner" };
+    expect(
+      effectiveAuthorizationSchema.parse({
+        userId: "11111111111111111111111111111111",
+        suspendedAt: null,
+        role,
+        permissions: ["analytics.read", "future.permission"],
+      }).permissions
+    ).toEqual(["analytics.read"]);
+    expect(
+      roleSummarySchema.parse({
+        ...role,
+        description: null,
+        permissions: ["future.permission", "analytics.read"],
+        assignmentCount: 1,
+      }).permissions
+    ).toEqual(["analytics.read"]);
+    expect(() =>
+      effectiveAuthorizationSchema.parse({
+        userId: "11111111111111111111111111111111",
+        suspendedAt: null,
+        role,
+        permissions: ["analytics.read", 7],
+      })
+    ).toThrow();
   });
 
   it("requires an assigned role and uses suspension timestamps in public contracts", () => {

@@ -167,6 +167,14 @@ const MEMBER_PERMISSIONS = new Set<PermissionId>([
 
 /** Validates permission identifiers at API and storage boundaries. */
 export const permissionIdSchema = z.enum(PERMISSION_IDS);
+/**
+ * Reads the permissions a response grants, dropping ids this build does not
+ * know. A server one release ahead may already grant a permission the client
+ * was built without; the client cannot act on it, and must not fail over it.
+ */
+const grantedPermissionsSchema = z
+  .array(z.string())
+  .transform((permissions) => permissions.filter(isRegisteredPermission));
 /** Validates keys for system-defined roles. */
 export const builtInRoleKeySchema = z.enum(BUILT_IN_ROLE_KEYS);
 
@@ -231,7 +239,7 @@ export const roleSummarySchema = z
   .object({
     ...roleReferenceShape,
     description: z.string().nullable(),
-    permissions: z.array(permissionIdSchema),
+    permissions: grantedPermissionsSchema,
     assignmentCount: z.number().int().nonnegative(),
   })
   .strict()
@@ -243,7 +251,7 @@ export const effectiveAuthorizationSchema = z
     userId: z.string().refine(isCanonicalUserId, "Invalid canonical user ID"),
     suspendedAt: z.number().int().nonnegative().nullable(),
     role: roleReferenceSchema,
-    permissions: z.array(permissionIdSchema),
+    permissions: grantedPermissionsSchema,
   })
   .strict();
 

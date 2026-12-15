@@ -52,6 +52,18 @@ beforeEach(() => {
 });
 
 describe("useCurrentUserAuthorization", () => {
+  it("ignores a permission this build does not know", async () => {
+    vi.mocked(browserApiFetch).mockResolvedValueOnce(
+      jsonResponse({ ...AUTHORIZATION, permissions: ["repositories.read", "future.permission"] })
+    );
+    const { result } = renderHarness();
+
+    await waitFor(() => expect(result.current.authorization.authorization).not.toBeNull());
+    expect(result.current.authorization.error).toBeUndefined();
+    expect(result.current.authorization.authorization?.permissions).toEqual(["repositories.read"]);
+    expect(result.current.authorization.hasPermission("repositories.read")).toBe(true);
+  });
+
   it("keeps the cached grant when a revalidation fails with a server error", async () => {
     vi.mocked(browserApiFetch).mockResolvedValueOnce(jsonResponse(AUTHORIZATION));
     const { result } = renderHarness();
