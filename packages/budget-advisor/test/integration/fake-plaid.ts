@@ -18,7 +18,7 @@ export interface FakePlaidScript {
   holdings?: HoldingsResult | Error;
   investmentPages?: InvestmentTransactionsPage[];
   liabilities?: PlaidLiability[] | Error;
-  linkToken?: string;
+  linkToken?: string | Error;
   exchange?: { accessToken: string; itemId: string } | Error;
   removeItem?: Error;
   webhookKey?: JWK;
@@ -65,7 +65,7 @@ export function fakePlaid(script: FakePlaidScript = {}): FakePlaid {
   const client: PlaidClient = {
     async createLinkToken(request) {
       record("createLinkToken", request);
-      return script.linkToken ?? "link-token";
+      return unwrap(script.linkToken ?? "link-token");
     },
     async exchangePublicToken(publicToken) {
       record("exchangePublicToken", publicToken);

@@ -12,6 +12,9 @@ import { DuplicateCategoryError, UnknownCategoryError } from "./ledger/categoriz
 import { InvalidCursorError } from "./ledger/transactions";
 import { PlaidError } from "./plaid/errors";
 
+/** The most of a Plaid error message that is logged. */
+const PLAID_ERROR_MESSAGE_LOG_LIMIT = 300;
+
 /**
  * Budget's HTTP API, with every path under `/budget`. It does no authentication: the host
  * registers each of `app.routes` behind its own sign-in and permission check and forwards the
@@ -48,8 +51,15 @@ export function createBudgetApi(): App {
       return c.json({ error: error.message, code: "plaid_not_configured" }, 503);
     }
     if (error instanceof PlaidError) {
+      // Plaid's own explanation, such as which field it refused. It describes the request, not
+      // the ledger, so it is safe to log; it is cut short in case Plaid ever says more.
       console.log(
-        JSON.stringify({ event: "budget.plaid_error", path: c.req.path, code: error.errorCode })
+        JSON.stringify({
+          event: "budget.plaid_error",
+          path: c.req.path,
+          code: error.errorCode,
+          message: error.message.slice(0, PLAID_ERROR_MESSAGE_LOG_LIMIT),
+        })
       );
       return c.json({ error: "Plaid could not complete the request", code: error.errorCode }, 502);
     }
