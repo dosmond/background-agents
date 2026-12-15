@@ -195,6 +195,7 @@ export function Chip({
   disabled,
   onPress,
   trailing,
+  accessibilityLabel,
 }: {
   label: string;
   icon?: IconName;
@@ -203,12 +204,15 @@ export function Chip({
   onPress(): void;
   /** Extra content after the label, such as diff counts. */
   trailing?: ReactNode;
+  /** What a screen reader says instead of the label, when the label alone is too terse. */
+  accessibilityLabel?: string;
 }) {
   const colors = useColors();
   const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected, disabled }}
       onPress={() => {
         haptics.select();
