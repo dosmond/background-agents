@@ -64,7 +64,7 @@ describe("route policy table", () => {
 
   it("keeps Budget to the Owner's own sign-in, except Plaid's signed webhook", () => {
     const budget = routes.filter((route) => route.path.startsWith("/budget/"));
-    expect(budget).toHaveLength(19);
+    expect(budget).toHaveLength(20);
     for (const route of budget) {
       if (route.path === "/budget/webhooks/plaid") {
         expect(route).toMatchObject({
@@ -87,11 +87,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(329);
+    expect(routes).toHaveLength(330);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(256);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(329);
+    expect(new Set(paths).size).toBe(257);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(330);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",

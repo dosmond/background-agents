@@ -3,6 +3,7 @@ import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import { createBudgetApi } from "../../../src/app";
 import type { BudgetDeps, SyncMessage } from "../../../src/deps";
 import { createWebhookVerifier } from "../../../src/plaid-webhook";
+import type { PlaidEnvironment } from "../../../src/plaid/client";
 import { fakePlaid, type FakePlaid, type FakePlaidScript } from "../fake-plaid";
 
 export const NOW = new Date("2026-03-20T12:00:00Z");
@@ -67,6 +68,8 @@ export interface TestApp {
 export interface TestAppOptions {
   /** Run as a host with no Plaid settings. */
   withoutPlaid?: boolean;
+  /** Defaults to the sandbox. */
+  plaidEnvironment?: PlaidEnvironment;
 }
 
 export function testApp(script: FakePlaidScript = {}, options: TestAppOptions = {}): TestApp {
@@ -76,7 +79,11 @@ export function testApp(script: FakePlaidScript = {}, options: TestAppOptions = 
     db: env.DB,
     plaid: options.withoutPlaid
       ? null
-      : { client: plaid.client, tokenEncryptionKey: env.TEST_TOKEN_ENCRYPTION_KEY },
+      : {
+          client: plaid.client,
+          environment: options.plaidEnvironment ?? "sandbox",
+          tokenEncryptionKey: env.TEST_TOKEN_ENCRYPTION_KEY,
+        },
     async enqueueSync(message) {
       queued.push(message);
     },

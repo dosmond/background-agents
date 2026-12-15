@@ -70,6 +70,7 @@ export function registerInstitutionRoutes(app: App): void {
       }),
       slotsUsed: institutions.length,
       slotLimit: PLAID_TRIAL_ITEM_LIMIT,
+      plaidEnvironment: c.env.plaid?.environment ?? null,
     };
     return c.json(response);
   });
@@ -83,6 +84,27 @@ export function registerInstitutionRoutes(app: App): void {
     requirePlaid(c.env);
     await c.env.enqueueSync({ institutionId: institution.id, trigger: "manual" });
     return c.json({ ok: true }, 202);
+  });
+
+  /**
+   * Sandbox only: makes Plaid treat the institution's sign-in as expired, so that noticing and
+   * repairing one can be tried on a deployment. Against production Plaid the route does not
+   * exist. Only Plaid is told; the status changes when its webhook or the next sync reports it.
+   */
+  app.post("/budget/institutions/:id/sandbox/reset-login", async (c) => {
+    const plaid = requirePlaid(c.env);
+    if (plaid.environment !== "sandbox") throw new NotFound("Not found");
+    const institution = await getInstitution(c.env.db, c.req.param("id"));
+    if (!institution) throw new NotFound("No such institution");
+    if (institution.status === "disconnected" || !institution.access_token_encrypted) {
+      throw new Conflict("This institution is disconnected");
+    }
+    const accessToken = await decryptToken(
+      institution.access_token_encrypted,
+      plaid.tokenEncryptionKey
+    );
+    await plaid.client.resetSandboxLogin(accessToken);
+    return c.json({ ok: true });
   });
 
   /**

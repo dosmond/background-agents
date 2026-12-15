@@ -108,6 +108,9 @@ export function fakePlaid(script: FakePlaidScript = {}): FakePlaid {
       record("removeItem", accessToken);
       if (script.removeItem) throw script.removeItem;
     },
+    async resetSandboxLogin(accessToken) {
+      record("resetSandboxLogin", accessToken);
+    },
     async getWebhookVerificationKey(keyId) {
       record("getWebhookVerificationKey", keyId);
       if (!script.webhookKey)

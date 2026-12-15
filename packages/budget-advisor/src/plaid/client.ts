@@ -185,6 +185,10 @@ export function createPlaidClient(
       await post<unknown>("/item/remove", { access_token: accessToken });
     },
 
+    async resetSandboxLogin(accessToken) {
+      await post<unknown>("/sandbox/item/reset_login", { access_token: accessToken });
+    },
+
     async getWebhookVerificationKey(keyId) {
       const result = await post<{ key: JWK }>("/webhook_verification_key/get", {
         key_id: keyId,

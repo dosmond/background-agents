@@ -19,6 +19,7 @@ import * as budgetCategories from "./budget/categories/route";
 import * as budgetCategory from "./budget/categories/[id]/route";
 import * as budgetInstitution from "./budget/institutions/[id]/route";
 import * as budgetInstitutions from "./budget/institutions/route";
+import * as budgetInstitutionSandboxReset from "./budget/institutions/[id]/sandbox/reset-login/route";
 import * as budgetInstitutionSync from "./budget/institutions/[id]/sync/route";
 import * as budgetCashflow from "./budget/overview/cashflow/route";
 import * as budgetMonth from "./budget/overview/month/route";
@@ -384,6 +385,11 @@ const budgetRoutes: RouteCase[] = [
     method: "POST",
     path: "/budget/institutions/budget-1/sync",
     call: (request) => budgetInstitutionSync.POST(request, budgetParams),
+  },
+  {
+    method: "POST",
+    path: "/budget/institutions/budget-1/sandbox/reset-login",
+    call: (request) => budgetInstitutionSandboxReset.POST(request, budgetParams),
   },
   {
     method: "PATCH",

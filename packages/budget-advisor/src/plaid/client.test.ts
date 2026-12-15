@@ -87,6 +87,13 @@ describe("client", () => {
     expect(calls[0]!.url).toBe("https://production.plaid.com/item/public_token/exchange");
   });
 
+  it("asks the sandbox to expire an Item's sign-in", async () => {
+    const { calls, fetchImpl } = recordingFetch({ reset_login: true });
+    await createPlaidClient(config, fetchImpl).resetSandboxLogin("access-1");
+    expect(calls[0]!.url).toBe("https://sandbox.plaid.com/sandbox/item/reset_login");
+    expect(calls[0]!.body).toEqual({ access_token: "access-1" });
+  });
+
   it("omits the cursor on a first sync and sends it afterwards", async () => {
     const { calls, fetchImpl } = recordingFetch({ next_cursor: "c1", has_more: false });
     const client = createPlaidClient(config, fetchImpl);

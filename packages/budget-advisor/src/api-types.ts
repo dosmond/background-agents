@@ -52,6 +52,8 @@ export interface InstitutionsResponse {
   /** Plaid connections used so far, including disconnected ones: a slot is never returned. */
   slotsUsed: number;
   slotLimit: number;
+  /** Which Plaid this deployment talks to; null when it has no Plaid settings. */
+  plaidEnvironment: "sandbox" | "production" | null;
 }
 
 export interface ApiTransaction {
