@@ -1,7 +1,13 @@
-import type { TransactionsResponse } from "../api-types";
+import type { TransactionDetailResponse, TransactionsResponse } from "../api-types";
 import { TRANSACTIONS_API_PAGE_SIZE } from "../constants";
 import { setManualCategory } from "../ledger/categorize";
-import { listTransactions, setNotes } from "../ledger/transactions";
+import { toIsoDate } from "../ledger/db";
+import {
+  getTransactionDetail,
+  listTransactions,
+  setNotes,
+  summarizeTransactions,
+} from "../ledger/transactions";
 import { markTransfer, unmarkTransfer } from "../ledger/transfers";
 import type { App } from "./deps";
 import {
@@ -27,16 +33,27 @@ export function registerTransactionRoutes(app: App): void {
     ) {
       throw new BadRequest('uncategorised must be "true" or "false"');
     }
-    const response: TransactionsResponse = await listTransactions(c.env.db, {
+    const filters = {
       q: query.q?.trim() || undefined,
       accountId: query.accountId || undefined,
       categoryId: query.categoryId || undefined,
       from: optionalIsoDate(query.from, "from"),
       to: optionalIsoDate(query.to, "to"),
       uncategorised: query.uncategorised === "true",
-      cursor: query.cursor || undefined,
-      limit,
-    });
+    };
+    const cursor = query.cursor || undefined;
+    const page = await listTransactions(c.env.db, { ...filters, cursor, limit });
+    const response: TransactionsResponse = {
+      ...page,
+      summary: cursor ? null : await summarizeTransactions(c.env.db, filters),
+    };
+    return c.json(response);
+  });
+
+  app.get("/budget/transactions/:id", async (c) => {
+    const detail = await getTransactionDetail(c.env.db, c.req.param("id"), toIsoDate(c.env.now()));
+    if (!detail) throw new NotFound("No such transaction");
+    const response: TransactionDetailResponse = detail;
     return c.json(response);
   });
 

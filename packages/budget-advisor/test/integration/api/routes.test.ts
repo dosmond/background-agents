@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type {
   ApiCategory,
   InstitutionsResponse,
+  MonthOverviewResponse,
   TransactionsResponse,
 } from "../../../src/api-types";
 import { PLAID_TRIAL_ITEM_LIMIT, STALE_AFTER_MS } from "../../../src/constants";
@@ -367,6 +368,28 @@ describe("GET /api/transactions", () => {
     expect((await list("?uncategorised=true")).items.map((item) => item.id)).toEqual([mystery]);
   });
 
+  it("sums everything the filters match on the first page only", async () => {
+    const { accountId } = await seedThree();
+    await seedTransaction(accountId, {
+      postedDate: "2026-03-12",
+      amountCents: 310000,
+      categoryId: "income",
+      categorySource: "plaid",
+    });
+    await seedTransaction(accountId, {
+      postedDate: "2026-03-13",
+      amountCents: -60000,
+      categoryId: "transfers",
+      transferGroupId: "pair:1",
+    });
+    const first = await list("?from=2026-03-01&limit=2");
+    expect(first.summary).toEqual({ count: 4, spentCents: 201000, receivedCents: 310000 });
+    const second = await list(
+      `?from=2026-03-01&limit=2&cursor=${encodeURIComponent(first.nextCursor!)}`
+    );
+    expect(second.summary).toBeNull();
+  });
+
   it.each([
     "?limit=0",
     "?limit=1000",
@@ -377,6 +400,51 @@ describe("GET /api/transactions", () => {
     "?cursor=garbage",
   ])("refuses %s", async (query) => {
     expect((await testApp().api(`/budget/transactions${query}`)).status).toBe(400);
+  });
+});
+
+describe("GET /api/transactions/:id", () => {
+  it("returns the transaction, its account ending and the merchant's year so far", async () => {
+    const institutionId = await seedConnectedInstitution();
+    const accountId = await seedAccount(institutionId, { name: "Rewards Card" });
+    await env.DB.prepare("UPDATE accounts SET mask = '9012' WHERE id = ?").bind(accountId).run();
+    const groceries = { merchantName: "Green Grocer", categoryId: "groceries" } as const;
+    const id = await seedTransaction(accountId, {
+      ...groceries,
+      postedDate: "2026-03-13",
+      amountCents: -7327,
+      description: "GREEN GROCER 4821",
+    });
+    await seedTransaction(accountId, {
+      ...groceries,
+      postedDate: "2026-01-05",
+      amountCents: -2673,
+    });
+    await seedTransaction(accountId, {
+      ...groceries,
+      postedDate: "2025-12-30",
+      amountCents: -5000,
+    });
+    await seedTransaction(accountId, { merchantName: "Corner Market", postedDate: "2026-03-01" });
+
+    const response = await testApp().api(`/budget/transactions/${id}`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      transaction: { id, description: "GREEN GROCER 4821", accountName: "Rewards Card" },
+      accountMask: "9012",
+      merchant: {
+        name: "Green Grocer",
+        year: "2026",
+        visits: 2,
+        spentCents: 10000,
+        // NOW is in March: three months so far.
+        monthlyAverageCents: 3333,
+      },
+    });
+  });
+
+  it("answers 404 for an unknown id", async () => {
+    expect((await testApp().api("/budget/transactions/nope")).status).toBe(404);
   });
 });
 
@@ -551,6 +619,31 @@ describe("overview", () => {
     };
     expect(netWorth.netWorth.length).toBeGreaterThan(0);
   });
+
+  it("returns this month so far against last month, by default and by name", async () => {
+    const accountId = await seedAccount(await seedConnectedInstitution());
+    await seedTransaction(accountId, { postedDate: "2026-03-02", categoryId: "dining" });
+    const app = testApp();
+    const current = (await (
+      await app.api("/budget/overview/month")
+    ).json()) as MonthOverviewResponse;
+    expect(current).toMatchObject({
+      month: "2026-03",
+      throughDate: "2026-03-20",
+      spentCents: 1000,
+    });
+    const february = (await (
+      await app.api("/budget/overview/month?month=2026-02")
+    ).json()) as MonthOverviewResponse;
+    expect(february).toMatchObject({ month: "2026-02", throughDate: "2026-02-28", spentCents: 0 });
+  });
+
+  it.each(["?month=2026-04", "?month=2026-13", "?month=March"])(
+    "refuses the month %s",
+    async (query) => {
+      expect((await testApp().api(`/budget/overview/month${query}`)).status).toBe(400);
+    }
+  );
 
   it.each([
     "",
