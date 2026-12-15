@@ -53,6 +53,16 @@ resource "cloudflare_queue" "image_build_finalization_dlq" {
   queue_name = "open-inspect-image-build-finalization-dlq-${local.name_suffix}"
 }
 
+resource "cloudflare_queue" "budget_sync" {
+  account_id = var.cloudflare_account_id
+  queue_name = "open-inspect-budget-sync-${local.name_suffix}"
+}
+
+resource "cloudflare_queue" "budget_sync_dlq" {
+  account_id = var.cloudflare_account_id
+  queue_name = "open-inspect-budget-sync-dlq-${local.name_suffix}"
+}
+
 resource "cloudflare_queue" "slack_completion_delivery" {
   count = var.enable_slack_bot ? 1 : 0
 

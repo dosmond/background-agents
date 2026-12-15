@@ -3,9 +3,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends libc++1 && rm -
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
+COPY packages/budget-advisor/package.json packages/budget-advisor/
 COPY packages/control-plane/package.json packages/control-plane/
-RUN npm ci --workspace=@open-inspect/shared --workspace=@open-inspect/control-plane
+RUN npm ci --workspace=@open-inspect/shared --workspace=@open-inspect/budget-advisor --workspace=@open-inspect/control-plane
 COPY packages/shared/ packages/shared/
+COPY packages/budget-advisor/ packages/budget-advisor/
 COPY packages/control-plane/ packages/control-plane/
 COPY terraform/d1/migrations/ terraform/d1/migrations/
 RUN npm run build -w @open-inspect/shared

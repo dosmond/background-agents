@@ -23,7 +23,7 @@ import type { Env } from "../types";
 export const BUDGET_DAILY_SYNC_CRON = "0 10 * * *";
 
 /** Plaid's environment when `PLAID_ENV` is unset. Real bank data needs it set explicitly. */
-export const DEFAULT_PLAID_ENVIRONMENT: PlaidEnvironment = "sandbox";
+const DEFAULT_PLAID_ENVIRONMENT: PlaidEnvironment = "sandbox";
 
 // One per isolate, so a Plaid verification key fetched for one webhook serves the next.
 const verifyWebhook = createWebhookVerifier();

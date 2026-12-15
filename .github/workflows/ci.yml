@@ -15,6 +15,7 @@ on:
       - "knip.json"
       - "package-lock.json"
       - "package.json"
+      - "packages/budget-advisor/**"
       - "packages/control-plane/**"
       - "packages/github-bot/**"
       - "packages/linear-bot/**"
@@ -136,7 +137,9 @@ jobs:
           fi
           has() { [ "$all" = true ] || printf '%s\n' "$changed" | grep -qE "$1"; }
           {
-            has '^(packages/control-plane/|terraform/d1/migrations/)' && echo control_plane=true
+            # The control plane mounts Budget's routes, so a Budget change runs its suites too.
+            has '^(packages/control-plane/|packages/budget-advisor/|terraform/d1/migrations/)' && echo control_plane=true
+            has '^packages/budget-advisor/' && echo budget=true
             has '^packages/web/' && echo web=true
             has '^packages/(github|slack|linear)-bot/' && echo bots=true
             has '^apps/desktop/' && echo desktop=true
@@ -164,6 +167,12 @@ jobs:
       - name: Test control plane (integration)
         if: steps.suites.outputs.control_plane == 'true'
         run: npm run test:integration -w @open-inspect/control-plane
+
+      - name: Test Budget
+        if: steps.suites.outputs.budget == 'true' || steps.suites.outputs.shared == 'true'
+        run: |
+          npm test -w @open-inspect/budget-advisor
+          npm run test:integration -w @open-inspect/budget-advisor
 
       - name: Test web
         if: steps.suites.outputs.web == 'true'

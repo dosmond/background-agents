@@ -22,6 +22,11 @@ output "d1_database_name" {
   value       = module.environment.d1_database_name
 }
 
+output "budget_d1_database_name" {
+  description = "The name of Budget's D1 database, for operator CLI commands"
+  value       = module.environment.budget_d1_database_name
+}
+
 output "control_plane_url" {
   description = "Control plane worker URL"
   value       = module.environment.control_plane_url

@@ -23,6 +23,11 @@ output "d1_database_name" {
   value       = cloudflare_d1_database.main.name
 }
 
+output "budget_d1_database_name" {
+  description = "The name of Budget's D1 database, for operator CLI commands"
+  value       = cloudflare_d1_database.budget.name
+}
+
 # Cloudflare Workers
 output "control_plane_url" {
   description = "Control plane worker URL"
