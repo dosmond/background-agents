@@ -24,6 +24,7 @@ import { useNow } from "@/hooks/use-now";
 import {
   ACCOUNT_TYPE_NAMES,
   accountTotals,
+  institutionsInOrder,
   signedBalanceCents,
   statusBadge,
   syncLine,
@@ -259,7 +260,7 @@ function AccountsBody({
             No accounts yet. Add one to start bringing in transactions.
           </p>
         ) : (
-          data.institutions.map((institution) => (
+          institutionsInOrder(data.institutions).map((institution) => (
             <InstitutionSection
               key={institution.id}
               institution={institution}

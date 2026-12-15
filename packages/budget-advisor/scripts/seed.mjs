@@ -1,6 +1,6 @@
 // Made-up Budget data, so the screens can be looked at before any real account is connected:
-// three institutions, five accounts and eighteen months of transactions and balances up to `today`.
-// The amounts come from a fixed seed, so the same `today` always produces the same ledger.
+// three institutions, five accounts and eighteen months of transactions and balances up to today.
+// The amounts come from a fixed seed, so the same day always produces the same ledger.
 // Local development only. `seed-dev.mjs` prints these as SQL; the authenticated preview runs them.
 
 const MONTHS_OF_HISTORY = 18;
@@ -8,10 +8,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * One SQL statement per entry that replaces everything in a Budget database with the made-up data.
- * @param {Date} [today]
+ * Dates run up to `now`'s calendar day where this machine is, which is the day the screens show.
+ * @param {Date} [now]
  * @returns {string[]}
  */
-export function budgetSeedStatements(today = new Date()) {
+export function budgetSeedStatements(now = new Date()) {
+  const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
   let state = 42;
   function random() {
     state = (state * 1664525 + 1013904223) % 2 ** 32;
@@ -24,7 +26,7 @@ export function budgetSeedStatements(today = new Date()) {
   const start = new Date(
     Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - MONTHS_OF_HISTORY, 1)
   );
-  const hoursAgo = (hours) => new Date(today.getTime() - hours * 60 * 60 * 1000).toISOString();
+  const hoursAgo = (hours) => new Date(now.getTime() - hours * 60 * 60 * 1000).toISOString();
 
   const institutions = [
     { id: "demo-bank", name: "Demo Bank", status: "ok", lastSyncedAt: hoursAgo(2) },

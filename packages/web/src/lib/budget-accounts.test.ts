@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiAccount, ApiInstitution } from "@open-inspect/budget-advisor/api-types";
-import { accountTotals, statusBadge, syncLine } from "./budget-accounts";
+import { accountTotals, institutionsInOrder, statusBadge, syncLine } from "./budget-accounts";
 
 const NOW = new Date("2026-12-14T12:00:00Z");
 
@@ -92,5 +92,17 @@ describe("statusBadge and syncLine", () => {
       "No longer syncing. Its history stays in Budget."
     );
     expect(syncLine(institution({ lastSyncedAt: null }), NOW)).toBe("First sync in progress.");
+  });
+});
+
+describe("institutionsInOrder", () => {
+  it("puts what needs the owner first and what is disconnected last", () => {
+    const order = institutionsInOrder([
+      institution({ id: "gone", status: "disconnected" }),
+      institution({ id: "bank" }),
+      institution({ id: "card", status: "needs_repair" }),
+      institution({ id: "broker" }),
+    ]).map((item) => item.id);
+    expect(order).toEqual(["card", "bank", "broker", "gone"]);
   });
 });

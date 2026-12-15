@@ -87,3 +87,16 @@ export function syncLine(institution: ApiInstitution, now: Date): string {
       return last;
   }
 }
+
+/** Lower comes first: what needs the owner, then what works, then what is gone. */
+const STATUS_ORDER: Record<InstitutionStatus, number> = {
+  needs_repair: 0,
+  error: 1,
+  ok: 2,
+  disconnected: 3,
+};
+
+/** Institutions in the order the page lists them, keeping the server's order within each status. */
+export function institutionsInOrder(institutions: readonly ApiInstitution[]): ApiInstitution[] {
+  return [...institutions].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
+}
