@@ -6,7 +6,9 @@ import {
   isOAuthClientIdUrl,
   listPersonalAccessTokensResponseSchema,
   oauthClientHost,
+  isPersonalAccessTokenExplicitPermission,
   isPersonalAccessTokenReadOnlyPermission,
+  PERSONAL_ACCESS_TOKEN_HAND_OFF_PERMISSIONS,
   PERSONAL_ACCESS_TOKEN_PERMISSION_ACCESS,
   personalAccessTokenOAuthClientIds,
   withGrantPrerequisites,
@@ -57,10 +59,18 @@ describe("personal access token grantability", () => {
     "provider_accounts.manage",
     "mcp_servers.manage",
     "workspace.personal_access_tokens.manage",
-    "budget.access",
   ] as const)("withholds workspace administration: %s", (permission) => {
     expect(isPersonalAccessTokenGrantable(permission)).toBe(false);
     expect(PERSONAL_ACCESS_TOKEN_GRANTABLE_PERMISSIONS).not.toContain(permission);
+  });
+
+  it("grants Budget only as an explicit write, outside every preset", () => {
+    expect(isPersonalAccessTokenGrantable("budget.access")).toBe(true);
+    expect(isPersonalAccessTokenShortLivedPermission("budget.access")).toBe(false);
+    expect(isPersonalAccessTokenReadOnlyPermission("budget.access")).toBe(false);
+    expect(isPersonalAccessTokenExplicitPermission("budget.access")).toBe(true);
+    expect(PERSONAL_ACCESS_TOKEN_HAND_OFF_PERMISSIONS).not.toContain("budget.access");
+    expect(isPersonalAccessTokenExplicitPermission("sessions.read")).toBe(false);
   });
 
   it("grants changing integration settings only short-lived", () => {

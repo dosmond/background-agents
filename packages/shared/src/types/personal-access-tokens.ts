@@ -52,6 +52,10 @@ export function isPersonalAccessTokenFormat(value: string): boolean {
  * `short-lived` marks administration a token may hold only briefly: changing integration settings,
  * such as a sandbox's CPU and memory, from the command line. A grant that names one lives at most
  * PERSONAL_ACCESS_TOKEN_SHORT_LIVED_MAX_LIFETIME_DAYS, however long it was asked to.
+ *
+ * `budget.access` is grantable so the phone app can open Budget, but only by explicit choice: it
+ * is in PERSONAL_ACCESS_TOKEN_EXPLICIT_PERMISSIONS, so no preset includes it and the consent page
+ * never ticks it for an app that asks. Only the Owner holds it, so only the Owner's tokens can.
  */
 export const PERSONAL_ACCESS_TOKEN_GRANTABILITY = {
   "analytics.read": "grantable",
@@ -61,7 +65,7 @@ export const PERSONAL_ACCESS_TOKEN_GRANTABILITY = {
   "automations.read": "grantable",
   "automations.trigger.any": "grantable",
   "automations.trigger.own": "grantable",
-  "budget.access": "withheld",
+  "budget.access": "grantable",
   "commit_signing.manage": "withheld",
   "environments.images.manage": "withheld",
   "environments.manage": "withheld",
@@ -158,6 +162,7 @@ export const PERSONAL_ACCESS_TOKEN_PERMISSION_ACCESS = {
   "automations.read": "read",
   "automations.trigger.any": "write",
   "automations.trigger.own": "write",
+  "budget.access": "write",
   "environments.read": "read",
   "environments.use": "write",
   "image_builds.read": "read",
@@ -211,6 +216,22 @@ export const PERSONAL_ACCESS_TOKEN_HAND_OFF_PERMISSIONS: readonly PersonalAccess
     "environments.read",
     "environments.use",
   ];
+
+/**
+ * Grantable permissions a grant includes only when the user ticks them. The consent page leaves
+ * them unticked even when the app asks for them, and no preset names them. Budget is one person's
+ * bank data: a token that reaches it should exist because its owner chose that, not because a
+ * client asked.
+ */
+export const PERSONAL_ACCESS_TOKEN_EXPLICIT_PERMISSIONS: readonly PersonalAccessTokenGrantablePermission[] =
+  ["budget.access"];
+
+/** Whether a grant may include a permission only when the user ticks it. */
+export function isPersonalAccessTokenExplicitPermission(permission: PermissionId): boolean {
+  return (PERSONAL_ACCESS_TOKEN_EXPLICIT_PERMISSIONS as readonly PermissionId[]).includes(
+    permission
+  );
+}
 
 /** Every permission a token may be granted, in registry order. */
 export const PERSONAL_ACCESS_TOKEN_GRANTABLE_PERMISSIONS: readonly PersonalAccessTokenGrantablePermission[] =

@@ -182,6 +182,45 @@ describe("OAuthConsent", () => {
     ]);
   });
 
+  it("grants Budget only when the user ticks it, however the app asked", async () => {
+    fetchMock.mockResolvedValue(Response.json({ redirectUrl: "https://client.example/callback" }));
+    const user = userEvent.setup();
+    render(
+      <OAuthConsent
+        consent={{
+          ...CONSENT,
+          requested: ["sessions.read", "budget.access"],
+          grantable: [...CONSENT.grantable, "budget.access"],
+        }}
+        request={REQUEST}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Choose permissions" }));
+    const budget = screen.getByLabelText("Use Budget");
+    expect(budget).not.toBeChecked();
+
+    await user.click(budget);
+    await user.click(screen.getByRole("button", { name: "Allow" }));
+    expect(approvalBody().permissions).toEqual(["sessions.read", "budget.access"]);
+  });
+
+  it("leaves Budget out of a grant the user did not tick it in", async () => {
+    fetchMock.mockResolvedValue(Response.json({ redirectUrl: "https://client.example/callback" }));
+    const user = userEvent.setup();
+    render(
+      <OAuthConsent
+        consent={{
+          ...CONSENT,
+          requested: ["sessions.read", "budget.access"],
+          grantable: [...CONSENT.grantable, "budget.access"],
+        }}
+        request={REQUEST}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Allow" }));
+    expect(approvalBody().permissions).toEqual(["sessions.read"]);
+  });
+
   it("replaces the connection that asked to step up only when the grant writes", async () => {
     fetchMock.mockResolvedValue(Response.json({ redirectUrl: "https://client.example/callback" }));
     const user = userEvent.setup();

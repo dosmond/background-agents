@@ -3,6 +3,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BUDGET_NOT_CONFIGURED } from "../../src/routes/budget-advisor";
 import { cleanD1Tables } from "./cleanup";
 import { routeRequest, serviceFetch, serviceFetchWithBindings } from "./helpers";
+import {
+  ADMIN,
+  expectRefusal,
+  issueToken,
+  OWNER,
+  seedTokenOwners,
+  withToken,
+} from "./personal-access-token-helpers";
 
 const INSTITUTIONS = "https://cp.test/budget/institutions";
 /** Canonical user ids for people signed in with a role other than the Owner's. */
@@ -172,5 +180,39 @@ describe("Budget advisor runner routes", () => {
 
   it("keep the owner's chat routes behind sign-in", async () => {
     expect((await SELF.fetch("https://cp.test/budget/advisor/chats")).status).toBe(401);
+  });
+});
+
+describe("Budget with a personal access token", () => {
+  beforeEach(async () => {
+    await seedTokenOwners();
+    await cleanBudget();
+    await env.DB.prepare(
+      "UPDATE user_role_assignments SET role_id = 'role_builtin_owner' WHERE user_id = ?"
+    )
+      .bind(OWNER)
+      .run();
+  });
+  afterEach(async () => {
+    await cleanD1Tables();
+    await cleanBudget();
+  });
+
+  it("serves the Owner's token whose grant names budget.access", async () => {
+    const token = await issueToken(OWNER, ["budget.access"]);
+    const response = await withToken(token, "/budget/institutions");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await response.json()).toMatchObject({ institutions: [] });
+  });
+
+  it("refuses the Owner's token whose grant leaves budget.access out", async () => {
+    const token = await issueToken(OWNER, ["sessions.read"]);
+    await expectRefusal(await withToken(token, "/budget/institutions"), 403, "permission_required");
+  });
+
+  it("refuses a token naming budget.access whose holder is not the Owner", async () => {
+    const token = await issueToken(ADMIN, ["budget.access"]);
+    await expectRefusal(await withToken(token, "/budget/institutions"), 403, "permission_required");
   });
 });

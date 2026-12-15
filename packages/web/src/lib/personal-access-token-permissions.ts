@@ -4,7 +4,7 @@ import {
   type PersonalAccessTokenGrantablePermission,
 } from "@open-inspect/shared/types/personal-access-tokens";
 
-type PermissionGroup = "sessions" | "automations" | "skills" | "targets" | "workspace";
+type PermissionGroup = "sessions" | "automations" | "skills" | "targets" | "workspace" | "budget";
 
 interface PermissionCopy {
   group: PermissionGroup;
@@ -179,6 +179,12 @@ export const PERSONAL_ACCESS_TOKEN_PERMISSION_COPY = {
     label: "Read provider accounts",
     description: "List connected model provider accounts",
   },
+  "budget.access": {
+    group: "budget",
+    label: "Use Budget",
+    description:
+      "Read your accounts and transactions, ask the advisor, and change categories. Never chosen for you",
+  },
 } as const satisfies Record<PersonalAccessTokenGrantablePermission, PermissionCopy>;
 
 /** Grantable permissions in display order: within each group, reads before writes. */
@@ -196,6 +202,7 @@ export const PERSONAL_ACCESS_TOKEN_PERMISSION_GROUPS: readonly {
   { id: "skills", label: "Skills and memories" },
   { id: "targets", label: "Repositories and environments" },
   { id: "workspace", label: "Workspace" },
+  { id: "budget", label: "Budget" },
 ];
 
 /** The label for a permission in a token's grant, falling back to its id for one no longer grantable. */
