@@ -1,0 +1,64 @@
+scripts/cloudflare-deploy/config.mjs
+  s_593b6662c1599f::t_d86d62249ee76c 73-81
+packages/control-plane/src/jobs.ts
+  s_593b6662c1599f::t_9e8b452e96e3f0 9-11,24-28,32,110-118
+  s_593b6662c1599f::t_6492d69c52a194 119
+packages/control-plane/src/budget-advisor/deps.ts
+  s_593b6662c1599f::t_d86d62249ee76c 19-24
+  s_593b6662c1599f::t_9e8b452e96e3f0 1-18,25-78
+packages/control-plane/src/node/host.test.ts
+  s_593b6662c1599f::t_9bd5a91cb782ea 4-5,17-23,279-284,288,290-312
+  s_593b6662c1599f::t_6cb5d65357308f 3,285-287
+  s_593b6662c1599f::t_5763cb8de424d6 289
+  s_593b6662c1599f::t_7069fdf576120b 313
+packages/control-plane/src/types.ts
+  s_593b6662c1599f::t_41621da1cdf5a3 90-96,123-127
+packages/control-plane/src/node/job-queue.ts
+  s_593b6662c1599f::t_9e8b452e96e3f0 10-11
+packages/control-plane/src/scheduled-jobs.test.ts
+  s_593b6662c1599f::t_d86d62249ee76c 6,98-103
+  s_593b6662c1599f::t_72e43f700c2c04 144-167
+  s_593b6662c1599f::t_51927221310b9f 168-169
+packages/control-plane/src/node/config.ts
+  s_593b6662c1599f::t_41621da1cdf5a3 13-14,77-80,108,122-127,158,167-172
+  s_593b6662c1599f::t_a52584522a704d 173-174
+packages/control-plane/src/node/config.test.ts
+  s_593b6662c1599f::t_9bd5a91cb782ea 5-15,42
+packages/control-plane/src/budget-advisor/sync-job.ts
+  s_593b6662c1599f::t_9e8b452e96e3f0 1-32
+packages/control-plane/src/budget-advisor/sync-job.test.ts
+  s_593b6662c1599f::t_89993064abb699 1-63
+packages/control-plane/src/cloudflare/job-queue.ts
+  s_593b6662c1599f::t_9224ea4e2488d1 25,32,39
+  s_593b6662c1599f::t_9e8b452e96e3f0 13-16
+packages/control-plane/src/scheduled-jobs.ts
+  s_593b6662c1599f::t_d86d62249ee76c 17,19,87-94
+  s_593b6662c1599f::t_d54a4d2e72f57a 95-96
+packages/control-plane/package.json
+  s_593b6662c1599f::t_9224ea4e2488d1 20
+packages/control-plane/src/cloudflare/platform.ts
+  s_593b6662c1599f::t_9224ea4e2488d1 32-33,46,55,73-74
+packages/control-plane/src/budget-advisor/deps.test.ts
+  s_593b6662c1599f::t_89993064abb699 1-89
+packages/control-plane/src/node/host.ts
+  s_593b6662c1599f::t_ede04c425ca26b 66-67
+  s_593b6662c1599f::t_41621da1cdf5a3 154-162,207
+package-lock.json
+  s_593b6662c1599f::t_250f4fb102f138 12586
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3d37db7c98e94023f3d4bdf69031fa632899af90",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}
