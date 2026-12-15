@@ -114,6 +114,8 @@ function RootStack() {
                 name="notifications"
                 options={{ title: "Notifications", presentation: "modal" }}
               />
+              <Stack.Screen name="budget/index" options={{ title: "Budget" }} />
+              <Stack.Screen name="budget/advisor/[id]" options={{ title: "Advisor" }} />
             </Stack.Protected>
           </Stack>
         </ActionSheetProvider>

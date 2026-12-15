@@ -8,6 +8,7 @@ import {
   type OAuthConsentResponse,
 } from "@open-inspect/shared/types/oauth";
 import {
+  isPersonalAccessTokenExplicitPermission,
   isPersonalAccessTokenGrantable,
   isPersonalAccessTokenReadOnlyPermission,
   isPersonalAccessTokenShortLivedPermission,
@@ -78,7 +79,13 @@ export function OAuthConsent({
   );
   const lifetimes = lifetimeChoices(consent.maxLifetimeDays);
   const [selected, setSelected] = useState<Set<PersonalAccessTokenGrantablePermission>>(
-    () => new Set(consent.requested.filter(isPersonalAccessTokenGrantable))
+    // A permission only the user may choose stays unticked, however the app asked.
+    () =>
+      new Set(
+        consent.requested
+          .filter(isPersonalAccessTokenGrantable)
+          .filter((permission) => !isPersonalAccessTokenExplicitPermission(permission))
+      )
   );
   const [customizing, setCustomizing] = useState(false);
   const [expiresInDays, setExpiresInDays] = useState(() =>

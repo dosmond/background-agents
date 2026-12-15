@@ -9,7 +9,9 @@
  * runner's turn routes, which the package opens only to the token of a turn still being answered.
  *
  * Budget is one person's bank data, so the permission is `budget.access`, which only the Owner
- * holds (packages/shared/src/rbac.ts) and no personal access token can carry.
+ * holds (packages/shared/src/rbac.ts). The routes accept a personal access token, which is how
+ * the phone app signs in, but only one whose grant names `budget.access`: a permission no preset
+ * includes and the consent page never ticks for an app, so the Owner must choose it by hand.
  */
 
 import {
@@ -40,6 +42,7 @@ export const BUDGET_NOT_CONFIGURED = {
 const BUDGET_ROUTE = {
   ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
   authorization: requirePermission("budget.access", { service: "deny" }),
+  personalAccessTokens: "accept",
   cacheControl: "private, no-store",
 } as const;
 

@@ -62,7 +62,7 @@ describe("route policy table", () => {
     });
   });
 
-  it("keeps Budget to the Owner's own sign-in, except routes that check their own credential", () => {
+  it("keeps Budget to the Owner and their chosen tokens, except routes that check their own credential", () => {
     const budget = routes.filter((route) => route.path.startsWith("/budget/"));
     expect(budget).toHaveLength(28);
     // Plaid signs its webhook; the advisor runner holds a token for one open turn.
@@ -78,6 +78,7 @@ describe("route policy table", () => {
           authentication: { kind: "handler-authenticated" },
           authorization: { kind: "none" },
         });
+        expect(route).not.toHaveProperty("personalAccessTokens");
         continue;
       }
       expect(route, `${route.method} ${route.path}`).toMatchObject({
@@ -87,8 +88,8 @@ describe("route policy table", () => {
           service: { kind: "deny" },
         },
         cacheControl: "private, no-store",
+        personalAccessTokens: "accept",
       });
-      expect(route).not.toHaveProperty("personalAccessTokens");
     }
   });
 
@@ -1129,9 +1130,11 @@ describe("personal access token reach", () => {
   it("admits tokens on exactly the routes the MCP server and the native apps use", () => {
     // Adding a route here widens what every personal access token can reach. Each one must be
     // gated by permissions a grant can narrow, which admit() enforces when the app is built.
+    // Budget's routes, all behind budget.access, are checked with the rest of Budget above.
     expect(
       routes
         .filter((route) => route.personalAccessTokens !== undefined)
+        .filter((route) => !route.path.startsWith("/budget/"))
         .map((route) => `${route.method} ${route.path}`)
         .sort()
     ).toEqual(

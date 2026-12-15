@@ -132,8 +132,11 @@ is the first. Each internal app:
   migrates it. It never touches the control plane's D1.
 - Is mounted by the control plane in `src/routes/budget-advisor.ts`, which registers each of the
   app's routes one by one behind the usual `admit()` policy (an owner-only `budget.access`
-  permission, withheld from personal access tokens). Routes without a host database answer 404.
-- Gets its screens in the existing web app, using its colour tokens and controls.
+  permission). A personal access token reaches them only when its grant names `budget.access`, which
+  no preset includes and the consent page never ticks for an app: the Owner ticks it by hand. Routes
+  without a host database answer 404.
+- Gets its screens in the existing web app, using its colour tokens and controls, and in the phone
+  app (`apps/mobile/src/app/budget/`), which signs in with such a token.
 - Has background work as an ordinary job kind (`budget.sync`) and its cron in `SCHEDULED_JOBS`.
 - Budget's advisor answers questions about the ledger with Claude on the owner's subscription (the
   account under Settings → Model providers, never an API key). Each turn runs in a Modal function
