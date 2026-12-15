@@ -194,7 +194,7 @@ describe("attentionItems", () => {
         detail: "$24 is waiting to be sorted.",
         action: {
           label: "Review",
-          href: "/budget/transactions?uncategorised=true&from=2026-12-01",
+          href: "/budget/transactions?uncategorised=true",
         },
       },
     ]);

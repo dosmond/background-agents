@@ -103,7 +103,7 @@ describe("BudgetOverview", () => {
     );
     expect(within(attention).getByRole("link", { name: "Review" })).toHaveAttribute(
       "href",
-      "/budget/transactions?uncategorised=true&from=2026-12-01"
+      "/budget/transactions?uncategorised=true"
     );
   });
 

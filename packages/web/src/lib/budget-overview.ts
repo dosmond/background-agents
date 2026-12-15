@@ -226,7 +226,7 @@ export function attentionItems(
       detail: `${formatWholeCents(spentCents)} is waiting to be sorted.`,
       action: {
         label: "Review",
-        href: `/budget/transactions?uncategorised=true&from=${month.month}-01`,
+        href: "/budget/transactions?uncategorised=true",
       },
     });
   }
