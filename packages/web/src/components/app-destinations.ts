@@ -1,5 +1,6 @@
 import {
   AutomationsIcon,
+  BudgetIcon,
   DataControlsIcon,
   SessionsIcon,
   SettingsIcon,
@@ -55,6 +56,13 @@ export const PRIMARY_APP_DESTINATIONS = [
     href: "/analytics",
     icon: DataControlsIcon,
     requiredPermission: "analytics.read",
+  },
+  {
+    label: "Budget",
+    description: "See spending, transactions and accounts",
+    href: "/budget",
+    icon: BudgetIcon,
+    requiredPermission: "budget.access",
   },
 ] as const satisfies readonly AppDestination[];
 

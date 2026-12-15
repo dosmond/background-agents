@@ -229,6 +229,17 @@ describe("SessionSidebar", () => {
     expect(screen.queryByRole("button", { name: /New session/ })).not.toBeInTheDocument();
   });
 
+  it("shows Budget only to someone with budget.access", () => {
+    authorization.permissions = new Set(["sessions.read", "budget.access"]);
+    const { unmount } = render(<SessionSidebar />);
+    expect(screen.getByRole("link", { name: "Budget" })).toHaveAttribute("href", "/budget");
+    unmount();
+
+    authorization.permissions = new Set(["sessions.read", "analytics.read"]);
+    render(<SessionSidebar />);
+    expect(screen.queryByRole("link", { name: "Budget" })).not.toBeInTheDocument();
+  });
+
   it("renders server-classified sections and nested descendants", () => {
     render(<SessionSidebar />);
 
