@@ -11,6 +11,11 @@ export type SyncTrigger = (typeof SYNC_TRIGGERS)[number];
 export interface SyncMessage {
   institutionId: string;
   trigger: SyncTrigger;
+  /**
+   * Also fetch holdings and investment transactions on a webhook run, which otherwise fetches
+   * transactions only. Set when the webhook was about investments.
+   */
+  includeInvestments?: boolean;
 }
 
 /** A Plaid client and the key that encrypts its access tokens at rest. There is no use for one without the other. */

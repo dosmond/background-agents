@@ -150,6 +150,15 @@ describe("Plaid webhook handling", () => {
   });
 
   it.each([
+    ["HOLDINGS", "DEFAULT_UPDATE"],
+    ["INVESTMENTS_TRANSACTIONS", "DEFAULT_UPDATE"],
+  ])("queues a sync that includes investments on %s:%s", async (webhookType, webhookCode) => {
+    const app = testApp();
+    await app.webhook({ webhook_type: webhookType, webhook_code: webhookCode, item_id: itemId });
+    expect(app.queued).toEqual([{ institutionId, trigger: "webhook", includeInvestments: true }]);
+  });
+
+  it.each([
     ["an unknown item", () => ({ ...syncUpdates(), item_id: "item-unknown" })],
     ["an unknown webhook code", () => ({ ...syncUpdates(), webhook_code: "SOMETHING_NEW" })],
     [

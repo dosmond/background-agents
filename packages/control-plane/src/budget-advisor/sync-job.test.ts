@@ -34,6 +34,14 @@ describe("budget.sync payload", () => {
     expect(budgetSyncJobSchema.safeParse({ ...message, institutionId: "" }).success).toBe(false);
     expect(budgetSyncJobSchema.safeParse({ ...message, extra: 1 }).success).toBe(false);
   });
+
+  it("accepts a webhook sync that includes investments", () => {
+    const withInvestments = { ...message, includeInvestments: true };
+    expect(budgetSyncJobSchema.parse(withInvestments)).toEqual(withInvestments);
+    expect(budgetSyncJobSchema.safeParse({ ...message, includeInvestments: "yes" }).success).toBe(
+      false
+    );
+  });
 });
 
 describe("handleBudgetSyncJob", () => {

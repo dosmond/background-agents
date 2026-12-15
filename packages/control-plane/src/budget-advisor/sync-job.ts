@@ -11,6 +11,7 @@ export const budgetSyncJobSchema: z.ZodType<SyncMessage> = z
   .object({
     institutionId: z.string().min(1),
     trigger: z.enum(SYNC_TRIGGERS),
+    includeInvestments: z.boolean().optional(),
   })
   .strict();
 

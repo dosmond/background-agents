@@ -38,6 +38,15 @@ export function registerWebhookRoutes(app: App): void {
       case "TRANSACTIONS:SYNC_UPDATES_AVAILABLE":
         await c.env.enqueueSync({ institutionId: institution.id, trigger: "webhook" });
         break;
+      // New positions or investment activity: fetch them now rather than at the daily run.
+      case "HOLDINGS:DEFAULT_UPDATE":
+      case "INVESTMENTS_TRANSACTIONS:DEFAULT_UPDATE":
+        await c.env.enqueueSync({
+          institutionId: institution.id,
+          trigger: "webhook",
+          includeInvestments: true,
+        });
+        break;
       // Investment history can arrive after the first sync; fetch the full window again.
       case "INVESTMENTS_TRANSACTIONS:HISTORICAL_UPDATE":
         await c.env.enqueueSync({ institutionId: institution.id, trigger: "initial" });
