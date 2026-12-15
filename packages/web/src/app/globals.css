@@ -583,3 +583,14 @@ pre code.hljs {
     animation: none;
   }
 }
+
+/* Matches for find in a session (see use-timeline-find). */
+::highlight(session-find) {
+  background-color: color-mix(in srgb, var(--warning) 40%, transparent);
+  color: inherit;
+}
+
+::highlight(session-find-active) {
+  background-color: var(--accent);
+  color: white;
+}
