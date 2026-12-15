@@ -1,11 +1,21 @@
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from "react";
 import {
   FlatList,
+  Keyboard,
   Platform,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -22,6 +32,7 @@ import { Icon } from "@/components/icons";
 import { AttachmentStrip, SentImage, useImageAttachments } from "@/components/image-attachments";
 import { Markdown } from "@/components/markdown";
 import { ImageViewer, MediaCard, MediaViewer, type MediaItem } from "@/components/media";
+import { PickerRow, PickerSheet, SheetNote, SheetSection } from "@/components/picker-sheet";
 import { SubagentStrip } from "@/components/subagents";
 import { QuestionCard } from "@/components/question-card";
 import { WorkRowView } from "@/components/thread";
@@ -45,6 +56,7 @@ import { useApi } from "@/lib/auth";
 import { HARNESS_LABELS, modelDisplayName, sessionTitle, STATUS_LABELS } from "@/lib/format";
 import { haptics } from "@/lib/haptics";
 import { useKeyboardHeight } from "@/lib/keyboard";
+import { sessionModelChoices } from "@/lib/models";
 import {
   diffSummary,
   isWorking,
@@ -70,6 +82,13 @@ const STICK_TO_BOTTOM_THRESHOLD = 120;
 const SANDBOX_STARTING = ["pending", "spawning", "connecting", "warming"];
 
 const CHILD_RESULT_OUTCOMES = { completed: "Finished", failed: "Failed", stopped: "Stopped" };
+
+/**
+ * The model picked for each session's next prompts, when it isn't the session's own. The control
+ * plane takes a model per prompt and doesn't remember it, so this is kept for the life of the app
+ * (like the web app keeps it for the life of the page) and coming back to a session keeps it.
+ */
+const chosenModels = new Map<string, string>();
 
 /** A child session's result in its parent: one compact line that opens to the full message. */
 function ChildResultBubble({
@@ -434,7 +453,16 @@ function FileRow({
 }
 
 /** Where the session runs and with what, in two quiet lines under the title. */
-function SessionMeta({ snapshot, working }: { snapshot: SessionSnapshot; working: boolean }) {
+function SessionMeta({
+  snapshot,
+  working,
+  model,
+}: {
+  snapshot: SessionSnapshot;
+  working: boolean;
+  /** The model the next prompt goes to. */
+  model: string | undefined;
+}) {
   const colors = useColors();
   const styles = useStyles();
   const { session } = snapshot;
@@ -447,7 +475,7 @@ function SessionMeta({ snapshot, working }: { snapshot: SessionSnapshot; working
       : colors.textMuted;
   const details = [
     HARNESS_LABELS[session.harness] ?? session.harness,
-    modelDisplayName(session.model),
+    modelDisplayName(model),
     session.totalCost ? `$${session.totalCost.toFixed(2)}` : null,
   ].filter(Boolean);
   return (
@@ -499,6 +527,12 @@ export default function SessionScreen() {
   const [viewing, setViewing] = useState<MediaItem | null>(null);
   const [viewingAttachment, setViewingAttachment] = useState<SentAttachment | null>(null);
   const [viewingBoardId, setViewingBoardId] = useState<string | null>(null);
+  const [enabledModels, setEnabledModels] = useState<string[] | null>(null);
+  const [chosenModel, setChosenModel] = useState<string | null>(() => chosenModels.get(id) ?? null);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  // Whether the keyboard was up when the model picker opened, so it comes back after.
+  const refocus = useRef(false);
   const listRef = useRef<FlatList<ThreadRow>>(null);
   const atBottom = useRef(true);
   const scrolledOnce = useRef(false);
@@ -538,6 +572,44 @@ export default function SessionScreen() {
     session?.parentSessionId
   );
   const [takingOver, setTakingOver] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.getModelPreferences().then(
+      (preferences) => {
+        if (!cancelled) setEnabledModels(preferences.enabledModels);
+      },
+      // Without the list, the session's own model is still offered.
+      () => {
+        if (!cancelled) setEnabledModels([]);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  // The model the next prompt goes to: the one picked here, or the session's own.
+  const model = chosenModel ?? session?.model;
+  const modelChoices = useMemo(
+    () => (session ? sessionModelChoices(session.harness, enabledModels ?? [], session.model) : []),
+    [session, enabledModels]
+  );
+
+  const chooseModel = (next: string) => {
+    // Picking the session's own model clears the override, so prompts follow the session again.
+    const override = next === session?.model ? null : next;
+    if (override) chosenModels.set(id, override);
+    else chosenModels.delete(id);
+    setChosenModel(override);
+    setModelPickerOpen(false);
+  };
+
+  const openModelPicker = () => {
+    refocus.current = Boolean(inputRef.current?.isFocused());
+    Keyboard.dismiss();
+    setModelPickerOpen(true);
+  };
 
   const takeOver = useCallback(async () => {
     setTakingOver(true);
@@ -655,7 +727,10 @@ export default function SessionScreen() {
     setSendError(null);
     try {
       const uploaded = await api.uploadAttachments(session.id, images);
-      await api.sendPrompt(session.id, text || ATTACHMENT_ONLY_MESSAGE, { attachments: uploaded });
+      await api.sendPrompt(session.id, text || ATTACHMENT_ONLY_MESSAGE, {
+        attachments: uploaded,
+        model: chosenModel ?? undefined,
+      });
       setDraft("");
       attachments.clear();
       haptics.success();
@@ -673,7 +748,7 @@ export default function SessionScreen() {
   const answerQuestion = async (text: string): Promise<string | null> => {
     if (!session) return "The session isn't loaded yet.";
     try {
-      await api.sendPrompt(session.id, text);
+      await api.sendPrompt(session.id, text, { model: chosenModel ?? undefined });
       haptics.success();
       atBottom.current = true;
       await refresh();
@@ -736,14 +811,14 @@ export default function SessionScreen() {
   const queued = data?.promptQueue.filter((item) => item.status === "pending") ?? [];
   const showComposer = !archived && canPrompt;
   const fileCount = diffTotals.rows.length;
-  const hasQuickActions = tab === "chat" && (fileCount > 0 || pullRequestUrl !== null);
+  const showQuickActions = tab === "chat";
   const hasDraft = draft.trim().length > 0 || attachments.images.length > 0;
   const canSend = hasDraft && !sending;
 
   return (
     <View style={[styles.screen, { paddingBottom: keyboardHeight }]}>
       <View style={styles.header}>
-        <SessionMeta snapshot={data} working={working} />
+        <SessionMeta snapshot={data} working={working} model={model} />
         <SubagentStrip sessionId={session.id} subagents={subagents} childSessions={children} />
         <Segmented<Tab>
           value={tab}
@@ -873,8 +948,15 @@ export default function SessionScreen() {
             { paddingBottom: keyboardVisible ? spacing.sm : Math.max(insets.bottom, spacing.md) },
           ]}
         >
-          {hasQuickActions ? (
+          {showQuickActions ? (
             <ChipRow style={styles.quickActions}>
+              <Chip
+                icon="cpu"
+                label={modelDisplayName(model).replace(/^Claude /, "")}
+                selected={chosenModel !== null}
+                accessibilityLabel={`Model: ${modelDisplayName(model)}. Change the model for your next messages`}
+                onPress={openModelPicker}
+              />
               {fileCount ? (
                 <Chip
                   icon="diff"
@@ -917,6 +999,7 @@ export default function SessionScreen() {
               <Icon name="image" size={20} color={colors.textMuted} />
             </Pressable>
             <TextInput
+              ref={inputRef}
               value={draft}
               onChangeText={setDraft}
               placeholder={working ? "Queue a follow-up…" : "Reply to the agent…"}
@@ -966,6 +1049,36 @@ export default function SessionScreen() {
           </View>
         </View>
       ) : null}
+
+      <PickerSheet
+        open={modelPickerOpen}
+        title="Model"
+        onClose={() => setModelPickerOpen(false)}
+        onClosed={() => {
+          if (refocus.current) inputRef.current?.focus();
+        }}
+        footer={
+          <SheetNote>
+            {`Your next messages in this session go to the model picked here. ${
+              HARNESS_LABELS[session.harness] ?? session.harness
+            } keeps the conversation so far.`}
+          </SheetNote>
+        }
+      >
+        <ScrollView>
+          <SheetSection title={HARNESS_LABELS[session.harness] ?? session.harness} />
+          {modelChoices.map((choice) => (
+            <PickerRow
+              key={choice}
+              label={modelDisplayName(choice)}
+              detail={choice === session.model ? "The session's model" : null}
+              icon="cpu"
+              selected={choice === model}
+              onPress={() => chooseModel(choice)}
+            />
+          ))}
+        </ScrollView>
+      </PickerSheet>
 
       {viewing ? (
         <MediaViewer sessionId={session.id} item={viewing} onClose={() => setViewing(null)} />

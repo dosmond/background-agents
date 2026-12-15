@@ -24,6 +24,7 @@ import { useApi } from "@/lib/auth";
 import { HARNESS_LABELS, modelDisplayName } from "@/lib/format";
 import { haptics } from "@/lib/haptics";
 import { useKeyboardHeight } from "@/lib/keyboard";
+import { harnessRuns } from "@/lib/models";
 import { greeting, offeredRepos, recentRepos, type RepoRef } from "@/lib/repo-suggestions";
 import {
   createSessionErrorMessage,
@@ -56,11 +57,6 @@ const APPEAR_DURATION_MS = 350;
 let draftPrompt = "";
 
 type Picker = "repo" | "agent" | "runsOn";
-
-/** Which harness can run a model: Claude Agent runs Anthropic models only. */
-function harnessRuns(harness: HarnessId, model: string): boolean {
-  return harness === "claude" ? model.startsWith("anthropic/") : true;
-}
 
 function readLastAgent(saved: string | null): { harness?: HarnessId; model?: string | null } {
   if (!saved) return {};
