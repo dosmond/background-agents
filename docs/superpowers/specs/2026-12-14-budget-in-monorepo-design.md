@@ -1,6 +1,6 @@
 # Budget: moving the ledger into this repo
 
-Status: draft for review. Date: 2026-12-14.
+Status: approved 2026-12-14, then revised the same day with what planning found (see "Revisions").
 
 ## Goal
 
@@ -14,7 +14,7 @@ interface.
 
 Later pieces (each with its own design) add an advisor chat that runs on the Claude subscription
 through the existing agent sessions, a weekly brief, and Amazon order detail. They are out of scope
-here, and so are the mobile app, the Node host and ledgers for more than one person.
+here, and so are the mobile app and ledgers for more than one person.
 
 ## Decisions already made
 
@@ -37,14 +37,26 @@ migrations. Money stays in integer cents.
 
 The package does not import the control plane. It exports:
 
-- `createBudgetApi(deps)`: a Hono app with the ledger's routes, moved from `/api/*` to `/budget/*`.
-- `runDailySync(deps)`: what the daily cron does (queue a sync for every institution).
-- `handleSync(message, deps)`: what one queued sync does.
+- `createBudgetApi()`: a Hono app with the ledger's routes, moved from `/api/*` to `/budget/*`. The
+  host passes `deps` with each request.
+- `enqueueAllInstitutions(deps)`: what the daily cron does (queue a sync for every institution).
+- `syncInstitution(deps, message)`: what one queued sync does.
 - The API's request and response types, for the web app.
 
-`deps` is everything the package needs from its host: its D1 database, the Plaid settings, the key
-that encrypts Plaid access tokens, a function that queues a sync, the public URL Plaid should call
-back, and the web origin Plaid should return a bank sign-in to.
+`deps` is everything the package needs from its host: its database, the Plaid settings, the key that
+encrypts Plaid access tokens, a function that queues a sync, the public URL Plaid should call back,
+and the web origin Plaid should return a bank sign-in to.
+
+Two choices keep the package cheap to host:
+
+- **No build step.** Its `exports` point at TypeScript source. The control plane bundles it with
+  esbuild, tests run it through Vitest, and the web app imports only its types. Nothing that builds
+  `shared` first needs to learn about it. (`packages/preview` already imports control-plane source
+  this way.)
+- **No Cloudflare types.** The ledger uses only `prepare`, `bind`, `first`, `all`, `run` and
+  `batch`, which is exactly the control plane's engine-neutral `SqlDatabase` port
+  (`src/db/sql-database.ts`). The package declares that same shape as its own `LedgerDatabase`
+  interface. A D1 binding satisfies it, and so does the Node host's SQLite adapter.
 
 ### The control plane
 
@@ -60,18 +72,33 @@ A new route module, `packages/control-plane/src/routes/budget.ts`, serves the pa
 - The module is added to `routes/catalog.ts`.
 
 Every route except the webhook is admitted as a signed-in person holding `budget.access`, with
-service actors denied:
+service actors denied, the way the audit log route is:
 
 ```ts
 admit({
   ...SCM_AGNOSTIC_HUMAN_USER_ROUTE,
-  cacheControl: NO_STORE,
+  cacheControl: "private, no-store",
   authorization: requirePermission("budget.access", { service: "deny" }),
 });
 ```
 
-When the deployment has no Budget database bound, every Budget route answers 404. The app is
-therefore optional: a deployment without it, the Node host and existing tests are unaffected.
+When the host has no Budget database, every Budget route answers 404 with a body that says Budget is
+not set up (not the generic not-found body, which the route tests reserve for unregistered paths).
+The app is therefore optional per deployment.
+
+### Both hosts
+
+The control plane runs on Cloudflare in production and on the Node host in the authenticated local
+preview (`npm run preview`), which is how frontend work is verified in a browser. Budget must work
+on both, or its screens could not be checked.
+
+- `Platform` (`src/types.ts`) gains `BUDGET_DB?: SqlDatabase`.
+- Cloudflare: `WorkerBindings` gains the D1 binding and `createCloudflareEnv` passes it through.
+- Node: the host opens a second SQLite file with the package's migrations, the way it opens the
+  global store. The package's migration files already meet the Node runner's rules (four-digit
+  prefix, no transaction statements).
+- Jobs and crons need nothing extra on Node: it runs every `JOB_KINDS` entry and every
+  `SCHEDULED_JOBS` entry already.
 
 ### Permission
 
@@ -81,6 +108,8 @@ therefore optional: a deployment without it, the Node host and existing tests ar
 - Administrators are excluded from it, the way they are excluded from
   `workspace.transfer_ownership`.
 - It cannot be granted to a custom role (`isCustomRolePermission` excludes it).
+- It cannot be carried by a personal access token (`withheld` in
+  `PERSONAL_ACCESS_TOKEN_GRANTABILITY`).
 
 There is one ledger for the deployment, not one per person. Only the owner can reach it.
 
@@ -91,10 +120,12 @@ A second D1 database, `open-inspect-<deployment>-budget`, bound to the control-p
 
 - Its migrations live in `packages/budget-advisor/migrations/` (today's `0001_init.sql` and
   `0002_seed_categories.sql`).
-- `scripts/d1-migrate.sh` already takes a database name and a migrations directory; the deploy
-  (`scripts/cloudflare-deploy/deploy.mjs`) calls it a second time for this database.
+- `scripts/d1-migrate.sh` already takes a database name and a migrations directory, and keeps its
+  ledger of applied migrations inside each database. The deploy
+  (`scripts/cloudflare-deploy/deploy.mjs`) calls it a second time for this database, and looks the
+  database's id up by name as it does for the first.
 - Terraform creates the database in `terraform/modules/cloudflare-environment/d1.tf`.
-- The control plane never reads this database itself. It hands the binding to the package.
+- The control plane never queries this database itself. It hands it to the package.
 
 Financial records are therefore held apart from the session index, session events and analytics, and
 can be exported or deleted on their own.
@@ -102,20 +133,22 @@ can be exported or deleted on their own.
 ### Sync job and daily cron
 
 - A new job kind, `budget.sync`, in `JOB_KINDS` (`src/jobs.ts`), with payload
-  `{ institutionId, trigger }` and the retry policy the standalone Worker's queue has today. Its
-  handler calls `handleSync`.
-- On Cloudflare each job kind is a queue: Terraform adds the queue and its dead-letter queue, and
-  `scripts/cloudflare-deploy/config.mjs` binds them (`BUDGET_SYNC_QUEUE`).
-- A new entry in `SCHEDULED_JOBS` (`src/scheduled-jobs.ts`) runs `runDailySync` once a day, and its
-  cron expression is added to `CONTROL_PLANE_CRONS`. Existing unit tests hold those two lists, and
-  the queue retry settings, equal.
+  `{ institutionId, trigger }` and the retry policy the standalone Worker's queue has today (five
+  retries). Its handler calls `syncInstitution`.
+- On Cloudflare each job kind is a queue. Terraform adds the queue and its dead-letter queue;
+  `scripts/cloudflare-deploy/config.mjs` adds the producer binding (`BUDGET_SYNC_QUEUE`) and the
+  consumer with its retry settings.
+- A new entry in `SCHEDULED_JOBS` (`src/scheduled-jobs.ts`) runs `enqueueAllInstitutions` once a
+  day, and its cron expression is added to `CONTROL_PLANE_CRONS`. An existing unit test holds those
+  two lists equal.
 
 ### Plaid webhook
 
 `POST /budget/webhooks/plaid` is the one Budget route with no sign-in. It is admitted the way the
 Sentry webhook is (`SCM_AGNOSTIC_HANDLER_AUTHENTICATED_ROUTE` with `NO_AUTHORIZATION`) and verified
 by the package's existing check of Plaid's signed header. A request that fails the check is rejected
-before anything is read or queued.
+before anything is read or queued. Plaid is given `WORKER_URL` plus that path as the webhook
+address.
 
 ### Settings and secrets
 
@@ -125,6 +158,9 @@ before anything is read or queued.
 | `PLAID_CLIENT_ID`             | secret | Plaid API identity                   |
 | `PLAID_SECRET`                | secret | Plaid API secret for `PLAID_ENV`     |
 | `BUDGET_TOKEN_ENCRYPTION_KEY` | secret | Encrypts Plaid access tokens at rest |
+
+All four are optional. Without the Plaid settings the screens still load, and connecting an account
+answers with a clear "Plaid is not set up" error; the local preview runs this way, on seed data.
 
 The key is separate from the control plane's other encryption keys, so rotating or leaking one does
 not touch the other. `ACCESS_TEAM`, `ACCESS_AUD`, `OWNER_EMAIL` and `DEV_AUTH_BYPASS` are not
@@ -143,14 +179,17 @@ which were drawn with this repository's tokens, controls and app shell.
   address.
 - "Budget" is added to `PRIMARY_APP_DESTINATIONS` with `requiredPermission: "budget.access"`, which
   puts it in the rail, the phone drawer and the command menu for the owner and hides it from
-  everyone else.
-- Data loads the way other pages load it: client components using SWR on `/api/budget/*`, served by
-  one catch-all Next route handler that relays to the control plane's `/budget/*` with the signed-in
-  person's session.
+  everyone else. Someone who opens the address without the permission sees a "you do not have
+  permission" notice, as the sessions page does.
+- Data loads the way other pages load it: client components using SWR on `/api/budget/*`. Each
+  resource has its own Next route handler that relays to the control plane, written like the
+  existing ones (session cookie check before the body is read, JSON parsed before relaying), so the
+  two tests that cover every relay route cover these too.
 - Controls come from `components/ui` (button, input, select, checkbox, switch, badge, segmented
   control, popover). Stat rows reuse the analytics stat strip. Charts use Recharts, already a
   dependency, with the `--chart-1` and `--chart-2` tokens.
-- `react-plaid-link` is added to the web app for connecting and repairing accounts.
+- `react-plaid-link` is added to the web app for connecting and repairing accounts. The web app sets
+  no content security policy that would block Plaid's script or frame.
 
 The Advisor tab and the "Ask the advisor" box on Overview are on the boards but are not built in
 this piece; a tab that leads nowhere is not shown.
@@ -159,7 +198,7 @@ this piece; a tab that leads nowhere is not shown.
 
 | From the standalone repository                                  | Here                                                                                              |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `src/worker/ledger`, `plaid`, `crypto`, `jobs`, `constants.ts`  | Moved into the package as they are                                                                |
+| `src/worker/ledger`, `plaid`, `crypto`, `jobs`, `constants.ts`  | Moved into the package; `D1Database` types become the package's `LedgerDatabase`                  |
 | `src/worker/api/*`, `app.ts`                                    | Moved; paths change from `/api` to `/budget`, the sign-in middleware and health route are removed |
 | `src/worker/auth/plaid-webhook.ts`                              | Moved                                                                                             |
 | `src/worker/auth/access.ts`, its tests                          | Dropped                                                                                           |
@@ -174,30 +213,43 @@ Files are copied without their git history. The standalone repository stays as i
 ## Deploy and repository plumbing
 
 - Terraform: one D1 database, one queue and its dead-letter queue.
-- `scripts/cloudflare-deploy/config.mjs`: the `BUDGET_DB` binding, the queue producer and consumer,
-  the cron expression, the Budget secrets.
-- `scripts/cloudflare-deploy/deploy.mjs`: the second migration run.
-- `scripts/cloudflare-deploy/changes.mjs`: a change under `packages/budget-advisor/` deploys the
-  control plane.
-- CI: the package joins the lint, typecheck and test jobs and their path filters; `knip.json` and
-  the coverage config learn about it.
-- Build order: the package is built after `shared` and before the control plane and the web app.
+- `scripts/cloudflare-deploy/config.mjs`: the database and queue names, the `BUDGET_DB` binding, the
+  queue producer and consumer, the cron expression, the four settings. Each setting also goes in
+  `deploy.env.example` and the deploy workflow's environment, which contract tests require.
+- `scripts/cloudflare-deploy/deploy.mjs`: the second database lookup and the second migration run.
+- `scripts/cloudflare-deploy/changes.mjs` and `deploy-production.yml`: a change under
+  `packages/budget-advisor/` deploys the control plane.
+- CI: the package's tests join the test job and its path filters; `knip.json` and the coverage
+  baseline learn about it. Lint, format and typecheck pick a new workspace up on their own.
 - `AGENTS.md`: the package table, the dependency graph and a short section on internal apps.
+  `FORK.md` still says this repository follows an upstream and is corrected.
 
 ## Tests
 
 - **Package**: its unit tests, and its integration tests in `workerd` against its own migrations,
   with the fake Plaid they use today.
 - **Control plane** (integration): for Budget routes, signed out gets 401; a member and an
-  administrator get 403; the owner gets 200; a service actor is denied; with no `BUDGET_DB` bound
-  the answer is 404. For the webhook, a bad signature is rejected and a good one queues a sync.
-  Every package route is registered behind `admit()`.
-- **Shared**: owner holds `budget.access`; administrator does not; it cannot be put in a custom
-  role.
-- **Web**: page tests in the style of the existing pages, including that "Budget" appears in the
-  navigation only with the permission.
-- **In a browser**: the authenticated local preview (`npm run preview`) with the seed data, checked
-  against the boards at desktop and phone widths, in light and dark.
+  administrator get 403; the owner gets 200; a bot is refused; with no Budget database the answer is
+  the "not set up" 404. For the webhook, a bad signature is rejected and nothing is queued (the
+  good-signature case is covered in the package, where the signing key can be faked). Every package
+  route is registered behind `admit()`. The tests that count or snapshot every route are updated.
+- **Shared**: owner holds `budget.access`; administrator does not; it cannot be put in a custom role
+  or a personal access token.
+- **Web**: page tests in the style of the existing pages, the relay routes added to the two tests
+  that cover every relay, and a check that "Budget" appears in the navigation only with the
+  permission.
+- **In a browser**: the authenticated local preview with seed data, checked against the boards at
+  desktop and phone widths, in light and dark.
+
+## Rolling out
+
+The web app rejects a permission list containing an id it does not know. So if the control plane
+deployed a new permission before the web app, the owner (the only person who gets this one) would
+see "Authorization is temporarily unavailable" until the web deploy finished.
+
+To avoid that, the first change to ship is a small one to the web app alone: it ignores permission
+ids it does not know instead of failing. Once that is deployed, the permission and everything else
+can ship in any order, and so can any permission added later.
 
 ## Before real bank data
 
@@ -209,16 +261,24 @@ production keys to the tailnet gate.
    non-owner gets 403.
 3. Connecting, syncing, repairing and disconnecting an account work end to end against Plaid's
    sandbox on the deployed instance.
-4. Request logs and audit events for Budget routes carry no request or response bodies.
+4. Request logs and audit events for Budget routes carry no request or response bodies. (Checked in
+   code while planning: they record the method, path, status and principal only. This item is the
+   check on the deployed instance.)
 
-## For the plan to check
+## Revisions
 
-- Cloudflare's limit on cron expressions per Worker. This adds a fourth. If the limit is three, the
-  daily sync is instead started by the every-minute tick when the day changes.
-- That `SCM_AGNOSTIC_HUMAN_USER_ROUTE` admits the web app's relayed session as a person, as the
-  analytics routes do with their policy.
-- Which control-plane setting holds the public URL to give Plaid for the webhook, and which holds
-  the web origin for the bank sign-in return.
-- The test that lists the web app's API routes (`delegated-auth-paths.test.ts`) and what it needs
-  from a catch-all route.
-- Whether the web app imports the package's types from built output, as it does for `shared`.
+Changes made after approval, from reading the code while planning. None changes what the owner sees.
+
+- **Both hosts, not Cloudflare only.** The local preview runs the control plane on the Node host, so
+  Budget is served there too. The database is handed over as the `SqlDatabase` port instead of a D1
+  type, which the control plane's lint rules required anyway.
+- **No build step for the package**, so the eight places that build `shared` first are untouched.
+- **One relay route per resource** in the web app instead of a single catch-all, because the tests
+  that cover every relay route cannot exercise a catch-all.
+- **The "not set up" 404 has its own body**, because the route tests treat the generic not-found
+  body as a missing route.
+- **Cron limit.** Cloudflare removed the three-per-Worker limit in 2023. The account limit is 5 on
+  the free plan and 250 on the paid plan; this deployment uses three today and Budget adds a fourth.
+- **Queue retry settings** are pinned by literals in `scripts/cloudflare-deploy/config.test.mjs`.
+  The comments in `src/jobs.ts` that describe a test comparing them with `JobRetryPolicy` are wrong;
+  no such test exists.
