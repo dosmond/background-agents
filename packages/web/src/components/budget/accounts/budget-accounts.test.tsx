@@ -190,6 +190,19 @@ describe("BudgetAccounts", () => {
     expect(state.launcher).toBeUndefined();
   });
 
+  it("shows Plaid's error code when Plaid refuses", async () => {
+    state.actions.createLinkToken.mockRejectedValue(
+      new BudgetRequestError("Plaid could not complete the request", 502, "INVALID_FIELD")
+    );
+    const user = userEvent.setup();
+    render(<BudgetAccounts />);
+    await user.click(screen.getByRole("button", { name: "Add account" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Bank, card or loan/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Plaid could not complete the request (INVALID_FIELD)."
+    );
+  });
+
   it("cannot add an account once every connection is used", () => {
     withInstitutions([institution({})], 10);
     render(<BudgetAccounts />);

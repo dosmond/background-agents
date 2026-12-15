@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ApiCategory,
   InstitutionsResponse,
@@ -33,6 +33,24 @@ describe("POST /api/plaid/link-token", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ linkToken: "link-sandbox-1" });
     expect(app.plaid.callsTo("createLinkToken")).toEqual([[{ kind: "bank" }]]);
+  });
+
+  it("passes on Plaid's error code and logs Plaid's explanation", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const app = testApp({ linkToken: plaidError("INVALID_FIELD", "INVALID_REQUEST") });
+    const response = await app.api("/budget/plaid/link-token", json({ kind: "bank" }));
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: "Plaid could not complete the request",
+      code: "INVALID_FIELD",
+    });
+    expect(log.mock.calls.map(([line]) => JSON.parse(String(line)))).toContainEqual({
+      event: "budget.plaid_error",
+      path: "/budget/plaid/link-token",
+      code: "INVALID_FIELD",
+      message: "fake INVALID_FIELD",
+    });
+    log.mockRestore();
   });
 
   it("uses update mode, with the stored token, to repair a connection", async () => {

@@ -60,7 +60,9 @@ const BADGE_TONES: Record<StatusBadge["tone"], string> = {
 
 function failureMessage(caught: unknown): string {
   if (caught instanceof BudgetRequestError) {
-    return caught.code === "plaid_not_configured" ? PLAID_NOT_CONFIGURED_MESSAGE : caught.message;
+    if (caught.code === "plaid_not_configured") return PLAID_NOT_CONFIGURED_MESSAGE;
+    // Plaid's error code, such as INVALID_FIELD, is what its documentation is indexed by.
+    return caught.code ? `${caught.message} (${caught.code}).` : caught.message;
   }
   return caught instanceof Error ? caught.message : "Budget could not do that";
 }
