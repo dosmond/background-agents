@@ -37,6 +37,11 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     messageId: z.string().min(1),
     clientRequestId: clientRequestIdSchema,
   }),
+  z.object({
+    type: z.literal("send_prompt_now"),
+    messageId: z.string().min(1),
+    clientRequestId: clientRequestIdSchema,
+  }),
   z.object({ type: z.literal("stop") }),
   z.object({
     type: z.literal("recover_preservation"),

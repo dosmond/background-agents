@@ -171,6 +171,11 @@ const serverMessageUnionSchema = z.discriminatedUnion("type", [
     messageId: z.string(),
   }),
   z.object({
+    type: z.literal("prompt_sent_now"),
+    clientRequestId: clientRequestIdSchema,
+    messageId: z.string(),
+  }),
+  z.object({
     type: z.literal("prompt_queue_updated"),
     promptQueue: z.array(promptQueueItemSchema),
   }),

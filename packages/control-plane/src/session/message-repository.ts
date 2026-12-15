@@ -24,6 +24,13 @@ type ExecutionCompleteEvent = Extract<SandboxEvent, { type: "execution_complete"
 
 export const STOP_CONFIRMATION_TIMEOUT_MS = 15_000;
 
+/**
+ * The order queued prompts run in: the one most recently sent now first, then the rest as they
+ * were queued.
+ */
+const PENDING_QUEUE_ORDER =
+  "prioritized_at IS NULL, prioritized_at DESC, created_at ASC, rowid ASC";
+
 const messageIdRowSchema = messageRowSchema.pick({ id: true });
 const messageStopConfirmationRowSchema = messageRowSchema
   .pick({ id: true, stop_confirmation_deadline: true })
@@ -294,7 +301,7 @@ export class MessageRepository {
 
   getNextPendingMessage(): MessageRow | null {
     const result = this.sql.exec(
-      `SELECT * FROM messages WHERE status = 'pending' ORDER BY created_at ASC, rowid ASC LIMIT 1`
+      `SELECT * FROM messages WHERE status = 'pending' ORDER BY ${PENDING_QUEUE_ORDER} LIMIT 1`
     );
     const rows = parseMessageRows(result.toArray());
     return rows[0] ?? null;
@@ -397,7 +404,7 @@ export class MessageRepository {
   getUnfinishedMessagePosition(messageId: string): number | null {
     const result = this.sql.exec(
       `SELECT id FROM messages WHERE status IN ('pending', 'processing')
-       ORDER BY CASE status WHEN 'processing' THEN 0 ELSE 1 END, created_at ASC, rowid ASC`
+       ORDER BY CASE status WHEN 'processing' THEN 0 ELSE 1 END, ${PENDING_QUEUE_ORDER}`
     );
     const index = (result.toArray() as Array<{ id: string }>).findIndex(
       (row) => row.id === messageId
@@ -408,7 +415,7 @@ export class MessageRepository {
   listUnfinishedMessages(): MessageRow[] {
     const result = this.sql.exec(
       `SELECT * FROM messages WHERE status IN ('pending', 'processing')
-       ORDER BY CASE status WHEN 'processing' THEN 0 ELSE 1 END, created_at ASC, rowid ASC`
+       ORDER BY CASE status WHEN 'processing' THEN 0 ELSE 1 END, ${PENDING_QUEUE_ORDER}`
     );
     return parseMessageRows(result.toArray());
   }
@@ -420,6 +427,17 @@ export class MessageRepository {
         ? [{ messageId: message.id, content: message.content, status }]
         : [];
     });
+  }
+
+  /** Puts a queued prompt at the front of the queue; false when it is no longer queued. */
+  prioritizePendingMessage(messageId: string, now: number): boolean {
+    const updated = this.sql.exec(
+      `UPDATE messages SET prioritized_at = ? WHERE id = ? AND status = 'pending'`,
+      now,
+      messageId
+    );
+    updated.toArray();
+    return updated.rowsWritten === 1;
   }
 
   cancelPendingMessage(messageId: string): boolean {
@@ -580,7 +598,7 @@ export class MessageRepository {
 
   listPendingMessagesWithCreatedAt(): Array<{ id: string; created_at: number }> {
     const result = this.sql.exec(
-      `SELECT id, created_at FROM messages WHERE status = 'pending' ORDER BY created_at ASC, rowid ASC`
+      `SELECT id, created_at FROM messages WHERE status = 'pending' ORDER BY ${PENDING_QUEUE_ORDER}`
     );
     return result.toArray() as Array<{ id: string; created_at: number }>;
   }

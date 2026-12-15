@@ -202,6 +202,7 @@ CREATE TABLE IF NOT EXISTS messages (
   status TEXT DEFAULT 'pending',                    -- 'pending', 'processing', 'completed', 'failed'
   error_message TEXT,                               -- If status='failed'
   stop_confirmation_deadline INTEGER,               -- Blocks dispatch until stop is confirmed or times out
+  prioritized_at INTEGER,                           -- Set when someone sends a queued prompt now; it runs first
   reported_cost_usd REAL NOT NULL DEFAULT 0,        -- Highest cumulative cost the runtime reported for this turn
   created_at INTEGER NOT NULL,
   started_at INTEGER,                               -- When processing began
@@ -892,6 +893,11 @@ export const MIGRATIONS: readonly SchemaMigration[] = [
       sql.exec(CANVAS_BOARDS_TABLE_SQL);
       sql.exec(CANVAS_COMMENTS_TABLE_SQL);
     },
+  },
+  {
+    id: 64,
+    description: "Let a queued prompt be sent now, ahead of the rest of the queue",
+    run: "ALTER TABLE messages ADD COLUMN prioritized_at INTEGER",
   },
 ];
 

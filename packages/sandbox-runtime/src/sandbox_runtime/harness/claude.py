@@ -94,7 +94,9 @@ ALLOWED_TOOLS: Final = (
     "KillShell",
 )
 DISALLOWED_TOOLS: Final = ("AskUserQuestion",)
-MAX_RECONNECTS_PER_SESSION: Final = 3
+# Fresh processes started in a row after failures, with no turn completing in between. A stop the
+# person asked for, or a shutdown, also starts a fresh process but is not a failure.
+MAX_CONSECUTIVE_FAILED_RECONNECTS: Final = 3
 # The CLI writes one NDJSON message per stdout line, and the SDK transport
 # fails the turn when a single line outgrows its buffer, so the ceiling has to
 # cover the largest line the runtime can produce. ``_user_messages`` inlines
@@ -219,7 +221,8 @@ class ClaudeHarness:
         self._managed_mcp_allowed: set[str] = set()
         self._resume_on_connect = False
         self._needs_reconnect = False
-        self._reconnects = 0
+        self._reconnect_after_failure = False
+        self._failed_reconnects = 0
         self._interrupted = False
         self._tool_client: ControlPlaneToolClient | None = None
         self._tool_server: Any = None
@@ -408,11 +411,11 @@ class ClaudeHarness:
         )
         if same_shape and self._client is not None:
             return self._client
-        if self._needs_reconnect:
+        if self._needs_reconnect and self._reconnect_after_failure:
             # Spent whether or not the previous attempt produced a client: a
             # connect that fails or hangs still counts against the budget.
-            self._reconnects += 1
-            if self._reconnects > MAX_RECONNECTS_PER_SESSION:
+            self._failed_reconnects += 1
+            if self._failed_reconnects > MAX_CONSECUTIVE_FAILED_RECONNECTS:
                 raise RuntimeError(
                     "The Claude agent process failed repeatedly for this session; "
                     "start a new session."
@@ -429,6 +432,7 @@ class ClaudeHarness:
         self._connected_model = model
         self._connected_effort = reasoning_effort
         self._needs_reconnect = False
+        self._reconnect_after_failure = False
         # §5.3 baseline rule: a new conversation's running totals start at zero.
         # A resumed child restores the transcript's totals, so the baselines
         # carry over from the last result, or stay unknown after resume_session.
@@ -505,12 +509,12 @@ class ClaudeHarness:
             raise
         except TimeoutError:
             self._trajectory.diagnostic("claude.connect_timeout", level="error")
-            self._needs_reconnect = True
+            self._reconnect_next_turn(failure=True)
             await self._interrupt_within_budget()
             return TurnOutcome.failed(f"Claude agent did not start within {max_duration:.0f}s.")
         except Exception as error:
             self._trajectory.diagnostic("claude.connect_error", level="error", exc=error)
-            self._needs_reconnect = True
+            self._reconnect_next_turn(failure=True)
             return TurnOutcome.failed(f"Claude agent failed to start: {error}")
 
         self._interrupted = False
@@ -539,19 +543,23 @@ class ClaudeHarness:
                     for event in translation.events:
                         await emit(event)
                     if translation.outcome is not None:
+                        if translation.outcome.success:
+                            # Only failures in a row exhaust the budget.
+                            self._failed_reconnects = 0
                         return translation.outcome
-            self._needs_reconnect = True
+            self._reconnect_next_turn(failure=True)
             await self._stop_subagents(emit)
             return TurnOutcome.failed(
                 "The Claude agent stream ended before the turn completed.",
                 message_cost_usd=None,
             )
         except asyncio.CancelledError:
-            self._needs_reconnect = True
+            # The bridge cancels a turn the person stopped, or one a shutdown ends: not a failure.
+            self._reconnect_next_turn(failure=False)
             raise
         except TimeoutError:
             await self._interrupt_within_budget()
-            self._needs_reconnect = True
+            self._reconnect_next_turn(failure=True)
             await self._stop_subagents(emit)
             return TurnOutcome.failed(f"Prompt exceeded max duration of {max_duration:.0f}s.")
         except _InactivityTimeout:
@@ -562,16 +570,22 @@ class ClaudeHarness:
                 timeout_s=timeout_seconds,
             )
             await self._interrupt_within_budget()
-            self._needs_reconnect = True
+            self._reconnect_next_turn(failure=True)
             await self._stop_subagents(emit)
             return TurnOutcome.failed(
                 f"Claude agent produced no output for {timeout_seconds:.0f}s."
             )
         except Exception as error:
             self._trajectory.diagnostic("claude.turn_error", level="error", exc=error)
-            self._needs_reconnect = True
+            self._reconnect_next_turn(failure=True)
             await self._stop_subagents(emit)
             return TurnOutcome.failed(f"Claude agent transport failed: {error}")
+
+    def _reconnect_next_turn(self, *, failure: bool) -> None:
+        """Start the next turn in a fresh process; only a failure spends the reconnect budget."""
+        self._needs_reconnect = True
+        if failure:
+            self._reconnect_after_failure = True
 
     async def _stop_subagents(self, emit: EventSink) -> None:
         """Report subagents stopped when the turn fails: the reconnect ends the child."""
@@ -614,8 +628,9 @@ class ClaudeHarness:
             return False
         self._interrupted = True
         # The bridge cancels the prompt task too; the next prompt reconnects so
-        # the interrupted turn's trailing messages never leak into it.
-        self._needs_reconnect = True
+        # the interrupted turn's trailing messages never leak into it. The person
+        # asked for the stop, so it is not a failure.
+        self._reconnect_next_turn(failure=False)
         # The bridge awaits this inline on its command loop, so a hung
         # interrupt would stall every later command; bound it like cleanup.
         return await self._interrupt_within_budget()
@@ -628,7 +643,7 @@ class ClaudeHarness:
         subprocess; unrelated sandbox services are left running.
         """
         self._interrupted = True
-        self._needs_reconnect = True
+        self._reconnect_next_turn(failure=False)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + max(timeout_seconds, 0.0)
         interrupt_deadline = min(

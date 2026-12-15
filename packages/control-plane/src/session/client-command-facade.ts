@@ -11,6 +11,7 @@ import type { ClientInfo } from "../types";
 import type {
   SessionClientCommands,
   ClientCancelPrompt,
+  ClientSendPromptNow,
   ClientPresence,
   ClientPrompt,
   ClientSubscribe,
@@ -52,6 +53,10 @@ export class SessionClientCommandFacade implements SessionClientCommands<
 
   cancelPrompt(connection: SessionWebSocket, message: ClientCancelPrompt): Promise<void> {
     return this.prompts.cancelQueuedPrompt(connection, message);
+  }
+
+  sendPromptNow(connection: SessionWebSocket, message: ClientSendPromptNow): Promise<void> {
+    return this.prompts.sendQueuedPromptNow(connection, message);
   }
 
   stopExecution(): Promise<void> {

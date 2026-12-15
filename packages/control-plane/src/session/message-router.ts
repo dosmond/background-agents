@@ -15,6 +15,7 @@ import type { Clock, ConnectedClient, SocketRegistry } from "./ports";
 const FETCH_HISTORY_MIN_INTERVAL_MS = 200;
 
 export type ClientCancelPrompt = Extract<ClientMessage, { type: "cancel_prompt" }>;
+export type ClientSendPromptNow = Extract<ClientMessage, { type: "send_prompt_now" }>;
 export type ClientPresence = Extract<ClientMessage, { type: "presence" }>;
 export type ClientPrompt = Extract<ClientMessage, { type: "prompt" }>;
 export type ClientSubscribe = Extract<ClientMessage, { type: "subscribe" }>;
@@ -40,6 +41,7 @@ export interface SessionClientCommands<Connection, Client extends ConnectedClien
   subscribe: (connection: Connection, message: ClientSubscribe) => Promise<void>;
   submitPrompt: (connection: Connection, client: Client, message: ClientPrompt) => Promise<void>;
   cancelPrompt: (connection: Connection, message: ClientCancelPrompt) => Promise<void>;
+  sendPromptNow: (connection: Connection, message: ClientSendPromptNow) => Promise<void>;
   stopExecution: () => Promise<void>;
   recoverShutdown: (action: RecoverShutdownCommand["action"]) => Promise<void>;
   notifyTyping: () => Promise<void>;
@@ -159,6 +161,11 @@ export class SessionMessageRouter<Connection, Client extends ConnectedClient> {
         case "cancel_prompt":
           if (!(await this.authorizeCommand(connection, client, "lifecycle"))) break;
           await this.deps.clientCommands.cancelPrompt(connection, data);
+          break;
+        case "send_prompt_now":
+          // It stops the turn in progress, so it needs what Stop needs.
+          if (!(await this.authorizeCommand(connection, client, "lifecycle"))) break;
+          await this.deps.clientCommands.sendPromptNow(connection, data);
           break;
         case "stop":
           if (!(await this.authorizeCommand(connection, client, "lifecycle"))) break;
@@ -309,7 +316,7 @@ export class SessionMessageRouter<Connection, Client extends ConnectedClient> {
   }
 
   private readInvalidCorrelatedRequest(raw: unknown): {
-    type: "prompt" | "cancel_prompt" | "recover_preservation";
+    type: "prompt" | "cancel_prompt" | "send_prompt_now" | "recover_preservation";
     clientRequestId?: string;
   } | null {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -317,6 +324,7 @@ export class SessionMessageRouter<Connection, Client extends ConnectedClient> {
     if (
       candidate.type !== "prompt" &&
       candidate.type !== "cancel_prompt" &&
+      candidate.type !== "send_prompt_now" &&
       candidate.type !== "recover_preservation"
     )
       return null;

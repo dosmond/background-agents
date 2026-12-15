@@ -123,4 +123,55 @@ describe("QueuedPromptStack", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove queued prompt: Reply in Linear" }));
     expect(onRemove).toHaveBeenCalledWith("linear-prompt");
   });
+
+  it("sends a queued prompt now when someone may stop the session", () => {
+    const onSendNow = vi.fn();
+    render(
+      <QueuedPromptStack
+        promptQueue={[
+          { messageId: "next", content: "Run next", status: "pending" },
+          { messageId: "urgent", content: "Needed now", status: "pending" },
+        ]}
+        cancellingPromptIds={new Set()}
+        onRemove={vi.fn()}
+        onSendNow={onSendNow}
+        capabilities={FULL_CAPABILITIES}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Send queued prompt now: Needed now" }));
+    expect(onSendNow).toHaveBeenCalledWith("urgent");
+  });
+
+  it("offers no send-now control without the right to stop the session", () => {
+    render(
+      <QueuedPromptStack
+        promptQueue={[{ messageId: "next", content: "Run next", status: "pending" }]}
+        cancellingPromptIds={new Set()}
+        onRemove={vi.fn()}
+        onSendNow={vi.fn()}
+        capabilities={{ ...FULL_CAPABILITIES, lifecycle: false }}
+      />
+    );
+
+    expect(
+      screen.queryByRole("button", { name: /Send queued prompt now/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it("disables both controls while a prompt is being sent now", () => {
+    render(
+      <QueuedPromptStack
+        promptQueue={[{ messageId: "urgent", content: "Needed now", status: "pending" }]}
+        cancellingPromptIds={new Set()}
+        onRemove={vi.fn()}
+        sendingNowPromptIds={new Set(["urgent"])}
+        onSendNow={vi.fn()}
+        capabilities={FULL_CAPABILITIES}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: /Send queued prompt now/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Remove queued prompt/ })).toBeDisabled();
+  });
 });

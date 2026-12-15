@@ -43,6 +43,7 @@ import { CheckIcon, CopyIcon, ErrorIcon } from "@/components/ui/icons";
 import { resolveParticipantDisplay } from "@/lib/participant-display";
 import { cn } from "@/lib/utils";
 import type { PromptQueueItem } from "@open-inspect/shared/types/server-messages";
+import { EXECUTION_STOPPED_REASON } from "@open-inspect/shared/types/prompts";
 import { GitHubAutofixFeedbackCard } from "@/components/github-autofix-feedback";
 import { ChildResultMessage } from "@/components/child-result-message";
 import { SessionMessageCard } from "@/components/session-message";
@@ -822,6 +823,15 @@ function WarningEvent({ event }: EventRendererProps) {
 
 function ExecutionCompleteEvent({ event }: EventRendererProps) {
   if (event.type !== "execution_complete") return null;
+
+  // Someone chose to stop it, often to send another prompt now: not a failure.
+  if (event.success === false && event.error === EXECUTION_STOPPED_REASON) {
+    return (
+      <StatusRow tone="muted" time={formatEventTime(event)}>
+        Stopped
+      </StatusRow>
+    );
+  }
 
   if (event.success === false) {
     return (

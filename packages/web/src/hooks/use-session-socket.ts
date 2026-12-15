@@ -79,6 +79,8 @@ interface UseSessionSocketReturn {
     clientRequestId?: string
   ) => Promise<QueuePromptResult>;
   cancelPrompt: (messageId: string) => Promise<CancelPromptResult>;
+  /** Runs a queued prompt next, stopping the turn in progress so it need not wait. */
+  sendPromptNow: (messageId: string) => Promise<SendPromptNowResult>;
   stopExecution: () => void;
   recoverShutdown: (action: ShutdownRecoveryAction) => Promise<ShutdownRecoveryResult>;
   sendTyping: () => void;
@@ -97,6 +99,7 @@ type QueuePromptResult =
   | CorrelatedRequestFailure;
 
 type CancelPromptResult = { ok: true; messageId: string } | CorrelatedRequestFailure;
+type SendPromptNowResult = { ok: true; messageId: string } | CorrelatedRequestFailure;
 /** Success confirms server acceptance only; the shutdown state confirms the outcome. */
 export type ShutdownRecoveryResult =
   { ok: true; action: ShutdownRecoveryAction } | CorrelatedRequestFailure;
@@ -237,6 +240,7 @@ export function useSessionSocket(
       } else if (
         message.type === "prompt_queued" ||
         message.type === "prompt_cancelled" ||
+        message.type === "prompt_sent_now" ||
         message.type === "shutdown_recovery_accepted"
       ) {
         pendingRequestsRef.current.get(message.clientRequestId)?.settleSuccess(message);
@@ -463,6 +467,28 @@ export function useSessionSocket(
     [isOpen, registerCorrelatedRequest, send, waitForSubscription]
   );
 
+  const sendPromptNow = useCallback(
+    async (messageId: string): Promise<SendPromptNowResult> => {
+      if (!isOpen() || !(await waitForSubscription()) || !isOpen()) {
+        return { ok: false, reason: "disconnected" };
+      }
+
+      const clientRequestId = crypto.randomUUID();
+      return new Promise<SendPromptNowResult>((resolve) => {
+        registerCorrelatedRequest<Extract<SendPromptNowResult, { ok: true }>>(
+          clientRequestId,
+          resolve,
+          (message) =>
+            message.type === "prompt_sent_now" && message.messageId === messageId
+              ? { ok: true, messageId }
+              : null
+        );
+        send({ type: "send_prompt_now", messageId, clientRequestId });
+      });
+    },
+    [isOpen, registerCorrelatedRequest, send, waitForSubscription]
+  );
+
   const sendTyping = useCallback(() => {
     if (!isOpen() || !subscribedRef.current) {
       return;
@@ -513,6 +539,7 @@ export function useSessionSocket(
     promptQueue: state.promptQueue,
     sendPrompt,
     cancelPrompt,
+    sendPromptNow,
     stopExecution,
     recoverShutdown,
     sendTyping,

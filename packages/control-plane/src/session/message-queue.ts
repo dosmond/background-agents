@@ -452,6 +452,43 @@ export class SessionMessageQueue {
     await this.sessionStatus.reconcileAfterQueueRemoval();
   }
 
+  /**
+   * Runs a queued prompt next without waiting for the turn in progress: the prompt moves to the
+   * front of the queue and the turn is stopped, as Stop would, so the queue moves on to it.
+   */
+  async sendQueuedPromptNow(
+    ws: SessionWebSocket,
+    data: { messageId: string; clientRequestId: string }
+  ): Promise<void> {
+    if (!this.messageRepository.prioritizePendingMessage(data.messageId, Date.now())) {
+      this.wsManager.send(ws, {
+        type: "error",
+        code: "PROMPT_NOT_PENDING",
+        message: "This prompt is no longer queued",
+        clientRequestId: data.clientRequestId,
+      });
+      return;
+    }
+
+    this.wsManager.send(ws, {
+      type: "prompt_sent_now",
+      clientRequestId: data.clientRequestId,
+      messageId: data.messageId,
+    });
+    this.broadcastPromptQueue();
+    this.log.info("prompt.sent_now", {
+      event: "prompt.sent_now",
+      message_id: data.messageId,
+    });
+
+    if (this.messageRepository.getProcessingMessageWithCreatedAt()) {
+      // The queue moves on once the sandbox confirms the stop.
+      await this.executionStop.stop();
+    } else {
+      await this.processMessageQueue();
+    }
+  }
+
   async processMessageQueue(): Promise<void> {
     if (!this.mayDispatch()) return;
     const currentSession = this.repository.getSession();

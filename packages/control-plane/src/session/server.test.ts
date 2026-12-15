@@ -55,6 +55,7 @@ function createHarness() {
     subscribe: vi.fn(async () => undefined),
     submitPrompt: vi.fn(async () => undefined),
     cancelPrompt: vi.fn(async () => undefined),
+    sendPromptNow: vi.fn(async () => undefined),
     stopExecution: vi.fn(async () => undefined),
     recoverShutdown: vi.fn(async () => undefined),
     notifyTyping: vi.fn(async () => undefined),
@@ -293,6 +294,11 @@ describe("SessionServer", () => {
       message: { type: "cancel_prompt", messageId: "message-1", clientRequestId: "request-1" },
       callback: "cancelPrompt",
     },
+    {
+      type: "send_prompt_now",
+      message: { type: "send_prompt_now", messageId: "message-1", clientRequestId: "request-1" },
+      callback: "sendPromptNow",
+    },
     { type: "stop", message: { type: "stop" }, callback: "stopExecution" },
     {
       type: "recover_preservation",
@@ -495,6 +501,11 @@ describe("SessionServer", () => {
   it.each([
     [{ type: "prompt", content: "work", clientRequestId: "request-1" }, "collaborate"],
     [{ type: "cancel_prompt", messageId: "message-1", clientRequestId: "request-1" }, "lifecycle"],
+    // It stops the turn in progress, so it needs what Stop needs.
+    [
+      { type: "send_prompt_now", messageId: "message-1", clientRequestId: "request-1" },
+      "lifecycle",
+    ],
     [{ type: "stop" }, "lifecycle"],
     [{ type: "recover_preservation", action: "restore_saved" }, "lifecycle"],
     [{ type: "typing" }, "collaborate"],
