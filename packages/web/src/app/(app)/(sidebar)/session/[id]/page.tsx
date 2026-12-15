@@ -126,6 +126,7 @@ function SessionContent({
     promptQueue,
     sendPrompt,
     cancelPrompt,
+    sendPromptNow,
     stopExecution,
     recoverShutdown,
     sendTyping,
@@ -253,6 +254,36 @@ function SessionContent({
       }
     },
     [cancelPrompt, capabilities.lifecycle, promptQueue, restorePrompt, setSubmitError]
+  );
+  const [sendingNowPromptIds, setSendingNowPromptIds] = useState<ReadonlySet<string>>(new Set());
+  const sendingNowPromptIdsRef = useRef(new Set<string>());
+  const handleSendQueuedPromptNow = useCallback(
+    async (messageId: string) => {
+      if (!capabilities.lifecycle) return;
+      if (sendingNowPromptIdsRef.current.has(messageId)) return;
+      const queuedPrompt = promptQueue.find((item) => item.messageId === messageId);
+      if (!queuedPrompt || queuedPrompt.status !== "pending") return;
+
+      sendingNowPromptIdsRef.current.add(messageId);
+      setSendingNowPromptIds(new Set(sendingNowPromptIdsRef.current));
+      try {
+        const result = await sendPromptNow(messageId);
+        if (!result.ok) {
+          setSubmitError(
+            result.message ??
+              (result.reason === "timeout"
+                ? "Sending the queued prompt timed out"
+                : result.reason === "disconnected"
+                  ? "Reconnect before sending a queued prompt"
+                  : "The queued prompt could not be sent now")
+          );
+        }
+      } finally {
+        sendingNowPromptIdsRef.current.delete(messageId);
+        setSendingNowPromptIds(new Set(sendingNowPromptIdsRef.current));
+      }
+    },
+    [capabilities.lifecycle, promptQueue, sendPromptNow, setSubmitError]
   );
 
   const [selectedMediaArtifactId, setSelectedMediaArtifactId] = useState<string | null>(null);
@@ -512,6 +543,8 @@ function SessionContent({
               promptQueue={promptQueue}
               cancellingPromptIds={cancellingPromptIds}
               onRemove={handleRemoveQueuedPrompt}
+              sendingNowPromptIds={sendingNowPromptIds}
+              onSendNow={handleSendQueuedPromptNow}
               capabilities={capabilities}
             />
           </div>
@@ -583,6 +616,8 @@ function SessionContent({
               promptQueue={promptQueue}
               cancellingPromptIds={cancellingPromptIds}
               onRemove={handleRemoveQueuedPrompt}
+              sendingNowPromptIds={sendingNowPromptIds}
+              onSendNow={handleSendQueuedPromptNow}
               capabilities={capabilities}
             />
           }

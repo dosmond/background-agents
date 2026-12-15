@@ -1,18 +1,27 @@
 "use client";
 
-import { ClockIcon, XIcon } from "@/components/ui/icons";
+import { ClockIcon, SendIcon, XIcon } from "@/components/ui/icons";
 import type { PromptQueueItem } from "@open-inspect/shared/types/server-messages";
 import type { SessionCapabilities } from "@/lib/session-capabilities";
+
+const NO_PROMPT_IDS: ReadonlySet<string> = new Set();
+const ACTION_CLASS_NAME =
+  "flex size-[22px] shrink-0 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.07] hover:text-foreground disabled:cursor-wait disabled:opacity-50";
 
 export function QueuedPromptStack({
   promptQueue,
   cancellingPromptIds,
   onRemove,
+  sendingNowPromptIds = NO_PROMPT_IDS,
+  onSendNow,
   capabilities,
 }: {
   promptQueue: PromptQueueItem[];
   cancellingPromptIds: ReadonlySet<string>;
   onRemove: (messageId: string) => void;
+  sendingNowPromptIds?: ReadonlySet<string>;
+  /** Runs the prompt next, stopping the turn in progress. */
+  onSendNow?: (messageId: string) => void;
   capabilities: SessionCapabilities;
 }) {
   const pendingPrompts = promptQueue.filter((item) => item.status === "pending");
@@ -36,12 +45,30 @@ export function QueuedPromptStack({
               <p className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap wrap-break-word text-sm leading-[1.5] text-muted-foreground">
                 {prompt.content}
               </p>
+              {capabilities.lifecycle && onSendNow && (
+                <button
+                  type="button"
+                  onClick={() => onSendNow(prompt.messageId)}
+                  disabled={
+                    sendingNowPromptIds.has(prompt.messageId) ||
+                    cancellingPromptIds.has(prompt.messageId)
+                  }
+                  className={ACTION_CLASS_NAME}
+                  aria-label={`Send queued prompt now: ${prompt.content}`}
+                  title="Send now: stop the current turn and run this next"
+                >
+                  <SendIcon className="h-3.5 w-3.5" />
+                </button>
+              )}
               {capabilities.lifecycle && (
                 <button
                   type="button"
                   onClick={() => onRemove(prompt.messageId)}
-                  disabled={cancellingPromptIds.has(prompt.messageId)}
-                  className="flex size-[22px] shrink-0 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.07] hover:text-foreground disabled:cursor-wait disabled:opacity-50"
+                  disabled={
+                    cancellingPromptIds.has(prompt.messageId) ||
+                    sendingNowPromptIds.has(prompt.messageId)
+                  }
+                  className={ACTION_CLASS_NAME}
                   aria-label={`Remove queued prompt: ${prompt.content}`}
                   title="Remove queued prompt"
                 >

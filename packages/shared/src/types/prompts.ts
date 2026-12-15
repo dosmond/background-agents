@@ -5,6 +5,9 @@ export const MAX_WEB_PROMPT_CHARS = 64_000;
 export const MAX_UNFINISHED_PROMPTS = 50;
 export const BLANK_PROMPT_MESSAGE = "Prompt content must not be blank without attachments";
 
+/** The error a turn records when someone stops it: a choice, not a failure. */
+export const EXECUTION_STOPPED_REASON = "Execution was stopped";
+
 export const clientRequestIdSchema = z.string().min(1).max(128);
 
 export function isBlankPrompt(prompt: {

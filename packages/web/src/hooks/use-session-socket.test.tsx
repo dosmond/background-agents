@@ -854,6 +854,76 @@ describe("useSessionSocket", () => {
     await expect(cancellation).resolves.toEqual({ ok: true, messageId: "message-1" });
   });
 
+  it("keeps sendPromptNow pending until the matching server acknowledgement", async () => {
+    const { result } = renderSessionSocket();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0];
+    act(() => {
+      socket.open();
+      socket.receive(createSubscribedMessage());
+    });
+
+    let sending!: ReturnType<typeof result.current.sendPromptNow>;
+    act(() => {
+      sending = result.current.sendPromptNow("message-1");
+    });
+    await waitFor(() => {
+      expect(socket.sentMessages).toContainEqual({
+        type: "send_prompt_now",
+        messageId: "message-1",
+        clientRequestId: "client-id",
+      });
+    });
+
+    let settled = false;
+    void sending.then(() => (settled = true));
+    act(() => {
+      socket.receive({
+        type: "prompt_sent_now",
+        clientRequestId: "client-id",
+        messageId: "another-message",
+      } as ServerMessage);
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    act(() => {
+      socket.receive({
+        type: "prompt_sent_now",
+        clientRequestId: "client-id",
+        messageId: "message-1",
+      } as ServerMessage);
+    });
+    await expect(sending).resolves.toEqual({ ok: true, messageId: "message-1" });
+  });
+
+  it("reports a prompt that is no longer queued when sending it now", async () => {
+    const { result } = renderSessionSocket();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0];
+    act(() => {
+      socket.open();
+      socket.receive(createSubscribedMessage());
+    });
+
+    const sending = result.current.sendPromptNow("message-1");
+    await waitFor(() => expect(socket.sentMessages).toHaveLength(2));
+    act(() => {
+      socket.receive({
+        type: "error",
+        code: "PROMPT_NOT_PENDING",
+        message: "This prompt is no longer queued",
+        clientRequestId: "client-id",
+      } as ServerMessage);
+    });
+
+    await expect(sending).resolves.toEqual({
+      ok: false,
+      reason: "rejected",
+      message: "This prompt is no longer queued",
+    });
+  });
+
   it("returns a correlated cancellation race error without treating it as success", async () => {
     const { result } = renderSessionSocket();
     await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));

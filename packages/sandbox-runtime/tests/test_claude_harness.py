@@ -1111,19 +1111,63 @@ class TestReconnectPolicy:
         assert h.clients[1].options["resume"] == h.harness.session_id
 
     @pytest.mark.asyncio
-    async def test_reconnect_budget_is_three_per_session(self, tmp_path: Path) -> None:
-        h = Harness(tmp_path, turns=[[_result(0.1)] for _ in range(6)])
+    async def test_failures_in_a_row_exhaust_the_reconnect_budget(self, tmp_path: Path) -> None:
+        h = Harness(tmp_path, turns=[[_result(0.1)] for _ in range(5)])
         await h.harness.open()
         await h.harness.create_session()
         await _run(h.harness)
+        # Each reconnect after a failure spends the budget until a turn completes. Here the
+        # failures come from turns that fail without completing (scripted below by hand).
         for _ in range(3):
-            h.harness._needs_reconnect = True
-            _, outcome = await _run(h.harness)
-            assert outcome.success is True
-        h.harness._needs_reconnect = True
+            h.harness._reconnect_next_turn(failure=True)
+            await h.harness._ensure_client("claude-sonnet-4-6", None)
+            h.harness._reconnect_next_turn(failure=True)
         _, outcome = await _run(h.harness)
         assert outcome.success is False
         assert "repeatedly" in (outcome.error or "")
+
+    @pytest.mark.asyncio
+    async def test_a_completed_turn_restores_the_reconnect_budget(self, tmp_path: Path) -> None:
+        h = Harness(tmp_path, turns=[[_result(0.1)] for _ in range(8)])
+        await h.harness.open()
+        await h.harness.create_session()
+        await _run(h.harness)
+        for _ in range(6):
+            h.harness._reconnect_next_turn(failure=True)
+            _, outcome = await _run(h.harness)
+            assert outcome.success is True
+        assert len(h.clients) == 7
+
+    @pytest.mark.asyncio
+    async def test_stopping_turns_never_spends_the_reconnect_budget(self, tmp_path: Path) -> None:
+        # Pushing a message through stops the running turn; that is not a failure, however often
+        # it happens before a turn completes.
+        h = Harness(tmp_path, turns=[[_result(0.1)]], client_kwargs={"hang": True})
+        await h.harness.open()
+        await h.harness.create_session()
+
+        async def emit(_event: dict[str, Any]) -> None:
+            pass
+
+        for attempt in range(6):
+            task = asyncio.create_task(
+                h.harness.run_prompt(HarnessPrompt(message_id=f"m{attempt}", text="x"), emit)
+            )
+            for _ in range(50):
+                if len(h.clients) == attempt + 1 and h.client.connected:
+                    break
+                await asyncio.sleep(0)
+            assert len(h.clients) == attempt + 1
+            # As the bridge stops a turn: cancel its task, then ask the harness to abort.
+            task.cancel()
+            assert await h.harness.abort() is True
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        h.client_kwargs["hang"] = False
+        _, outcome = await _run(h.harness)
+        assert outcome.success is True
+        assert len(h.clients) == 7
 
     @pytest.mark.asyncio
     async def test_failed_connects_spend_the_reconnect_budget(self, tmp_path: Path) -> None:

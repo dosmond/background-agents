@@ -9,9 +9,10 @@ import type { SessionMessenger } from "./messenger";
 import type { SessionCoreRepository } from "./session-core-repository";
 import type { SessionStatusService } from "./session-status-service";
 import type { SessionWebSocketManager } from "./websocket-manager";
+import { EXECUTION_STOPPED_REASON } from "@open-inspect/shared/types/prompts";
 
-/** The failure a stopped turn records; a child reports a turn that ended with it as stopped. */
-export const EXECUTION_STOPPED_REASON = "Execution was stopped";
+/** The error a stopped turn records; a child reports a turn that ended with it as stopped. */
+export { EXECUTION_STOPPED_REASON };
 
 export interface ExecutionStopPreparation {
   stopConfirmationDeadline: number;

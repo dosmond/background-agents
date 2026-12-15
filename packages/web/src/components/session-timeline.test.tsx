@@ -62,6 +62,49 @@ function toolCall(callId: string, tool: string, filePath: string): SandboxEvent 
   };
 }
 
+describe("turn outcomes", () => {
+  const completion = (
+    extra: Partial<Extract<SandboxEvent, { type: "execution_complete" }>>
+  ): SandboxEvent => ({
+    type: "execution_complete",
+    messageId: "message-1",
+    sandboxId: "sandbox-1",
+    timestamp: 1,
+    success: false,
+    ...extra,
+  });
+
+  it("shows a turn someone stopped as stopped, not failed", () => {
+    render(
+      <EventItem
+        event={completion({ error: "Execution was stopped" })}
+        sessionId="session-1"
+        currentParticipantId={null}
+        participantProfiles={{}}
+        onOpenMedia={() => {}}
+      />
+    );
+
+    expect(screen.getByText("Stopped")).toBeInTheDocument();
+    expect(screen.queryByText(/Execution failed/)).not.toBeInTheDocument();
+  });
+
+  it("still shows a turn that failed as failed", () => {
+    render(
+      <EventItem
+        event={completion({ error: "Sandbox exploded" })}
+        sessionId="session-1"
+        currentParticipantId={null}
+        participantProfiles={{}}
+        onOpenMedia={() => {}}
+      />
+    );
+
+    expect(screen.getByText(/Execution failed/)).toBeInTheDocument();
+    expect(screen.getByText("Sandbox exploded")).toBeInTheDocument();
+  });
+});
+
 describe("user message authors", () => {
   it("uses the canonical profile name and avatar when available", () => {
     render(
