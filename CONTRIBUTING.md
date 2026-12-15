@@ -52,6 +52,7 @@ npm test
 | `packages/web`             | Next.js web application              |
 | `packages/sandbox-runtime` | Shared in-sandbox agent runtime      |
 | `packages/modal-infra`     | Modal sandbox infrastructure         |
+| `packages/budget-advisor`  | Budget, an internal app (owner only) |
 | `packages/shared`          | Shared types and utilities           |
 
 ## Making Changes

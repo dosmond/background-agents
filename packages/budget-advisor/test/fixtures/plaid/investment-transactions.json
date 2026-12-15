@@ -1,0 +1,38 @@
+{
+  "investment_transactions": [
+    {
+      "investment_transaction_id": "inv-buy",
+      "account_id": "acc-brokerage",
+      "security_id": "sec-vti",
+      "date": "2026-03-12",
+      "name": "BUY Vanguard Total Stock Market ETF",
+      "quantity": 2,
+      "amount": 500.5,
+      "fees": 1.25,
+      "type": "buy",
+      "subtype": "buy"
+    },
+    {
+      "investment_transaction_id": "inv-deposit",
+      "account_id": "acc-brokerage",
+      "security_id": null,
+      "date": "2026-03-11",
+      "name": "ACH DEPOSIT",
+      "quantity": 0,
+      "amount": -1000,
+      "fees": 0,
+      "type": "cash",
+      "subtype": "deposit"
+    }
+  ],
+  "securities": [
+    {
+      "security_id": "sec-vti",
+      "name": "Vanguard Total Stock Market ETF",
+      "ticker_symbol": "VTI",
+      "type": "etf"
+    }
+  ],
+  "total_investment_transactions": 2,
+  "request_id": "req-3"
+}

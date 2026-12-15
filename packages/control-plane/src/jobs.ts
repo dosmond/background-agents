@@ -6,8 +6,9 @@
  * for a retry. Nothing outside the hosts' adapters sees a queue.
  *
  * On Cloudflare each kind is a Queue (`cloudflare/job-queue.ts`) whose
- * consumer Terraform declares with the retry settings below; a unit test
- * holds the two equal. On Node, one persisted jobs table and poller deliver
+ * consumer the Cloudflare deploy declares with the retry settings below
+ * (`scripts/cloudflare-deploy/config.mjs`, pinned by `config.test.mjs`;
+ * nothing checks the two against each other, so change both). On Node, one persisted jobs table and poller deliver
  * the same registry (`node/job-queue.ts`).
  *
  * Retry taxonomy. Delivery is at-least-once on every host, so a handler
@@ -20,9 +21,15 @@
  * health check) can see it.
  */
 
+import {
+  SYNC_MAX_RETRIES,
+  SYNC_RETRY_BASE_DELAY_MS,
+  type SyncMessage,
+} from "@open-inspect/budget-advisor";
 import { githubAutofixEnvelopeSchema, type GitHubAutofixEnvelope } from "@open-inspect/shared";
 import type { z } from "zod";
 import { handleAutofixJob } from "./autofix/handler";
+import { budgetSyncJobSchema, handleBudgetSyncJob } from "./budget-advisor/sync-job";
 import type { SqlDatabase } from "./db/sql-database";
 import { handleImageBuildFinalization } from "./image-builds/finalization-consumer";
 import {
@@ -99,6 +106,16 @@ export const JOB_KINDS = {
     payload: githubAutofixEnvelopeSchema,
     retry: { maxAttempts: 5, retryDelayMs: 30_000 },
     handle: handleAutofixJob,
+  }),
+  /**
+   * Sync one Budget institution from Plaid. The handler picks its own doubling delay and, on
+   * the last delivery or a failure retrying cannot fix, marks the institution as in error and
+   * acknowledges, so a failed sync never dead-letters; the daily run tries again.
+   */
+  "budget.sync": defineJobKind<SyncMessage>({
+    payload: budgetSyncJobSchema,
+    retry: { maxAttempts: SYNC_MAX_RETRIES + 1, retryDelayMs: SYNC_RETRY_BASE_DELAY_MS },
+    handle: handleBudgetSyncJob,
   }),
 };
 

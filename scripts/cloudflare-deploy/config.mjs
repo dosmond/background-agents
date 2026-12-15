@@ -35,9 +35,14 @@ export const DEFAULTS = Object.freeze({
   SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS: "120000",
   SANDBOX_BOOT_TIMEOUT_MS: "1800000",
   TEAMS_ENFORCEMENT: "shadow",
+  // Budget talks to Plaid's sandbox until this is set to "production" on purpose.
+  PLAID_ENV: "sandbox",
 });
 
 const SANDBOX_PROVIDERS = ["modal", "modal-vm"];
+const PLAID_ENVIRONMENTS = ["sandbox", "production"];
+/** Base64 of exactly 32 bytes. */
+const BASE64_32_BYTES = /^[A-Za-z0-9+/]{43}=$/;
 const LOCATION_HINTS = [
   "wnam",
   "enam",
@@ -70,10 +75,15 @@ const MIGRATIONS_WITH_SCHEDULER_RETIREMENT = [
 ];
 
 // The image-build schedule must match IMAGE_BUILD_SCHEDULER_CRON in
-// packages/control-plane/src/image-builds/scheduler.ts, and the draft sweep
-// ABANDONED_DRAFT_SWEEP_CRON in abandoned-draft-sweep.ts (scheduled-jobs.test.ts
-// checks both).
-export const CONTROL_PLANE_CRONS = Object.freeze(["* * * * *", "7,37 * * * *", "23 * * * *"]);
+// packages/control-plane/src/image-builds/scheduler.ts, the draft sweep
+// ABANDONED_DRAFT_SWEEP_CRON in abandoned-draft-sweep.ts, and the daily Budget sync
+// BUDGET_DAILY_SYNC_CRON in budget-advisor/deps.ts (scheduled-jobs.test.ts checks all three).
+export const CONTROL_PLANE_CRONS = Object.freeze([
+  "* * * * *",
+  "7,37 * * * *",
+  "23 * * * *",
+  "0 10 * * *",
+]);
 
 const COMPATIBILITY_DATE = "2024-09-23";
 
@@ -216,6 +226,13 @@ export function readSettings(env) {
     sandboxUnattendedInactivityTimeoutMs: int("SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS"),
     sandboxBootTimeoutMs: int("SANDBOX_BOOT_TIMEOUT_MS"),
     teamsEnforcement: trimmed("TEAMS_ENFORCEMENT"),
+
+    // Budget (packages/budget-advisor). All optional: without them Budget reads its ledger
+    // and refuses to talk to Plaid.
+    plaidEnv: trimmed("PLAID_ENV"),
+    plaidClientId: trimmed("PLAID_CLIENT_ID"),
+    plaidSecret: trimmed("PLAID_SECRET"),
+    budgetTokenEncryptionKey: trimmed("BUDGET_TOKEN_ENCRYPTION_KEY"),
   };
 
   validate(s, errors);
@@ -345,6 +362,21 @@ function validate(s, errors) {
     "PROVIDER_ACCOUNTS_ENCRYPTION_KEY must be blank or a Base64-encoded 32-byte key."
   );
 
+  // Budget
+  fail(
+    PLAID_ENVIRONMENTS.includes(s.plaidEnv),
+    `PLAID_ENV must be one of ${PLAID_ENVIRONMENTS.join(", ")}.`
+  );
+  const plaidValues = [s.plaidClientId, s.plaidSecret, s.budgetTokenEncryptionKey];
+  fail(
+    plaidValues.every((value) => value !== "") || plaidValues.every((value) => value === ""),
+    "PLAID_CLIENT_ID, PLAID_SECRET and BUDGET_TOKEN_ENCRYPTION_KEY must be set together, or all left empty."
+  );
+  fail(
+    s.budgetTokenEncryptionKey === "" || BASE64_32_BYTES.test(s.budgetTokenEncryptionKey),
+    "BUDGET_TOKEN_ENCRYPTION_KEY must be blank or a Base64-encoded 32-byte key (openssl rand -base64 32)."
+  );
+
   // Sandbox providers
   fail(s.modalWorkspace !== "", "MODAL_WORKSPACE must be set.");
   fail(s.modalApiSecret !== "", "MODAL_API_SECRET must be set.");
@@ -390,6 +422,7 @@ export function resourceNames(s) {
     githubBot: `open-inspect-github-bot-${suffix}`,
     linearBot: `open-inspect-linear-bot-${suffix}`,
     d1Database: `open-inspect-${suffix}`,
+    budgetD1Database: `open-inspect-${suffix}-budget`,
     mediaBucket: s.r2MediaBucketName !== "" ? s.r2MediaBucketName : `open-inspect-media-${suffix}`,
     kv: {
       sessionIndex: `open-inspect-session-index-${suffix}`,
@@ -404,6 +437,8 @@ export function resourceNames(s) {
       slackCompletionDlq: `open-inspect-slack-completion-dlq-${suffix}`,
       githubAutofix: `open-inspect-github-autofix-${suffix}`,
       githubAutofixDlq: `open-inspect-github-autofix-dlq-${suffix}`,
+      budgetSync: `open-inspect-budget-sync-${suffix}`,
+      budgetSyncDlq: `open-inspect-budget-sync-dlq-${suffix}`,
     },
   };
 }
@@ -487,6 +522,7 @@ function controlPlaneVars(s) {
     MODAL_WORKSPACE: s.modalWorkspace,
     MODAL_ENVIRONMENT: s.modalEnvironment,
     MODAL_ENVIRONMENT_WEB_SUFFIX: s.modalEnvironmentWebSuffix,
+    PLAID_ENV: s.plaidEnv,
   };
 }
 
@@ -518,6 +554,11 @@ function controlPlaneSecrets(s) {
     SLACK_BOT_TOKEN: secret(s.slackBotToken),
     // Authenticates push notifications to the mobile app through Expo.
     EXPO_ACCESS_TOKEN: secret(s.expoAccessToken),
+    // Budget's Plaid credentials and the key its Plaid access tokens are encrypted with.
+    // Losing the key means reconnecting every institution, so the owner keeps a copy.
+    PLAID_CLIENT_ID: secret(s.plaidClientId),
+    PLAID_SECRET: secret(s.plaidSecret),
+    BUDGET_TOKEN_ENCRYPTION_KEY: secret(s.budgetTokenEncryptionKey),
   };
 }
 
@@ -540,7 +581,7 @@ function serviceBinding(s, binding, service) {
  *
  * @param s settings from readSettings()
  * @param resources {{ kvIds: Record<string,string>, d1DatabaseId: string,
- *   controlPlaneMigrationTag: string|null }}
+ *   budgetD1DatabaseId: string, controlPlaneMigrationTag: string|null }}
  */
 export function planWorkers(s, resources) {
   const n = resourceNames(s);
@@ -564,11 +605,17 @@ export function planWorkers(s, resources) {
       kv_namespaces: [kvBinding("REPOS_CACHE", n.kv.sessionIndex, kvIds)],
       d1_databases: [
         { binding: "DB", database_id: resources.d1DatabaseId, database_name: n.d1Database },
+        {
+          binding: "BUDGET_DB",
+          database_id: resources.budgetD1DatabaseId,
+          database_name: n.budgetD1Database,
+        },
       ],
       r2_buckets: [{ binding: "MEDIA_BUCKET", bucket_name: n.mediaBucket }],
       queues: {
         producers: [
           { binding: "IMAGE_BUILD_FINALIZATION_QUEUE", queue: n.queues.imageBuildFinalization },
+          { binding: "BUDGET_SYNC_QUEUE", queue: n.queues.budgetSync },
           // The autofix bindings also feed the operator health check its
           // read-only queue metrics; production stays with the GitHub bot.
           ...(s.enableGithubBot
@@ -587,6 +634,19 @@ export function planWorkers(s, resources) {
             max_concurrency: 5,
             max_retries: 12,
             retry_delay: 15,
+          },
+          // The budget.sync job kind (packages/control-plane/src/jobs.ts): max_retries is
+          // SYNC_MAX_RETRIES and retry_delay SYNC_RETRY_BASE_DELAY_MS in seconds, from
+          // packages/budget-advisor/src/constants.ts. One at a time, because each sync
+          // re-pairs transfers across every account.
+          {
+            queue: n.queues.budgetSync,
+            dead_letter_queue: n.queues.budgetSyncDlq,
+            max_batch_size: 1,
+            max_batch_timeout: 1,
+            max_concurrency: 1,
+            max_retries: 5,
+            retry_delay: 60,
           },
           ...(s.enableGithubBot
             ? [

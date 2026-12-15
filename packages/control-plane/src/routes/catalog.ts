@@ -16,6 +16,7 @@ import { analyticsRoutes } from "./analytics";
 import { auditEventRoutes } from "./audit-events";
 import { autofixRoutes } from "./autofix";
 import { automationRoutes } from "./automations";
+import { budgetAdvisorRoutes } from "./budget-advisor";
 import { browserAuthRoutes } from "./browser-auth";
 import { channelBindingRoutes } from "./channel-bindings";
 import { commitSigningRoutes } from "./commit-signing";
@@ -130,6 +131,9 @@ export const catalog: readonly RouteModule[] = [
 
   // Workspace audit log
   auditEventRoutes,
+
+  // Budget: the Owner's personal ledger (packages/budget-advisor)
+  budgetAdvisorRoutes,
 
   // Pull request feedback Autofix activity
   autofixRoutes,

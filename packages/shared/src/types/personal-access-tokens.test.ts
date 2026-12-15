@@ -57,6 +57,7 @@ describe("personal access token grantability", () => {
     "provider_accounts.manage",
     "mcp_servers.manage",
     "workspace.personal_access_tokens.manage",
+    "budget.access",
   ] as const)("withholds workspace administration: %s", (permission) => {
     expect(isPersonalAccessTokenGrantable(permission)).toBe(false);
     expect(PERSONAL_ACCESS_TOKEN_GRANTABLE_PERMISSIONS).not.toContain(permission);

@@ -9,6 +9,15 @@
     "src/index.ts"
   ],
   "packages": {
+    "budget-advisor": {
+      "provider": "istanbul",
+      "metrics": {
+        "statements": { "covered": 775, "total": 797 },
+        "branches": { "covered": 469, "total": 513 },
+        "functions": { "covered": 166, "total": 172 },
+        "lines": { "covered": 691, "total": 707 }
+      }
+    },
     "control-plane": {
       "provider": "istanbul",
       "metrics": {

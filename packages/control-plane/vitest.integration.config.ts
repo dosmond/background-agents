@@ -7,6 +7,7 @@ import { webcrypto } from "node:crypto";
 import { createRequire } from "node:module";
 
 const migrationsPath = path.resolve(__dirname, "../../terraform/d1/migrations");
+const budgetMigrationsPath = path.resolve(__dirname, "../budget-advisor/migrations");
 
 // Pin luxon to its CommonJS build. vite 8 resolves luxon via the "import"
 // condition to its ESM build, but cron-parser (a CJS transitive dep of
@@ -41,6 +42,7 @@ export default defineConfig({
   plugins: [
     cloudflareTest(async () => {
       const migrations = await readD1Migrations(migrationsPath);
+      const budgetMigrations = await readD1Migrations(budgetMigrationsPath);
       const mcpFixture = new ManagedMcpGatewayFixture();
       const oauthClients = new OAuthClientMetadataFixture();
       let mcpExchangeStarted = false;
@@ -190,7 +192,7 @@ export default defineConfig({
             }
             throw new Error(`Unexpected outbound request: ${request.url}`);
           },
-          queueProducers: ["IMAGE_BUILD_FINALIZATION_QUEUE"],
+          queueProducers: ["IMAGE_BUILD_FINALIZATION_QUEUE", "BUDGET_SYNC_QUEUE"],
           bindings: {
             IMAGE_CALLBACK_TOKEN_PEPPER: "test-callback-pepper",
             SERVICE_AUTH_SECRET_WEB: "test-service-secret-web",
@@ -220,6 +222,7 @@ export default defineConfig({
             // TEST_MODELS run on the noop provider; the test setup connects it.
             ENABLE_NOOP_PROVIDER: "true",
             TEST_MIGRATIONS: migrations,
+            TEST_BUDGET_MIGRATIONS: budgetMigrations,
           },
         },
       };

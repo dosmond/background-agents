@@ -350,6 +350,12 @@ LINEAR_CLIENT_SECRET
 LINEAR_WEBHOOK_SECRET
 LINEAR_API_KEY # Optional; fallback comment posting
 
+# Budget (optional; without them Budget shows its data but cannot reach Plaid)
+PLAID_ENV # Optional; defaults to sandbox
+PLAID_CLIENT_ID
+PLAID_SECRET
+BUDGET_TOKEN_ENCRYPTION_KEY
+
 # Security Secrets
 TOKEN_ENCRYPTION_KEY
 REPO_SECRETS_ENCRYPTION_KEY

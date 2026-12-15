@@ -1,0 +1,78 @@
+/**
+ * What the control plane hands Budget (packages/budget-advisor): its database, Plaid, the job
+ * queue and a clock, built from the deployment's settings. "Budget" here is the personal
+ * ledger app, not a session's spending cap (session/budget-authorization.ts).
+ */
+
+import {
+  createPlaidClient,
+  createWebhookVerifier,
+  PLAID_ENVIRONMENTS,
+  PLAID_OAUTH_RETURN_PATH,
+  PLAID_WEBHOOK_PATH,
+  type BudgetDeps,
+  type PlaidAccess,
+  type PlaidEnvironment,
+} from "@open-inspect/budget-advisor";
+import type { Env } from "../types";
+
+/**
+ * Daily at 10:00 UTC: queue a full sync of every connected Budget institution, a safety net
+ * for webhooks Plaid did not send and the run that records each day's balances.
+ */
+export const BUDGET_DAILY_SYNC_CRON = "0 10 * * *";
+
+/** Plaid's environment when `PLAID_ENV` is unset. Real bank data needs it set explicitly. */
+const DEFAULT_PLAID_ENVIRONMENT: PlaidEnvironment = "sandbox";
+
+// One per isolate, so a Plaid verification key fetched for one webhook serves the next.
+const verifyWebhook = createWebhookVerifier();
+
+/** Budget's dependencies on this deployment, or null when it has no Budget database. */
+export function budgetDeps(env: Env): BudgetDeps | null {
+  const db = env.BUDGET_DB;
+  if (!db) return null;
+  return {
+    db,
+    plaid: budgetPlaidAccess(env),
+    enqueueSync: (payload) => env.JOBS.send({ kind: "budget.sync", payload }),
+    verifyWebhook,
+    now: () => new Date(),
+  };
+}
+
+/**
+ * Plaid as the settings describe it, or null when any part is missing: the client id, the
+ * secret, the token key, and the two public URLs Plaid is given (the control plane's, for
+ * webhooks; the web app's, for a bank's sign-in to return to).
+ */
+export function budgetPlaidAccess(env: Env): PlaidAccess | null {
+  const clientId = present(env.PLAID_CLIENT_ID);
+  const secret = present(env.PLAID_SECRET);
+  const tokenEncryptionKey = present(env.BUDGET_TOKEN_ENCRYPTION_KEY);
+  const workerUrl = present(env.WORKER_URL);
+  const webAppUrl = present(env.WEB_APP_URL);
+  if (!clientId || !secret || !tokenEncryptionKey || !workerUrl || !webAppUrl) return null;
+  return {
+    client: createPlaidClient({
+      environment: plaidEnvironment(env.PLAID_ENV),
+      clientId,
+      secret,
+      webhookUrl: new URL(PLAID_WEBHOOK_PATH, workerUrl).href,
+      redirectUri: new URL(PLAID_OAUTH_RETURN_PATH, webAppUrl).href,
+    }),
+    tokenEncryptionKey,
+  };
+}
+
+/** `PLAID_ENV`, which the deploy validates; anything else is a misconfiguration, not a default. */
+export function plaidEnvironment(value: string | undefined): PlaidEnvironment {
+  const raw = present(value);
+  if (raw === undefined) return DEFAULT_PLAID_ENVIRONMENT;
+  if ((PLAID_ENVIRONMENTS as readonly string[]).includes(raw)) return raw as PlaidEnvironment;
+  throw new Error(`PLAID_ENV must be one of ${PLAID_ENVIRONMENTS.join(", ")}`);
+}
+
+function present(value: string | undefined): string | undefined {
+  return value === undefined || value === "" ? undefined : value;
+}

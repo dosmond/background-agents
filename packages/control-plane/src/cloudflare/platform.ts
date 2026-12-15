@@ -29,6 +29,8 @@ export interface WorkerBindings extends EnvConfig, JobQueueBindings {
   LINEAR_BOT?: Fetcher;
   AUTOFIX_DLQ?: Queue<unknown>;
   DB: D1Database;
+  /** Budget's database; bound only on deployments that run Budget. */
+  BUDGET_DB?: D1Database;
   MEDIA_BUCKET: R2Bucket;
 }
 
@@ -41,6 +43,7 @@ export interface WorkerBindings extends EnvConfig, JobQueueBindings {
 export function createCloudflareEnv(bindings: WorkerBindings): Env {
   const {
     DB,
+    BUDGET_DB,
     SESSION,
     REPOS_CACHE,
     MEDIA_BUCKET,
@@ -49,6 +52,7 @@ export function createCloudflareEnv(bindings: WorkerBindings): Env {
     AUTOFIX_QUEUE,
     AUTOFIX_DLQ,
     IMAGE_BUILD_FINALIZATION_QUEUE,
+    BUDGET_SYNC_QUEUE,
     SESSION_DO_LOCATION_HINT: raw,
     ...config
   } = bindings;
@@ -66,7 +70,8 @@ export function createCloudflareEnv(bindings: WorkerBindings): Env {
     LINEAR_BOT,
     AUTOFIX_QUEUE,
     AUTOFIX_DLQ,
-    JOBS: createQueueJobs({ IMAGE_BUILD_FINALIZATION_QUEUE, AUTOFIX_QUEUE }),
+    JOBS: createQueueJobs({ IMAGE_BUILD_FINALIZATION_QUEUE, AUTOFIX_QUEUE, BUDGET_SYNC_QUEUE }),
+    ...(BUDGET_DB ? { BUDGET_DB } : {}),
   };
   return { ...config, ...platform };
 }

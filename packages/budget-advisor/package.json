@@ -1,0 +1,30 @@
+{
+  "name": "@open-inspect/budget-advisor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Budget: a personal ledger fed by Plaid, mounted by the control plane.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./api-types": "./src/api-types.ts",
+    "./dev-seed": "./scripts/seed.mjs"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:coverage": "vitest run --config vitest.coverage.config.ts --coverage",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p test/integration",
+    "seed:sql": "node scripts/seed-dev.mjs"
+  },
+  "dependencies": {
+    "hono": "^4.13.21",
+    "jose": "^6.2.15"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.9.2",
+    "@cloudflare/workers-types": "^5.20261124.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0",
+    "wrangler": "^4.168.0"
+  }
+}

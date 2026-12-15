@@ -31,6 +31,7 @@ export const DEPLOY_PATHS = Object.freeze([
   ".nvmrc",
   "package-lock.json",
   "package.json",
+  "packages/budget-advisor/**",
   "packages/control-plane/**",
   "packages/github-bot/**",
   "packages/linear-bot/**",

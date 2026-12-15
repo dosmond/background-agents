@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkAutofixQueueHealth } from "./autofix/queue-health";
+import { BUDGET_DAILY_SYNC_CRON } from "./budget-advisor/deps";
 import { SessionIndexStore } from "./db/session-index";
 import type { SqlDatabase } from "./db/sql-database";
 import type * as ImageBuildScheduler from "./image-builds/scheduler";
@@ -94,7 +95,12 @@ describe("SCHEDULED_JOBS", () => {
     expect(new Set(crons).size).toBe(crons.length);
     expect(new Set(SCHEDULED_JOBS.map((job) => job.name)).size).toBe(crons.length);
     expect([...crons].sort()).toEqual(
-      [SCHEDULER_TICK_CRON, IMAGE_BUILD_SCHEDULER_CRON, ABANDONED_DRAFT_SWEEP_CRON].sort()
+      [
+        SCHEDULER_TICK_CRON,
+        IMAGE_BUILD_SCHEDULER_CRON,
+        ABANDONED_DRAFT_SWEEP_CRON,
+        BUDGET_DAILY_SYNC_CRON,
+      ].sort()
     );
     expect([...deployedCronTriggers()].sort()).toEqual([...crons].sort());
     for (const job of SCHEDULED_JOBS) expect(findScheduledJob(job.cron)).toBe(job);
@@ -134,5 +140,31 @@ describe("SCHEDULED_JOBS", () => {
     expect(client).toBe(vi.mocked(SessionDraftExpiryClient).mock.instances[0]);
     expect(log).toBe(deps.log);
     expect(sweepRun).toHaveBeenCalledWith(1_234_567);
+  });
+
+  it("queues the daily Budget sync for every institution still connected", async () => {
+    const deps = fakeDeps();
+    const send = vi.fn(async () => {});
+    const all = vi.fn(async () => ({ results: [{ id: "inst-1" }, { id: "inst-2" }] }));
+    deps.env = {
+      ...deps.env,
+      JOBS: { send },
+      BUDGET_DB: { prepare: () => ({ all }), batch: vi.fn() },
+    } as unknown as Env;
+
+    await findScheduledJob(BUDGET_DAILY_SYNC_CRON)!.run(deps, 1_000);
+
+    expect(send.mock.calls).toEqual([
+      [{ kind: "budget.sync", payload: { institutionId: "inst-1", trigger: "cron" } }],
+      [{ kind: "budget.sync", payload: { institutionId: "inst-2", trigger: "cron" } }],
+    ]);
+  });
+
+  it("does nothing for Budget on a deployment without it", async () => {
+    const deps = fakeDeps();
+    await expect(
+      findScheduledJob(BUDGET_DAILY_SYNC_CRON)!.run(deps, 1_000)
+    ).resolves.toBeUndefined();
+    expect(deps.log.info).not.toHaveBeenCalled();
   });
 });

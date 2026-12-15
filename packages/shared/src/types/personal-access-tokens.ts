@@ -61,6 +61,7 @@ export const PERSONAL_ACCESS_TOKEN_GRANTABILITY = {
   "automations.read": "grantable",
   "automations.trigger.any": "grantable",
   "automations.trigger.own": "grantable",
+  "budget.access": "withheld",
   "commit_signing.manage": "withheld",
   "environments.images.manage": "withheld",
   "environments.manage": "withheld",

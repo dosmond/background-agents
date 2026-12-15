@@ -1,0 +1,10 @@
+{
+  // Files here run inside workerd through @cloudflare/vitest-plugin, so they compile against
+  // Workers types plus the `cloudflare:test` module, without Node globals.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
+  },
+  "include": ["**/*.ts", "../../src/**/*.ts"],
+  "exclude": ["../../src/**/*.test.ts"]
+}

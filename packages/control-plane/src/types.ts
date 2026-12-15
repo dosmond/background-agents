@@ -87,6 +87,13 @@ export interface EnvConfig {
 
   // Logging
   LOG_LEVEL?: string; // "debug" | "info" | "warn" | "error" (default: "info")
+
+  // Budget (packages/budget-advisor). All unset: Budget's screens read the ledger, and
+  // anything that talks to Plaid answers that Plaid is not set up. See budget/deps.ts.
+  PLAID_ENV?: string; // "sandbox" (default) or "production"
+  PLAID_CLIENT_ID?: string;
+  PLAID_SECRET?: string;
+  BUDGET_TOKEN_ENCRYPTION_KEY?: string; // Base64 of 32 bytes; encrypts Plaid access tokens at rest
 }
 
 /**
@@ -113,6 +120,11 @@ export interface Platform {
   AUTOFIX_DLQ?: QueueMetricsSource;
   /** Durable background work supplied by every host. */
   JOBS: Jobs;
+  /**
+   * Budget's own database, apart from the global store. Absent on a host that does not run
+   * Budget; its routes then answer that Budget is not set up.
+   */
+  BUDGET_DB?: SqlDatabase;
 }
 
 /** What the application runs against: its configuration and the platform ports. */

@@ -34,6 +34,15 @@ test("control-plane sources deploy without running Terraform", () => {
   });
 });
 
+test("Budget's code and migrations deploy the control plane without running Terraform", () => {
+  for (const file of [
+    "packages/budget-advisor/src/app.ts",
+    "packages/budget-advisor/migrations/0003_x.sql",
+  ]) {
+    assert.deepEqual(classify([file]), { terraform: false, deploy: true }, file);
+  }
+});
+
 test("sandbox runtime changes run Terraform", () => {
   assert.equal(
     classify(["packages/sandbox-runtime/src/sandbox_runtime/bridge.py"]).terraform,

@@ -64,7 +64,7 @@ describe("RBAC registry", () => {
   });
 
   it("contains unique, sorted permission identifiers", () => {
-    expect(PERMISSION_IDS).toHaveLength(49);
+    expect(PERMISSION_IDS).toHaveLength(50);
     expect(new Set(PERMISSION_IDS).size).toBe(PERMISSION_IDS.length);
     expect(PERMISSION_IDS).toEqual([...PERMISSION_IDS].sort());
   });
@@ -173,6 +173,20 @@ describe("RBAC registry", () => {
     expect(permissionsForBuiltInRole("member")).not.toContain("sessions.export");
     expect(permissionsForBuiltInRole("viewer")).not.toContain("sessions.export");
     expect(isCustomRolePermission("sessions.export")).toBe(true);
+  });
+
+  it("reserves Budget for the Owner alone", () => {
+    expect(permissionsForBuiltInRole("owner")).toContain("budget.access");
+    expect(permissionsForBuiltInRole("administrator")).not.toContain("budget.access");
+    expect(permissionsForBuiltInRole("member")).not.toContain("budget.access");
+    expect(permissionsForBuiltInRole("viewer")).not.toContain("budget.access");
+    expect(isCustomRolePermission("budget.access")).toBe(false);
+  });
+
+  it("gives the Administrator everything a custom role may hold", () => {
+    expect(permissionsForBuiltInRole("administrator")).toEqual(
+      PERMISSION_IDS.filter(isCustomRolePermission)
+    );
   });
 
   it("makes Member a superset of Viewer", () => {

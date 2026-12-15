@@ -10,9 +10,10 @@
  * name being the `DEPLOYMENT_NAME` the Worker is configured with, so a
  * batch is routed by the exact name and a dead-letter queue
  * (`<prefix>-dlq-<deployment name>`) is never mistaken for a live one.
- * Terraform also declares each consumer's `max_retries` and `retry_delay`;
- * `job-queue.test.ts` holds those equal to the kind's `JobRetryPolicy`, so
- * the two cannot drift.
+ * The Cloudflare deploy declares each consumer's `max_retries` and
+ * `retry_delay` (`scripts/cloudflare-deploy/config.mjs`, pinned by
+ * `config.test.mjs`); they must match the kind's `JobRetryPolicy`, and no
+ * test compares the two, so change both together.
  */
 
 import { deliverJob, type JobDeps, type JobKind, type Jobs } from "../jobs";
@@ -21,18 +22,21 @@ import { deliverJob, type JobDeps, type JobKind, type Jobs } from "../jobs";
 export const JOB_QUEUE_PREFIXES: Record<JobKind, string> = {
   "image_build.finalize": "open-inspect-image-build-finalization",
   "github.autofix": "open-inspect-github-autofix",
+  "budget.sync": "open-inspect-budget-sync",
 };
 
 /** The Worker's producer bindings, one per job kind; a kind whose queue the deployment omits is absent. */
 export interface JobQueueBindings {
   IMAGE_BUILD_FINALIZATION_QUEUE: Queue<unknown>;
   AUTOFIX_QUEUE?: Queue<unknown>;
+  BUDGET_SYNC_QUEUE?: Queue<unknown>;
 }
 
 /** The producer binding Terraform gives the control-plane Worker for each kind's queue. */
 export const JOB_QUEUE_BINDINGS: Record<JobKind, keyof JobQueueBindings> = {
   "image_build.finalize": "IMAGE_BUILD_FINALIZATION_QUEUE",
   "github.autofix": "AUTOFIX_QUEUE",
+  "budget.sync": "BUDGET_SYNC_QUEUE",
 };
 
 /** The queue Terraform names for `kind` on the deployment called `deploymentName`. */

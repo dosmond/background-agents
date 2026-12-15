@@ -1,0 +1,41 @@
+{
+  "accounts": [
+    {
+      "account_id": "acc-brokerage",
+      "name": "Plaid Brokerage",
+      "official_name": null,
+      "type": "investment",
+      "subtype": "brokerage",
+      "mask": "5555",
+      "balances": { "current": 12345.67, "available": null }
+    }
+  ],
+  "holdings": [
+    {
+      "account_id": "acc-brokerage",
+      "security_id": "sec-vti",
+      "quantity": 10.5,
+      "institution_price": 250.25,
+      "institution_value": 2627.63,
+      "cost_basis": 2000
+    },
+    {
+      "account_id": "acc-brokerage",
+      "security_id": "sec-cash",
+      "quantity": 9718.04,
+      "institution_price": 1,
+      "institution_value": 9718.04,
+      "cost_basis": null
+    }
+  ],
+  "securities": [
+    {
+      "security_id": "sec-vti",
+      "name": "Vanguard Total Stock Market ETF",
+      "ticker_symbol": "VTI",
+      "type": "etf"
+    },
+    { "security_id": "sec-cash", "name": "U S Dollar", "ticker_symbol": "CUR:USD", "type": "cash" }
+  ],
+  "request_id": "req-2"
+}

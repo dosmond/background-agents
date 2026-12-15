@@ -14,6 +14,8 @@ declare global {
     // session-do-access.ts instead.
     interface Env extends WorkerBindings {
       TEST_MIGRATIONS: D1Migration[];
+      /** Budget's migrations (packages/budget-advisor/migrations), applied to BUDGET_DB. */
+      TEST_BUDGET_MIGRATIONS: D1Migration[];
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  // Node-context files: co-located unit tests, the Vitest configs and scripts.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "node"]
+  },
+  "include": [
+    "src/**/*.ts",
+    "vitest.config.ts",
+    "vitest.integration.config.ts",
+    "vitest.coverage.config.ts"
+  ],
+  "exclude": ["node_modules"]
+}

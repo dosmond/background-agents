@@ -39,6 +39,7 @@ function resources(s, extra = {}) {
   return {
     kvIds: Object.fromEntries(requiredKvTitles(s).map((title) => [title, `id-${title}`])),
     d1DatabaseId: "d1-id",
+    budgetD1DatabaseId: "budget-d1-id",
     controlPlaneMigrationTag: null,
     ...extra,
   };
@@ -75,6 +76,11 @@ test("Worker and resource names match the Terraform module", () => {
   assert.equal(cp.name, "open-inspect-control-plane-acme");
   assert.deepEqual(cp.d1_databases, [
     { binding: "DB", database_id: "d1-id", database_name: "open-inspect-acme" },
+    {
+      binding: "BUDGET_DB",
+      database_id: "budget-d1-id",
+      database_name: "open-inspect-acme-budget",
+    },
   ]);
   assert.deepEqual(cp.kv_namespaces, [
     { binding: "REPOS_CACHE", id: "id-open-inspect-session-index-acme" },
@@ -91,10 +97,53 @@ test("Worker and resource names match the Terraform module", () => {
         12,
         15,
       ],
+      ["open-inspect-budget-sync-acme", "open-inspect-budget-sync-dlq-acme", 5, 60],
       ["open-inspect-github-autofix-acme", "open-inspect-github-autofix-dlq-acme", 4, 30],
     ]
   );
+  assert.deepEqual(
+    cp.queues.producers.find((producer) => producer.binding === "BUDGET_SYNC_QUEUE"),
+    { binding: "BUDGET_SYNC_QUEUE", queue: "open-inspect-budget-sync-acme" }
+  );
   assert.equal(worker(p, "github-bot").wrangler.name, "open-inspect-github-bot-acme");
+});
+
+test("Budget syncs one institution at a time", () => {
+  const consumer = worker(plan(), "control-plane").wrangler.queues.consumers.find(
+    (c) => c.queue === "open-inspect-budget-sync-acme"
+  );
+  assert.equal(consumer.max_batch_size, 1);
+  assert.equal(consumer.max_concurrency, 1);
+});
+
+test("Budget's Plaid settings are optional, set together, and sandbox by default", () => {
+  const cp = worker(plan(), "control-plane");
+  assert.equal(cp.wrangler.vars.PLAID_ENV, "sandbox");
+  for (const name of ["PLAID_CLIENT_ID", "PLAID_SECRET", "BUDGET_TOKEN_ENCRYPTION_KEY"]) {
+    assert.deepEqual(cp.secrets[name], { value: "", kind: "config" }, name);
+  }
+
+  const key = Buffer.alloc(32, 7).toString("base64");
+  const configured = worker(
+    plan({
+      PLAID_ENV: "production",
+      PLAID_CLIENT_ID: "client",
+      PLAID_SECRET: "secret",
+      BUDGET_TOKEN_ENCRYPTION_KEY: key,
+    }),
+    "control-plane"
+  );
+  assert.equal(configured.wrangler.vars.PLAID_ENV, "production");
+  assert.equal(configured.secrets.PLAID_CLIENT_ID.value, "client");
+  assert.equal(configured.secrets.PLAID_SECRET.value, "secret");
+  assert.equal(configured.secrets.BUDGET_TOKEN_ENCRYPTION_KEY.value, key);
+
+  rejects({ PLAID_ENV: "development" }, /PLAID_ENV must be/);
+  rejects({ PLAID_CLIENT_ID: "client" }, /set together/);
+  rejects(
+    { PLAID_CLIENT_ID: "client", PLAID_SECRET: "secret", BUDGET_TOKEN_ENCRYPTION_KEY: "short" },
+    /BUDGET_TOKEN_ENCRYPTION_KEY must be/
+  );
 });
 
 test("an imported media bucket name is honoured", () => {

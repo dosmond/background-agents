@@ -202,6 +202,10 @@ jobs:
           SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS: ${{ vars.SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS || secrets.SANDBOX_UNATTENDED_INACTIVITY_TIMEOUT_MS }}
           SANDBOX_BOOT_TIMEOUT_MS: ${{ vars.SANDBOX_BOOT_TIMEOUT_MS || secrets.SANDBOX_BOOT_TIMEOUT_MS }}
           TEAMS_ENFORCEMENT: ${{ vars.TEAMS_ENFORCEMENT || secrets.TEAMS_ENFORCEMENT }}
+          PLAID_ENV: ${{ vars.PLAID_ENV || secrets.PLAID_ENV }}
+          PLAID_CLIENT_ID: ${{ secrets.PLAID_CLIENT_ID }}
+          PLAID_SECRET: ${{ secrets.PLAID_SECRET }}
+          BUDGET_TOKEN_ENCRYPTION_KEY: ${{ secrets.BUDGET_TOKEN_ENCRYPTION_KEY }}
 
       - name: Post Deploy Results
         if: always() && steps.check.outputs.has-secrets == 'true'

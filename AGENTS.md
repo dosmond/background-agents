@@ -29,6 +29,7 @@ events back through the same WebSocket chain.
 ```
 @open-inspect/shared  ←  control-plane, web, slack-bot, github-bot, linear-bot
 @open-inspect/control-plane  ←  preview
+@open-inspect/budget-advisor  ←  control-plane, preview
 ```
 
 **Build `@open-inspect/shared` first** whenever you change shared types. Other packages import from
@@ -36,16 +37,17 @@ it at build time.
 
 ## Package Overview
 
-| Package         | Lang / Framework                   | Purpose                                                     |
-| --------------- | ---------------------------------- | ----------------------------------------------------------- |
-| `shared`        | TypeScript                         | Shared types, auth utilities, model definitions             |
-| `control-plane` | TypeScript / CF Workers + DO       | Session management, WebSocket streaming, GitHub integration |
-| `web`           | TypeScript / Next.js 16 + React 19 | User-facing dashboard, OAuth, real-time UI                  |
-| `slack-bot`     | TypeScript / CF Workers + Hono     | Slack event handler, session creation                       |
-| `github-bot`    | TypeScript / CF Workers + Hono     | PR review and @mention webhook handler                      |
-| `linear-bot`    | TypeScript / CF Workers + Hono     | Linear agent webhook handler                                |
-| `preview`       | TypeScript / Node + Playwright     | Authenticated local preview of web + control plane (dev)    |
-| `modal-infra`   | Python 3.12 / Modal + FastAPI      | Sandbox lifecycle, WebSocket bridge to control plane        |
+| Package          | Lang / Framework                   | Purpose                                                     |
+| ---------------- | ---------------------------------- | ----------------------------------------------------------- |
+| `shared`         | TypeScript                         | Shared types, auth utilities, model definitions             |
+| `control-plane`  | TypeScript / CF Workers + DO       | Session management, WebSocket streaming, GitHub integration |
+| `web`            | TypeScript / Next.js 16 + React 19 | User-facing dashboard, OAuth, real-time UI                  |
+| `slack-bot`      | TypeScript / CF Workers + Hono     | Slack event handler, session creation                       |
+| `github-bot`     | TypeScript / CF Workers + Hono     | PR review and @mention webhook handler                      |
+| `linear-bot`     | TypeScript / CF Workers + Hono     | Linear agent webhook handler                                |
+| `budget-advisor` | TypeScript / Hono                  | Budget, an internal app: Plaid-fed ledger and its API       |
+| `preview`        | TypeScript / Node + Playwright     | Authenticated local preview of web + control plane (dev)    |
+| `modal-infra`    | Python 3.12 / Modal + FastAPI      | Sandbox lifecycle, WebSocket bridge to control plane        |
 
 ## Common Commands
 
@@ -67,6 +69,8 @@ npm test -w @open-inspect/web
 npm test -w @open-inspect/github-bot
 npm test -w @open-inspect/slack-bot
 npm test -w @open-inspect/linear-bot
+npm test -w @open-inspect/budget-advisor                 # unit
+npm run test:integration -w @open-inspect/budget-advisor # integration (workerd + real D1)
 
 # Tests — Python (pytest)
 cd packages/modal-infra && pytest tests/ -v
@@ -99,6 +103,8 @@ All TypeScript packages use **Vitest**; Python uses **pytest** + pytest-asyncio.
   `@cloudflare/vitest-plugin` with real D1 bindings
 - **web, slack-bot, linear-bot**: co-located `src/**/*.test.ts`
 - **github-bot**: separate `test/*.test.ts`
+- **budget-advisor**: co-located unit tests; integration tests in `test/integration/` run in workerd
+  against its own migrations, with Plaid faked
 - **modal-infra**: `tests/test_*.py`
 
 ### Control-plane integration tests
@@ -111,6 +117,27 @@ These run inside a real `workerd` runtime with Miniflare, using the `cloudflareT
 - D1 migrations from `terraform/d1/migrations/` are applied automatically via
   `test/integration/apply-migrations.ts`
 - Helpers in `test/integration/helpers.ts`: `initSession()`, `queryDO()`, `seedEvents()`
+
+## Internal apps
+
+This repository is also a monorepo for the owner's internal apps. Budget (`packages/budget-advisor`)
+is the first. Each internal app:
+
+- Is its own package with no build step: `exports` point at its TypeScript sources, and the control
+  plane's bundle compiles it. It exports a Hono app (`createBudgetApi()`) that takes its
+  dependencies (database, queue, clock, external clients) from the host, so it runs on both the
+  Cloudflare and the Node host.
+- Has its own database and migrations (`packages/budget-advisor/migrations/`, bound as `BUDGET_DB`;
+  `BUDGET_MIGRATIONS_DIR` on the Node host). Terraform creates the database; the Cloudflare deploy
+  migrates it. It never touches the control plane's D1.
+- Is mounted by the control plane in `src/routes/budget-advisor.ts`, which registers each of the
+  app's routes one by one behind the usual `admit()` policy (an owner-only `budget.access`
+  permission, withheld from personal access tokens). Routes without a host database answer 404.
+- Gets its screens in the existing web app, using its colour tokens and controls.
+- Has background work as an ordinary job kind (`budget.sync`) and its cron in `SCHEDULED_JOBS`.
+
+The local preview runs Budget on made-up data (`packages/budget-advisor/scripts/seed.mjs`) without
+Plaid.
 
 ## Coding Conventions
 

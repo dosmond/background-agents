@@ -14,6 +14,11 @@
       "database_id": "00000000-0000-0000-0000-000000000000",
       "database_name": "open-inspect-test",
     },
+    {
+      "binding": "BUDGET_DB",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "database_name": "open-inspect-test-budget",
+    },
   ],
   "kv_namespaces": [{ "binding": "REPOS_CACHE", "id": "00000000000000000000000000000000" }],
   "r2_buckets": [

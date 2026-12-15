@@ -40,6 +40,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 // gitignored.
 export const GENERATED_CONFIG = "wrangler.deploy.json";
 const PLACEHOLDER_ID = "00000000000000000000000000000000";
+export const BUDGET_MIGRATIONS_DIR = "packages/budget-advisor/migrations";
 
 function run(command, args, { cwd = ROOT, env = {} } = {}) {
   console.log(
@@ -61,6 +62,7 @@ async function lookUpResources(settings, api, dryRun) {
     return {
       kvIds: Object.fromEntries(requiredKvTitles(settings).map((title) => [title, PLACEHOLDER_ID])),
       d1DatabaseId: "00000000-0000-0000-0000-000000000000",
+      budgetD1DatabaseId: "00000000-0000-0000-0000-000000000001",
       controlPlaneMigrationTag: null,
     };
   }
@@ -75,6 +77,7 @@ async function lookUpResources(settings, api, dryRun) {
   return {
     kvIds,
     d1DatabaseId: await api.d1DatabaseId(names.d1Database),
+    budgetD1DatabaseId: await api.d1DatabaseId(names.budgetD1Database),
     controlPlaneMigrationTag: await api.migrationTag(names.controlPlane),
   };
 }
@@ -171,11 +174,14 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   }
 
   if (!dryRun) {
-    run(
-      "bash",
-      ["scripts/d1-migrate.sh", resourceNames(settings).d1Database, "terraform/d1/migrations"],
-      { env: cloudflare }
-    );
+    const names = resourceNames(settings);
+    run("bash", ["scripts/d1-migrate.sh", names.d1Database, "terraform/d1/migrations"], {
+      env: cloudflare,
+    });
+    // Budget keeps its own database and migrations (packages/budget-advisor).
+    run("bash", ["scripts/d1-migrate.sh", names.budgetD1Database, BUDGET_MIGRATIONS_DIR], {
+      env: cloudflare,
+    });
   }
 
   for (const worker of workers) {
