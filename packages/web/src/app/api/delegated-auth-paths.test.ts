@@ -33,6 +33,12 @@ import * as sandboxAccess from "./sessions/[id]/sandbox-access/route";
 import * as title from "./sessions/[id]/title/route";
 import * as unarchive from "./sessions/[id]/unarchive/route";
 import * as wsToken from "./sessions/[id]/ws-token/route";
+import * as budgetAccount from "./budget/accounts/[id]/route";
+import * as budgetCategory from "./budget/categories/[id]/route";
+import * as budgetInstitution from "./budget/institutions/[id]/route";
+import * as budgetInstitutionSync from "./budget/institutions/[id]/sync/route";
+import * as budgetRule from "./budget/rules/[id]/route";
+import * as budgetTransaction from "./budget/transactions/[id]/route";
 
 const defaultParams = {
   id: "resource-1",
@@ -87,6 +93,12 @@ const routes: {
   { path: "/sessions/[id]/title", handlers: title, body: { title: "Investigate" } },
   { path: "/sessions/[id]/unarchive", handlers: unarchive },
   { path: "/sessions/[id]/ws-token", handlers: wsToken },
+  { path: "/budget/accounts/[id]", handlers: budgetAccount, body: { isHidden: true } },
+  { path: "/budget/categories/[id]", handlers: budgetCategory, body: { name: "Pets" } },
+  { path: "/budget/institutions/[id]", handlers: budgetInstitution },
+  { path: "/budget/institutions/[id]/sync", handlers: budgetInstitutionSync },
+  { path: "/budget/rules/[id]", handlers: budgetRule },
+  { path: "/budget/transactions/[id]", handlers: budgetTransaction, body: { notes: "Birthday" } },
 ];
 
 const routeCases = routes.flatMap(({ path, handlers, body }) =>

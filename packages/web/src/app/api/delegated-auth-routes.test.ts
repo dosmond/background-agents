@@ -14,6 +14,22 @@ vi.mock("@/lib/sandbox-provider", async (importOriginal) => ({
 import { getServerAuthSession } from "@/lib/server-auth-session";
 import { controlPlaneUserFetch } from "@/lib/control-plane";
 import { POST as createAutomation } from "./automations/route";
+import * as budgetAccount from "./budget/accounts/[id]/route";
+import * as budgetCategories from "./budget/categories/route";
+import * as budgetCategory from "./budget/categories/[id]/route";
+import * as budgetInstitution from "./budget/institutions/[id]/route";
+import * as budgetInstitutions from "./budget/institutions/route";
+import * as budgetInstitutionSync from "./budget/institutions/[id]/sync/route";
+import * as budgetCashflow from "./budget/overview/cashflow/route";
+import * as budgetMonth from "./budget/overview/month/route";
+import * as budgetNetWorth from "./budget/overview/net-worth/route";
+import * as budgetSpending from "./budget/overview/spending/route";
+import * as budgetExchange from "./budget/plaid/exchange/route";
+import * as budgetLinkToken from "./budget/plaid/link-token/route";
+import * as budgetRule from "./budget/rules/[id]/route";
+import * as budgetRules from "./budget/rules/route";
+import * as budgetTransaction from "./budget/transactions/[id]/route";
+import * as budgetTransactions from "./budget/transactions/route";
 import {
   PUT as updateAutomation,
   PATCH as updateAutomationExecutor,
@@ -352,6 +368,97 @@ const routes: RouteCase[] = [
   },
 ];
 
+const budgetParams = { params: Promise.resolve({ id: "budget-1" }) };
+const budgetRoutes: RouteCase[] = [
+  {
+    method: "GET",
+    path: "/budget/institutions",
+    call: (request) => budgetInstitutions.GET(request, { params: Promise.resolve({}) }),
+  },
+  {
+    method: "DELETE",
+    path: "/budget/institutions/budget-1",
+    call: (request) => budgetInstitution.DELETE(request, budgetParams),
+  },
+  {
+    method: "POST",
+    path: "/budget/institutions/budget-1/sync",
+    call: (request) => budgetInstitutionSync.POST(request, budgetParams),
+  },
+  {
+    method: "PATCH",
+    path: "/budget/accounts/budget-1",
+    call: (request) => budgetAccount.PATCH(request, budgetParams),
+    body: { isHidden: true },
+  },
+  {
+    method: "POST",
+    path: "/budget/plaid/link-token",
+    call: (request) => budgetLinkToken.POST(request, { params: Promise.resolve({}) }),
+    body: { kind: "bank" },
+  },
+  {
+    method: "POST",
+    path: "/budget/plaid/exchange",
+    call: (request) => budgetExchange.POST(request, { params: Promise.resolve({}) }),
+    body: { publicToken: "public-sandbox" },
+  },
+  {
+    method: "GET",
+    path: "/budget/transactions?from=2026-03-01",
+    call: (request) => budgetTransactions.GET(request, { params: Promise.resolve({}) }),
+  },
+  {
+    method: "GET",
+    path: "/budget/transactions/budget-1",
+    call: (request) => budgetTransaction.GET(request, budgetParams),
+  },
+  {
+    method: "PATCH",
+    path: "/budget/transactions/budget-1",
+    call: (request) => budgetTransaction.PATCH(request, budgetParams),
+    body: { notes: "Birthday" },
+  },
+  {
+    method: "GET",
+    path: "/budget/categories",
+    call: (request) => budgetCategories.GET(request, { params: Promise.resolve({}) }),
+  },
+  {
+    method: "POST",
+    path: "/budget/categories",
+    call: (request) => budgetCategories.POST(request, { params: Promise.resolve({}) }),
+    body: { name: "Pets" },
+  },
+  {
+    method: "PATCH",
+    path: "/budget/categories/budget-1",
+    call: (request) => budgetCategory.PATCH(request, budgetParams),
+    body: { name: "Pets" },
+  },
+  {
+    method: "GET",
+    path: "/budget/rules",
+    call: (request) => budgetRules.GET(request, { params: Promise.resolve({}) }),
+  },
+  {
+    method: "DELETE",
+    path: "/budget/rules/budget-1",
+    call: (request) => budgetRule.DELETE(request, budgetParams),
+  },
+  ...[budgetSpending, budgetCashflow, budgetNetWorth].map((route, index): RouteCase => ({
+    method: "GET",
+    path: `/budget/overview/${["spending", "cashflow", "net-worth"][index]}?from=2026-03-01&to=2026-03-31`,
+    call: (request) => route.GET(request, { params: Promise.resolve({}) }),
+  })),
+  {
+    method: "GET",
+    path: "/budget/overview/month?month=2026-03",
+    call: (request) => budgetMonth.GET(request, { params: Promise.resolve({}) }),
+  },
+];
+routes.push(...budgetRoutes);
+
 const imageBuildFeeds = [
   { path: "/image-builds/enabled", data: { units: [] } },
   { path: "/image-builds/enabled-repos", data: { repos: [] } },
@@ -462,7 +569,9 @@ describe("delegated route authentication", () => {
         "/sessions/inbox/read-state",
         "/sessions/batch-archive",
       ];
-      expect(response.status).toBe(badRequestPaths.includes(path) ? 400 : 500);
+      expect(response.status).toBe(
+        badRequestPaths.includes(path) || path.startsWith("/budget/") ? 400 : 500
+      );
       expect(request.bodyUsed).toBe(true);
       expect(controlPlaneUserFetch).not.toHaveBeenCalled();
       expect(getServerAuthSession).not.toHaveBeenCalled();
