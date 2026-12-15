@@ -7,8 +7,8 @@
  * both hosts, so parsing, handler failures and the retry answer are decided
  * in one place; what differs is only who enforces the policy. Cloudflare
  * enforces `max_retries` and `retry_delay` from the queue consumer's
- * settings; here the kind's own `JobRetryPolicy` does it, which is what
- * `job-queue.test.ts` holds equal to the deployed settings.
+ * settings; here the kind's own `JobRetryPolicy` does it, which must match
+ * the deployed settings in `scripts/cloudflare-deploy/config.mjs`.
  *
  * A job out of attempts becomes `dead` rather than being dropped: that row,
  * with the error that ended it, is what the dead-letter queue holds on the

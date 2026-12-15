@@ -14,7 +14,9 @@
  * it needs no leader election.
  */
 
+import { enqueueAllInstitutions } from "@open-inspect/budget-advisor";
 import { checkAutofixQueueHealth } from "./autofix/queue-health";
+import { BUDGET_DAILY_SYNC_CRON, budgetDeps } from "./budget-advisor/deps";
 import { SessionIndexStore } from "./db/session-index";
 import type { SqlDatabase } from "./db/sql-database";
 import { IMAGE_BUILD_SCHEDULER_CRON, runImageBuildScheduler } from "./image-builds/scheduler";
@@ -80,6 +82,16 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
         new SessionDraftExpiryClient(sessions),
         log
       ).run(nowMs);
+    },
+  },
+  {
+    name: "budget_daily_sync",
+    cron: BUDGET_DAILY_SYNC_CRON,
+    async run({ env, log }) {
+      const deps = budgetDeps(env);
+      if (!deps) return;
+      const queued = await enqueueAllInstitutions(deps, "cron");
+      log.info("Queued the daily Budget sync", { event: "budget.daily_sync", queued });
     },
   },
 ];

@@ -63,6 +63,8 @@ import { createSessionUpgradeHandler, MAX_MESSAGE_BYTES } from "./websocket-upgr
 
 /** The global store's file inside the data directory. */
 export const GLOBAL_STORE_FILE = "global.db";
+/** Budget's ledger, kept apart from the global store as on Cloudflare (`BUDGET_DB`). */
+export const BUDGET_STORE_FILE = "budget.db";
 
 export interface NodeHostOptions {
   config: EnvConfig;
@@ -149,6 +151,15 @@ async function boot(
   );
   const migrationsApplied = await countMigrations(db);
 
+  const budgetDb =
+    settings.budgetMigrationsDir === undefined
+      ? undefined
+      : ownStore(
+          openNodeSqlDatabase(join(settings.dataDir, BUDGET_STORE_FILE), {
+            migrationsDir: settings.budgetMigrationsDir,
+          })
+        );
+
   const cacheDb = ownStore(openNodeCacheDatabase(settings.dataDir, log));
 
   const jobStore = ownStore(openJobStore(settings.dataDir));
@@ -193,6 +204,7 @@ async function boot(
     REPOS_CACHE: new SqlCacheStore(cacheDb),
     MEDIA_BUCKET: options.objectStorage,
     JOBS: jobs,
+    ...(budgetDb ? { BUDGET_DB: budgetDb } : {}),
   };
   const env: Env = { ...config, ...platform };
 

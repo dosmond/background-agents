@@ -10,7 +10,8 @@
  * value" rather than "the empty string".
  *
  * The host's own settings (`PORT`, `HOST`, `DATA_DIR`, `MIGRATIONS_DIR`,
- * `SHUTDOWN_TIMEOUT_MS`) have no Workers counterpart and are read apart.
+ * `BUDGET_MIGRATIONS_DIR`, `SHUTDOWN_TIMEOUT_MS`) have no Workers counterpart
+ * and are read apart.
  */
 
 import { dirname, resolve } from "node:path";
@@ -73,6 +74,10 @@ const ENV_CONFIG_KEYS = {
   SECRETS_CAP_ENFORCEMENT: true,
   TEAMS_ENFORCEMENT: true,
   LOG_LEVEL: true,
+  PLAID_ENV: true,
+  PLAID_CLIENT_ID: true,
+  PLAID_SECRET: true,
+  BUDGET_TOKEN_ENCRYPTION_KEY: true,
 } as const satisfies Record<keyof EnvConfig, true>;
 
 /** The `EnvConfig` field names. */
@@ -100,6 +105,7 @@ const NODE_HOST_VARIABLE_NAMES = [
   "PORT",
   "DATA_DIR",
   "MIGRATIONS_DIR",
+  "BUDGET_MIGRATIONS_DIR",
   "SHUTDOWN_TIMEOUT_MS",
 ] as const;
 
@@ -113,6 +119,12 @@ export interface NodeHostSettings {
   dataDir: string;
   /** `MIGRATIONS_DIR`: the D1 migration files, applied to the global store at boot. */
   migrationsDir: string;
+  /**
+   * `BUDGET_MIGRATIONS_DIR`: Budget's migration files. Set, the host keeps Budget's ledger in
+   * its own database file in `dataDir` and applies them to it at boot; unset, it runs without
+   * Budget.
+   */
+  budgetMigrationsDir?: string;
   /** `SHUTDOWN_TIMEOUT_MS`: how long a drain waits for work before the host is forced down. */
   shutdownTimeoutMs: number;
 }
@@ -143,12 +155,21 @@ export function readNodeHostSettings(source: ConfigSource): NodeHostSettings {
     port: integer("PORT", variables.PORT, DEFAULT_PORT),
     dataDir: resolve(dataDir),
     migrationsDir: resolve(present(variables.MIGRATIONS_DIR) ?? DEFAULT_MIGRATIONS_DIR),
+    ...optionalPath("budgetMigrationsDir", variables.BUDGET_MIGRATIONS_DIR),
     shutdownTimeoutMs: integer(
       "SHUTDOWN_TIMEOUT_MS",
       variables.SHUTDOWN_TIMEOUT_MS,
       DEFAULT_SHUTDOWN_TIMEOUT_MS
     ),
   };
+}
+
+function optionalPath<Key extends string>(
+  key: Key,
+  value: string | undefined
+): Partial<Record<Key, string>> {
+  const raw = present(value);
+  return raw === undefined ? {} : ({ [key]: resolve(raw) } as Record<Key, string>);
 }
 
 function present(value: string | undefined): string | undefined {

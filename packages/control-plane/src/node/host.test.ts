@@ -1,6 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket as NodeWebSocket } from "ws";
@@ -12,7 +14,13 @@ import { CACHE_STORE_FILE } from "./cache-database";
 import { DEFAULT_MIGRATIONS_DIR, type NodeHostSettings } from "./config";
 import { HOST_STATE_FILE } from "./crash-recovery";
 import { openHostAlarmIndex } from "./host-alarm-index";
-import { GLOBAL_STORE_FILE, startNodeHost, type NodeHost, type NodeHostOptions } from "./host";
+import {
+  BUDGET_STORE_FILE,
+  GLOBAL_STORE_FILE,
+  startNodeHost,
+  type NodeHost,
+  type NodeHostOptions,
+} from "./host";
 import { JOB_STORE_FILE } from "./job-store";
 import type { HealthReport } from "./http-server";
 import { openSessionStore } from "./session-store";
@@ -265,6 +273,41 @@ describe("startNodeHost", () => {
       expect(index.get("stranded")).toBe(deadline);
     } finally {
       index.close();
+    }
+  });
+
+  it("keeps no Budget database unless given Budget's migrations", async () => {
+    host = await start();
+    expect(existsSync(join(dataDir, BUDGET_STORE_FILE))).toBe(false);
+  });
+
+  it("opens and migrates Budget's own database beside the global store", async () => {
+    const budgetMigrationsDir = join(
+      dirname(fileURLToPath(import.meta.url)),
+      "../../../budget-advisor/migrations"
+    );
+    dataDir = mkdtempSync(join(tmpdir(), "node-host-"));
+    host = await start({ settings: settings({ budgetMigrationsDir }) });
+    await host.shutdown();
+    host = null;
+
+    const budget = new DatabaseSync(join(dataDir, BUDGET_STORE_FILE), { readOnly: true });
+    try {
+      const categories = budget.prepare("SELECT COUNT(*) AS n FROM categories").get() as {
+        n: number;
+      };
+      expect(categories.n).toBeGreaterThan(0);
+    } finally {
+      budget.close();
+    }
+    const global = new DatabaseSync(join(dataDir, GLOBAL_STORE_FILE), { readOnly: true });
+    try {
+      const table = global
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'categories'")
+        .get();
+      expect(table).toBeUndefined();
+    } finally {
+      global.close();
     }
   });
 

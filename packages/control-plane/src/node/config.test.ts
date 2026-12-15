@@ -2,6 +2,17 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_MIGRATIONS_DIR, readNodeHostSettings } from "./config";
 
 describe("readNodeHostSettings", () => {
+  it("runs Budget only when given its migrations, resolved like the others", () => {
+    expect(readNodeHostSettings({ DATA_DIR: "data" })).not.toHaveProperty("budgetMigrationsDir");
+    expect(
+      readNodeHostSettings({ DATA_DIR: "data", BUDGET_MIGRATIONS_DIR: "" })
+    ).not.toHaveProperty("budgetMigrationsDir");
+    expect(
+      readNodeHostSettings({ DATA_DIR: "data", BUDGET_MIGRATIONS_DIR: "budget/migrations" })
+        .budgetMigrationsDir
+    ).toBe(`${process.cwd()}/budget/migrations`);
+  });
+
   it("requires DATA_DIR and defaults the rest", () => {
     expect(() => readNodeHostSettings({})).toThrow("DATA_DIR is required");
     const settings = readNodeHostSettings({ DATA_DIR: "/var/lib/oi" });
@@ -28,6 +39,7 @@ describe("readNodeHostSettings", () => {
     expect(settings.dataDir).toBe(`${process.cwd()}/data`);
     expect(settings.migrationsDir).toBe("/srv/migrations");
     expect(settings.shutdownTimeoutMs).toBe(5000);
+    expect(settings.budgetMigrationsDir).toBeUndefined();
     expect(() => readNodeHostSettings({ DATA_DIR: "data", PORT: "80a" })).toThrow(
       "PORT must be a non-negative integer, got 80a"
     );
