@@ -1,0 +1,112 @@
+packages/web/src/lib/sign-in-providers.test.ts
+  s_ea076a8bc51c4f::t_9c44c8407fbbc0 38
+  s_ea076a8bc51c4f::t_01f21afd492675 36
+scripts/cloudflare-deploy/deploy.env.example
+  s_ea076a8bc51c4f::t_957333181894e8 74
+docs/GETTING_STARTED.md
+  s_ea076a8bc51c4f::t_c9900a2c612c44 1429
+  s_ea076a8bc51c4f::t_01f21afd492675 88-89
+  s_ea076a8bc51c4f::t_fc6322eb74557c 253-254,484,527,529-531,533-534,1224-1225,1379-1380
+packages/control-plane/src/auth/user/admission-policy.ts
+  s_ea076a8bc51c4f::t_3dd49b472caa93 128
+  s_ea076a8bc51c4f::t_5572e6d3e11974 14
+packages/control-plane/src/routes/settings-admission-policy.test.ts
+  s_ea076a8bc51c4f::t_01f21afd492675 244-258
+  s_ea076a8bc51c4f::t_ad3f3eba2892d2 131
+packages/control-plane/README.md
+  s_ea076a8bc51c4f::t_7ef3c83962b500 705-707
+  s_ea076a8bc51c4f::t_7358cc60da9adf 718-719
+  s_ea076a8bc51c4f::t_01f21afd492675 708-709
+packages/web/src/components/settings/sign-in-allowlist-rules.test.ts
+  s_ea076a8bc51c4f::t_9c44c8407fbbc0 21
+.claude/skills/onboarding/SKILL.md
+  s_ea076a8bc51c4f::t_e5314b07740c38 53
+  s_ea076a8bc51c4f::t_9ff4cbe8e760ff 23,56,58-60
+packages/web/src/lib/browser-auth-proxy.test.ts
+  s_ea076a8bc51c4f::t_c66655a2daf0e9 196-206
+packages/web/src/lib/auth-session.test.tsx
+  s_ea076a8bc51c4f::t_c66655a2daf0e9 197
+packages/shared/src/sign-in-provider.ts
+  s_ea076a8bc51c4f::t_246a3845f2042b 4
+packages/control-plane/test/integration/browser-auth-callback.test.ts
+  s_ea076a8bc51c4f::t_3126368954a140 70
+packages/web/src/components/sign-in-provider-buttons.tsx
+  s_ea076a8bc51c4f::t_5162a47d5070cf 8
+terraform/README.md
+  s_ea076a8bc51c4f::t_7ef3c83962b500 113-115,366
+packages/control-plane/test/integration/browser-auth.test.ts
+  s_ea076a8bc51c4f::t_5115ca2db36361 3
+apps/desktop/src/sessions.ts
+  s_ea076a8bc51c4f::t_5162a47d5070cf 84
+.env.example
+  s_ea076a8bc51c4f::t_561cb176da5cd2 119-120
+  s_ea076a8bc51c4f::t_957333181894e8 132
+docs/HOW_IT_WORKS.md
+  s_ea076a8bc51c4f::t_7ef3c83962b500 639-640
+scripts/cloudflare-deploy/config.test.mjs
+  s_ea076a8bc51c4f::t_bd7fe6399a23f9 168,171,176-182
+docs/AUTH.md
+  s_ea076a8bc51c4f::t_01f21afd492675 33-34,80-81
+  s_ea076a8bc51c4f::t_fabfdbd4d8bc4d 16,32,78-79
+packages/control-plane/src/auth/user/runtime.test.ts
+  s_ea076a8bc51c4f::t_8203c7b6e65880 29,61,110,129,288-289,293
+packages/control-plane/src/db/user-store.ts
+  s_ea076a8bc51c4f::t_246a3845f2042b 15
+  s_ea076a8bc51c4f::t_721102e429eaab 288-289
+packages/web/src/hooks/use-admission-policy.test.tsx
+  s_ea076a8bc51c4f::t_9c44c8407fbbc0 38
+docs/SETUP_GUIDE.md
+  s_ea076a8bc51c4f::t_b1f9a645488a4e 19-20,99-101,110
+packages/control-plane/src/router.policy.test.ts
+  s_ea076a8bc51c4f::t_7c053c5e7ca363 69
+  s_ea076a8bc51c4f::t_08b28729755c9e 66,70
+apps/desktop/README.md
+  s_ea076a8bc51c4f::t_01f21afd492675 17-18
+packages/web/src/components/settings/sign-in-allowlist-section.test.tsx
+  s_ea076a8bc51c4f::t_9c44c8407fbbc0 49
+packages/control-plane/src/auth/principal.ts
+  s_ea076a8bc51c4f::t_721102e429eaab 22
+packages/control-plane/src/auth/user/admission-policy.test.ts
+  s_ea076a8bc51c4f::t_d7b9343f03520f 22,24-27,31,58,118,127
+packages/control-plane/test/integration/auth-sign-in-claim.test.ts
+  s_ea076a8bc51c4f::t_bc0379c3cafab4 83,100,124
+  s_ea076a8bc51c4f::t_0f11fbb5ce6c96 195
+packages/shared/src/sign-in-provider.test.ts
+  s_ea076a8bc51c4f::t_8ab9ca2fe00876 9-10,13,21,30-32,39
+packages/shared/src/admission-settings.ts
+  s_ea076a8bc51c4f::t_246a3845f2042b 147
+  s_ea076a8bc51c4f::t_8ab9ca2fe00876 2
+packages/web/src/components/sign-in-provider-buttons.test.tsx
+  s_ea076a8bc51c4f::t_5162a47d5070cf 24-25,38
+packages/web/src/app/login/page.test.tsx
+  s_ea076a8bc51c4f::t_e394ec16d65298 42
+scripts/cloudflare-deploy/config.mjs
+  s_ea076a8bc51c4f::t_82106a79315c0f 265-269,331-332,624,703
+  s_ea076a8bc51c4f::t_47e42e821c8b9c 813
+packages/control-plane/src/auth/user/runtime.ts
+  s_ea076a8bc51c4f::t_3300c44627f424 113
+packages/web/src/components/ui/icons.tsx
+  s_ea076a8bc51c4f::t_1f1c6c2ffcffa7 467
+packages/control-plane/src/auth/user/sign-in-claim.test.ts
+  s_ea076a8bc51c4f::t_db7cd04d7946b1 39,83
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_ea076a8bc51c4f::t_004dd592e63510 12-15,19-30,33-34,36-39,43-44,46-58,60-64,66-95,98,100-105,108,111-117,120-122,131-144,146-154,156,158-170,176-177,182-183,188-198,201-204,207-212,232,238-242,245-246,251-253,260-266,269,271-272,275-280,291,295-296,300
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_ea076a8bc51c4f::t_a715d5b93bc8b9 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "566cc7c671335c96ee24d457f012c08958815b15",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

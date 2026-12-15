@@ -1,0 +1,51 @@
+packages/web/src/lib/budget-overview.test.ts
+  s_593b6662c1599f::t_b1ad0de8818d16 1-98,100-206
+  s_593b6662c1599f::t_0208be56fdab40 99
+packages/web/src/components/budget/overview/stat-strip.tsx
+  s_593b6662c1599f::t_c5f0bb4f3155f5 1-24
+packages/web/src/components/budget/overview/over-time.tsx
+  s_593b6662c1599f::t_81e26f02af7ab1 1-281
+packages/web/src/components/budget/overview/month-summary.tsx
+  s_593b6662c1599f::t_c5f0bb4f3155f5 1-118
+packages/web/src/lib/budget-overview.ts
+  s_593b6662c1599f::t_0208be56fdab40 68
+  s_593b6662c1599f::t_4dc1ccce5ebb24 48
+  s_593b6662c1599f::t_8cad4b30eccf2e 1-47,49-67,69-234
+packages/budget-advisor/src/api/overview.ts
+  s_593b6662c1599f::t_daaf12183f9be5 12,30-34,36-40
+packages/web/src/components/budget/overview/needs-attention.tsx
+  s_593b6662c1599f::t_c5f0bb4f3155f5 1-51
+packages/web/src/components/budget/overview/budget-overview.tsx
+  s_593b6662c1599f::t_81e26f02af7ab1 1-100
+packages/budget-advisor/test/integration/api/routes.test.ts
+  s_593b6662c1599f::t_daaf12183f9be5 641-650
+packages/web/src/components/budget/overview/budget-overview.test.tsx
+  s_593b6662c1599f::t_211082e2206c88 17,20,51,72,74
+  s_593b6662c1599f::t_017123f1295014 1-16,18-19,21-50,52-71,73,75-126
+packages/web/src/app/api/budget/overview/month/route.ts
+  s_593b6662c1599f::t_2b3aa7fdc214fe 3
+packages/web/src/components/budget/overview/category-comparison.tsx
+  s_593b6662c1599f::t_c5f0bb4f3155f5 1-92
+packages/web/src/components/budget/overview/latest-transactions.tsx
+  s_593b6662c1599f::t_c5f0bb4f3155f5 1-65
+packages/web/src/app/(app)/(sidebar)/budget/page.tsx
+  s_593b6662c1599f::t_81e26f02af7ab1 1-16
+packages/web/src/hooks/use-budget.ts
+  s_593b6662c1599f::t_2b3aa7fdc214fe 48-49,51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "633cd95d7585ffbe9246b692fccb60fe91769316",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}
