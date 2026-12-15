@@ -22,10 +22,13 @@ packages/budget-advisor/src/api/webhooks.ts
   s_593b6662c1599f::t_efb260e16ab07f 14-16,19
 packages/control-plane/src/router.policy.test.ts
   s_593b6662c1599f::t_a8524680ace860 65-88
+  s_593b6662c1599f::t_b3c7b8bf79b1a0 90,93-94
 packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
   s_593b6662c1599f::t_bed7163585a7a5 237-240,244,246-247,249,251-253
 packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
   s_593b6662c1599f::t_8ad23ae640f2a9 258-273,581-597
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_593b6662c1599f::t_4d952c72711ebd 50
 ---
 {
   "schema_version": "authorship/3.0.0",
