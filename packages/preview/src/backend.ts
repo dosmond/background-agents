@@ -3,7 +3,12 @@ import { join } from "node:path";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { buildServiceAuthHeaders } from "@open-inspect/shared/service-auth";
-import { GLOBAL_STORE_FILE, startNodeHost } from "@open-inspect/control-plane/src/node/host";
+import { budgetSeedStatements } from "@open-inspect/budget-advisor/dev-seed";
+import {
+  BUDGET_STORE_FILE,
+  GLOBAL_STORE_FILE,
+  startNodeHost,
+} from "@open-inspect/control-plane/src/node/host";
 import { openNodeSqlDatabase } from "@open-inspect/control-plane/src/node/sqlite-database";
 import { SANDBOX_RUNTIME_VERSION } from "@open-inspect/control-plane/src/sandbox/runtime-manifest";
 import { readNodeHostSettings } from "@open-inspect/control-plane/src/node/config";
@@ -96,6 +101,16 @@ export async function startPreviewBackend(options: {
     } finally {
       seedDb.close();
     }
+    // Budget runs on made-up data and without Plaid, so its screens have something to show.
+    const budgetMigrationsDir = join(options.root, "packages/budget-advisor/migrations");
+    const budgetDb = openNodeSqlDatabase(join(dataDir, BUDGET_STORE_FILE), {
+      migrationsDir: budgetMigrationsDir,
+    });
+    try {
+      await budgetDb.batch(budgetSeedStatements().map((sql) => budgetDb.prepare(sql)));
+    } finally {
+      budgetDb.close();
+    }
     const host = await startNodeHost({
       config,
       objectStorage: createPreviewObjectStorage(),
@@ -104,6 +119,7 @@ export async function startPreviewBackend(options: {
         HOST: "127.0.0.1",
         DATA_DIR: dataDir,
         MIGRATIONS_DIR: migrationsDir,
+        BUDGET_MIGRATIONS_DIR: budgetMigrationsDir,
       }),
     });
     cleanup.defer(async () => {

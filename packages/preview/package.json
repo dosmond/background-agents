@@ -12,6 +12,7 @@
     "lint": "oxlint -c ../../oxlint.config.ts src/ e2e/"
   },
   "dependencies": {
+    "@open-inspect/budget-advisor": "file:../budget-advisor",
     "@open-inspect/control-plane": "file:../control-plane",
     "@open-inspect/shared": "file:../shared",
     "dotenv": "^18.0.10",

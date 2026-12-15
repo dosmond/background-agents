@@ -72,6 +72,20 @@ describe("real authenticated preview backend", () => {
     expect((await b.request("/api/auth/sign-out", { method: "POST", body: {} })).status).toBe(200);
     expect((await b.request("/sessions")).status).toBe(401);
   }, 30_000);
+  it("shows the owner Budget's made-up ledger and keeps everyone else out", async () => {
+    const b = await start();
+    const { institutions } = await expectJson<{ institutions: { name: string }[] }>(
+      await b.request("/budget/institutions", { persona: "owner" })
+    );
+    expect(institutions.map((institution) => institution.name).sort()).toEqual([
+      "Demo Bank",
+      "Demo Brokerage",
+      "Demo Card Co",
+    ]);
+    for (const persona of ["member", "viewer"] as const)
+      expect((await b.request("/budget/institutions", { persona })).status).toBe(403);
+    expect((await b.request("/budget/institutions", { persona: "anonymous" })).status).toBe(401);
+  }, 30_000);
   it("signs personas in again after sign-out, and never authenticates expired or anonymous", async () => {
     const b = await start();
     const sessionUser = async (cookie: BrowserCookie) => {

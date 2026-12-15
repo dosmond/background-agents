@@ -6,7 +6,8 @@
   "description": "Budget: a personal ledger fed by Plaid, mounted by the control plane.",
   "exports": {
     ".": "./src/index.ts",
-    "./api-types": "./src/api-types.ts"
+    "./api-types": "./src/api-types.ts",
+    "./dev-seed": "./scripts/seed.mjs"
   },
   "scripts": {
     "test": "vitest run",
