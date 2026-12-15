@@ -1,0 +1,23 @@
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_593b6662c1599f::t_a9ac3adbccab05 50
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_593b6662c1599f::t_465f9f9bb7bccc 242-244,246-247,250,252,261,267-271,274-275,280-282,289-295,298,300-301,304-309,320,324-325,330
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_593b6662c1599f::t_b9d9ad8e496db3 263,591
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3a2fd1bffb25e21e18f1f38bfaed5017272e3fec",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

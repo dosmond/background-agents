@@ -1,0 +1,19 @@
+docs/superpowers/specs/2026-12-14-budget-in-monorepo-design.md
+  s_593b6662c1599f::t_38b782b157360b 1-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "04a1bf64c28d8571542e9f7be7d0b3ec2fe91307",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}
