@@ -1,0 +1,195 @@
+packages/modal-infra/tests/test_budget_advisor.py
+  s_593b6662c1599f::t_9872e8a3357f20 7,25-27,255
+  s_593b6662c1599f::t_4e5df379e41250 1-6,8-24,28-254,256-259,261-285,287-291
+  s_593b6662c1599f::t_7dc6d7107b8119 260,286
+packages/web/src/app/globals.css
+  s_593b6662c1599f::t_b423590014f82f 81-87
+packages/web/src/components/budget/advisor/advisor-new-chat.tsx
+  s_593b6662c1599f::t_913140bcbdff11 102
+  s_593b6662c1599f::t_32e31db7fae122 1-101,103-109
+packages/modal-infra/src/budget_advisor/__init__.py
+  s_593b6662c1599f::t_aaa9867301baf7 1
+packages/budget-advisor/src/api/advisor.ts
+  s_593b6662c1599f::t_c9c5fa42ded4ba 26,66-68,75
+  s_593b6662c1599f::t_b8835a20f46ca3 1-25,27-65,69-74,76-266
+packages/budget-advisor/test/integration/api/advisor.test.ts
+  s_593b6662c1599f::t_f4e7df32e71e9f 72-86,91-93,107-110,158-160,233-235,243-245,303-305,373-375
+  s_593b6662c1599f::t_05f39694b60c1f 1-71,87-90,94-106,111-157,161-232,236-242,246-302,306-372,376-398
+packages/web/src/lib/budget-advisor.test.ts
+  s_593b6662c1599f::t_2394f7f2a83027 1-37,39-49,51-146
+  s_593b6662c1599f::t_913140bcbdff11 38,50
+packages/budget-advisor/scripts/seed.mjs
+  s_593b6662c1599f::t_f4567fa71cc318 365-366
+  s_593b6662c1599f::t_66574349c159f9 253-254
+  s_593b6662c1599f::t_443cb27bf64a33 103-106
+  s_593b6662c1599f::t_36bb7bf5b5af56 205-252,255-364,367-380
+packages/budget-advisor/test/integration/api/harness.ts
+  s_593b6662c1599f::t_17defb0385961b 58-66,69,83-86,92,102-113,118,131
+packages/web/src/app/api/budget/advisor/chats/route.ts
+  s_593b6662c1599f::t_157751c17a3e16 1-3
+packages/web/src/components/budget/overview/advisor-shortcut.tsx
+  s_593b6662c1599f::t_e44f6ebc4d281d 1-42
+packages/web/src/app/api/budget/advisor/chats/[id]/turns/route.ts
+  s_593b6662c1599f::t_157751c17a3e16 1-6
+packages/control-plane/src/routes/budget-advisor.ts
+  s_593b6662c1599f::t_46a910034f14e3 59-65
+  s_593b6662c1599f::t_653762f6900270 7-9,15-19,46-47,52-55,77
+  s_593b6662c1599f::t_173d62c938fc6f 25
+  s_593b6662c1599f::t_e41661475fcd57 56
+packages/web/src/components/budget/overview/budget-overview.tsx
+  s_593b6662c1599f::t_e44f6ebc4d281d 15,91
+packages/web/src/components/budget/advisor/budget-advisor.test.tsx
+  s_593b6662c1599f::t_bdb32ef19f2a38 1-43,45-108,111-119,121-174
+  s_593b6662c1599f::t_913140bcbdff11 44,109-110,120
+packages/web/src/lib/budget-advisor.ts
+  s_593b6662c1599f::t_f6cdc16aa9ac35 47
+  s_593b6662c1599f::t_913140bcbdff11 17,77,85
+  s_593b6662c1599f::t_e0406365cfae5a 1-16,18-46,48-76,78-84,86-179
+packages/web/src/components/budget/advisor/advisor-chat.tsx
+  s_593b6662c1599f::t_b00b73338c0748 110
+  s_593b6662c1599f::t_32e31db7fae122 1-36,38-86,94-104,106-109,111-138
+  s_593b6662c1599f::t_dffb655adab1e1 37,105
+  s_593b6662c1599f::t_913140bcbdff11 87-93
+packages/budget-advisor/migrations/0003_advisor.sql
+  s_593b6662c1599f::t_63c394f67b09d4 1-23,26-55
+  s_593b6662c1599f::t_3efeae5e0f6004 24-25
+packages/web/src/components/budget/budget-page.tsx
+  s_593b6662c1599f::t_913140bcbdff11 20-22
+  s_593b6662c1599f::t_0705015c30b51d 15,18-19,23-24,61
+packages/control-plane/src/budget-advisor/deps.ts
+  s_593b6662c1599f::t_46a910034f14e3 40-43,45,47
+  s_593b6662c1599f::t_653762f6900270 19,27-32
+  s_593b6662c1599f::t_31e1d8f7ad8563 17
+packages/modal-infra/src/budget_advisor/functions.py
+  s_593b6662c1599f::t_3d2e6c9c937c45 19
+  s_593b6662c1599f::t_aaa9867301baf7 1-18,20-67,69-77,79-81
+  s_593b6662c1599f::t_4abefc419b8d96 68,78
+packages/budget-advisor/test/integration/seed.test.ts
+  s_593b6662c1599f::t_f2565d2b1b5bf7 3-8,40-52
+packages/budget-advisor/src/index.ts
+  s_593b6662c1599f::t_c9c5fa42ded4ba 7,11
+packages/web/src/components/budget/advisor/advisor-blocks.tsx
+  s_593b6662c1599f::t_c97cfcd7a5ecef 1-300
+packages/budget-advisor/test/integration/helpers.ts
+  s_593b6662c1599f::t_17defb0385961b 15
+packages/control-plane/src/budget-advisor/deps.test.ts
+  s_593b6662c1599f::t_58cbf2ce5eb95b 14-15
+  s_593b6662c1599f::t_1b0a84239137eb 35,39,49
+packages/web/src/app/api/budget/advisor/chats/[id]/route.ts
+  s_593b6662c1599f::t_157751c17a3e16 1-6
+packages/control-plane/src/sandbox/client.ts
+  s_593b6662c1599f::t_653762f6900270 138
+packages/web/src/hooks/use-budget.ts
+  s_593b6662c1599f::t_f6cdc16aa9ac35 7-8,20,80-99,101-105,230-244
+  s_593b6662c1599f::t_913140bcbdff11 100
+packages/web/src/components/budget/advisor/advisor-turn.tsx
+  s_593b6662c1599f::t_3bd084973510a8 1-55,57-58,61-74,82-148
+  s_593b6662c1599f::t_dffb655adab1e1 56,59-60,75-81
+packages/web/src/components/budget/advisor/advisor-layout.tsx
+  s_593b6662c1599f::t_913140bcbdff11 132-137
+  s_593b6662c1599f::t_32e31db7fae122 1-11,15-131,138-146
+  s_593b6662c1599f::t_0705015c30b51d 12-14
+packages/web/src/components/budget/overview/budget-overview.test.tsx
+  s_593b6662c1599f::t_cc5dad0b43b13c 18,26,54,130-161
+packages/budget-advisor/src/advisor/store.ts
+  s_593b6662c1599f::t_b68b8c9fa1599b 159-160,162-165
+  s_593b6662c1599f::t_b6aff9ab89231d 1-25,27-146,148,150-156,166,168-350
+  s_593b6662c1599f::t_3efeae5e0f6004 26,147,149,157-158,161,167
+packages/budget-advisor/src/advisor/tools.ts
+  s_593b6662c1599f::t_f15f8d2b434d79 1-418,420-748,753-811,816-830,832-916
+  s_593b6662c1599f::t_c9c5fa42ded4ba 749-752,812-815,831
+  s_593b6662c1599f::t_d6942072e1747e 419
+packages/budget-advisor/src/advisor/prompts.ts
+  s_593b6662c1599f::t_3393591e02fc19 18-19
+  s_593b6662c1599f::t_60e71f64bd3190 1-17,20-82
+packages/budget-advisor/src/deps.ts
+  s_593b6662c1599f::t_3efeae5e0f6004 26-40,53-54
+  s_593b6662c1599f::t_c9c5fa42ded4ba 69-81
+  s_593b6662c1599f::t_b4828c034e49f3 25
+packages/web/src/lib/budget-overview.ts
+  s_593b6662c1599f::t_e0406365cfae5a 15
+packages/budget-advisor/src/api-types.ts
+  s_593b6662c1599f::t_7bcf75a5bbc278 177-249,251-270
+  s_593b6662c1599f::t_c9c5fa42ded4ba 250
+packages/web/src/app/api/delegated-auth-routes.test.ts
+  s_593b6662c1599f::t_157751c17a3e16 18-20,468-494
+packages/budget-advisor/src/constants.ts
+  s_593b6662c1599f::t_54fb033da00567 49-72
+packages/control-plane/src/scheduled-jobs.test.ts
+  s_593b6662c1599f::t_7dc250e8b9352f 6,103,166-168,171-184
+  s_593b6662c1599f::t_bac64173ef9f03 185
+packages/control-plane/src/router.policy.test.ts
+  s_593b6662c1599f::t_7dc250e8b9352f 65,67,96,99-100
+  s_593b6662c1599f::t_e71dab01205bd9 68-74,76
+packages/web/src/app/api/delegated-auth-paths.test.ts
+  s_593b6662c1599f::t_157751c17a3e16 37-38,100-105
+packages/budget-advisor/test/integration/jobs/sync.test.ts
+  s_593b6662c1599f::t_17defb0385961b 48
+packages/control-plane/src/budget-advisor/advisor.ts
+  s_593b6662c1599f::t_46a910034f14e3 19,37
+  s_593b6662c1599f::t_b037fe6aa04a02 68,77-79,88
+  s_593b6662c1599f::t_653762f6900270 1-18,20-36,38-67,69-76,81-87,89,94-111
+  s_593b6662c1599f::t_913140bcbdff11 90-93
+  s_593b6662c1599f::t_e71dab01205bd9 80
+scripts/cloudflare-deploy/config.mjs
+  s_593b6662c1599f::t_4510c804e7b1f4 79-81,87
+packages/modal-infra/README.md
+  s_593b6662c1599f::t_b4362bca342af8 161-169
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_593b6662c1599f::t_15646ddb9398f7 50
+packages/web/src/app/(app)/(sidebar)/budget/advisor/page.tsx
+  s_593b6662c1599f::t_0705015c30b51d 1-16
+packages/control-plane/test/integration/budget-advisor-routes.test.ts
+  s_593b6662c1599f::t_b1520370995948 156-160,162-176
+  s_593b6662c1599f::t_ff69667ddd4721 161
+packages/web/src/app/(app)/(sidebar)/budget/advisor/[id]/page.tsx
+  s_593b6662c1599f::t_0705015c30b51d 1-18
+packages/modal-infra/src/budget_advisor/runner.py
+  s_593b6662c1599f::t_067304864d05a2 1-20,22-23,27-186,188-264
+  s_593b6662c1599f::t_7b3b223ca3b7f9 21
+  s_593b6662c1599f::t_9872e8a3357f20 24-26
+  s_593b6662c1599f::t_c9cf9430e7e323 187
+packages/modal-infra/src/__init__.py
+  s_593b6662c1599f::t_9872e8a3357f20 7
+  s_593b6662c1599f::t_aaa9867301baf7 9
+packages/web/src/components/budget/advisor/advisor-markdown.tsx
+  s_593b6662c1599f::t_c97cfcd7a5ecef 1-46
+packages/budget-advisor/src/app.ts
+  s_593b6662c1599f::t_c9c5fa42ded4ba 2-3,12,37,50-54,57-62
+AGENTS.md
+  s_593b6662c1599f::t_b4362bca342af8 138-142
+packages/control-plane/src/scheduled-jobs.ts
+  s_593b6662c1599f::t_4510c804e7b1f4 17,19-23,101-103,106-108
+  s_593b6662c1599f::t_31e1d8f7ad8563 94,104
+  s_593b6662c1599f::t_46a910034f14e3 95,105
+  s_593b6662c1599f::t_a7674da92c7a5e 109-110
+packages/control-plane/src/budget-advisor/sync-job.ts
+  s_593b6662c1599f::t_46a910034f14e3 20,22
+packages/web/src/components/budget/advisor/advisor-composer.tsx
+  s_593b6662c1599f::t_3bd084973510a8 1-84
+packages/control-plane/src/budget-advisor/advisor.test.ts
+  s_593b6662c1599f::t_1b0a84239137eb 3,17-19,24-25,31,68,77
+  s_593b6662c1599f::t_ec7f6ee06c890a 43-52,54-59,71
+  s_593b6662c1599f::t_499a495544111c 1-2,4-16,20-23,26-30,32-42,53,60-62,66-67,69-70,72-76,78-82
+  s_593b6662c1599f::t_b7d90973237ad5 63-65
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_593b6662c1599f::t_0cb1a776eb1380 257-264,269,275-279,282-283,288-290,297-303,306,308-309,312-317,328,332-333,338
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_593b6662c1599f::t_59098afe802cf7 278-282,611-618
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "75998f57a72e93e092c511108f457e9b09c86e7f",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}
