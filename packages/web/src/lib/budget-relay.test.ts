@@ -32,6 +32,20 @@ describe("budgetRelay", () => {
     );
   });
 
+  it("passes a DELETE's listed query keys", async () => {
+    const { DELETE } = budgetRelay(() => "/institutions/i1", "institution", ["keepHistory"]);
+    await DELETE(
+      new NextRequest("http://localhost/api/budget/institutions/i1?keepHistory=true&x=1", {
+        method: "DELETE",
+        headers: COOKIE,
+      }),
+      noParams
+    );
+    expect(controlPlaneUserFetch).toHaveBeenCalledWith("/budget/institutions/i1?keepHistory=true", {
+      method: "DELETE",
+    });
+  });
+
   it("encodes path parameters and sends a write's JSON body", async () => {
     const { PATCH } = budgetRelay(
       ({ id }: { id: string }) => `/transactions/${encodeURIComponent(id)}`,

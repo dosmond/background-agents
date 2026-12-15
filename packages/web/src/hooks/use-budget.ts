@@ -183,8 +183,12 @@ export function useBudgetActions() {
       }),
     syncInstitution: (id: string) =>
       write<{ ok: true }>(`${BUDGET_API}/institutions/${encodeURIComponent(id)}/sync`, "POST"),
-    disconnectInstitution: (id: string) =>
-      write<{ ok: true }>(`${BUDGET_API}/institutions/${encodeURIComponent(id)}`, "DELETE"),
+    /** Disconnects an institution; `keepHistory` keeps its transactions in the ledger. */
+    disconnectInstitution: (id: string, { keepHistory }: { keepHistory: boolean }) =>
+      write<{ ok: true }>(
+        `${BUDGET_API}/institutions/${encodeURIComponent(id)}${query({ keepHistory: String(keepHistory) })}`,
+        "DELETE"
+      ),
     /** A Link token for a new connection of `kind`, or to repair `institutionId`'s sign-in. */
     createLinkToken: (request: { kind: LinkKind } | { institutionId: string }) =>
       budgetWrite<{ linkToken: string }>(`${BUDGET_API}/plaid/link-token`, "POST", request),

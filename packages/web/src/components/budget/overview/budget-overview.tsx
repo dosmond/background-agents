@@ -17,7 +17,7 @@ import { LatestTransactions } from "./latest-transactions";
 import { MonthSummary } from "./month-summary";
 import { NeedsAttention } from "./needs-attention";
 import { OverTime } from "./over-time";
-import { StatStrip } from "./stat-strip";
+import { StatStrip } from "@/components/budget/stat-strip";
 
 const LATEST_TRANSACTION_COUNT = 4;
 

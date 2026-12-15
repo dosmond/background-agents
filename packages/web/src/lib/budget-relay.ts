@@ -36,7 +36,7 @@ async function readJsonBody(request: NextRequest): Promise<string | null | NextR
 /**
  * Route handlers that relay a Budget resource to the control plane's `/budget` routes, which check
  * the `budget.access` permission. A write needs a session cookie before its body is read, and a
- * body that is not JSON is refused here. GETs pass on only the query keys listed. Every response is
+ * body that is not JSON is refused here. GETs and DELETEs pass on only the query keys listed. Every response is
  * `private, no-store`.
  */
 export function budgetRelay<P = Record<string, never>>(
@@ -64,7 +64,7 @@ export function budgetRelay<P = Record<string, never>>(
         const target = buildControlPlanePath(
           `/budget${path(await context.params)}`,
           request.nextUrl.searchParams,
-          method === "GET" ? queryKeys : []
+          method === "GET" || method === "DELETE" ? queryKeys : []
         );
         return relayJsonResponse(await controlPlaneUserFetch(target, init));
       } catch (error) {

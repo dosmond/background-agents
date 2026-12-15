@@ -110,6 +110,15 @@ describe("useBudgetActions", () => {
     });
   });
 
+  it("says whether a disconnect keeps the history", async () => {
+    mocks.fetch.mockResolvedValue(Response.json({ ok: true }));
+    const { result } = renderHook(() => useBudgetActions(), { wrapper });
+    await result.current.disconnectInstitution("i1", { keepHistory: true });
+    expect(mocks.fetch).toHaveBeenCalledWith("/api/budget/institutions/i1?keepHistory=true", {
+      method: "DELETE",
+    });
+  });
+
   it("keeps the server's code when a write fails", async () => {
     mocks.fetch.mockResolvedValue(
       Response.json({ error: "Plaid is not set up", code: "plaid_not_configured" }, { status: 503 })
