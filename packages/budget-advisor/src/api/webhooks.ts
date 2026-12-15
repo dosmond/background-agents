@@ -11,9 +11,12 @@ import { isRecord } from "./validation";
  */
 export function registerWebhookRoutes(app: App): void {
   app.post(PLAID_WEBHOOK_PATH, async (c) => {
+    // An unsigned request is refused before anything else, whatever this host's settings.
+    const signature = c.req.header("Plaid-Verification");
+    if (!signature) return c.json({ error: "invalid signature" }, 401);
     const { client: plaid } = requirePlaid(c.env);
     const rawBody = await c.req.text();
-    const verified = await c.env.verifyWebhook(c.req.header("Plaid-Verification"), rawBody, {
+    const verified = await c.env.verifyWebhook(signature, rawBody, {
       getKey: (keyId) => plaid.getWebhookVerificationKey(keyId),
       now: () => c.env.now(),
     });

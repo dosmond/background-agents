@@ -1,0 +1,150 @@
+import { SELF, createExecutionContext, env } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { BUDGET_NOT_CONFIGURED } from "../../src/routes/budget-advisor";
+import { cleanD1Tables } from "./cleanup";
+import { routeRequest, serviceFetch, serviceFetchWithBindings } from "./helpers";
+
+const INSTITUTIONS = "https://cp.test/budget/institutions";
+/** Canonical user ids for people signed in with a role other than the Owner's. */
+const USER_IDS = {
+  administrator: "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+  member: "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+  viewer: "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+} as const;
+
+async function cleanBudget(): Promise<void> {
+  const db = env.BUDGET_DB!;
+  await db.batch([
+    db.prepare("DELETE FROM sync_runs"),
+    db.prepare("DELETE FROM transactions"),
+    db.prepare("DELETE FROM category_rules"),
+    db.prepare("DELETE FROM accounts"),
+    db.prepare("DELETE FROM institutions"),
+    db.prepare("DELETE FROM categories WHERE name = 'Budget route test'"),
+  ]);
+}
+
+/** Plaid settings, as a deployment that has set Plaid up would have them. */
+const PLAID_BINDINGS = {
+  PLAID_ENV: "sandbox",
+  PLAID_CLIENT_ID: "test-client-id",
+  PLAID_SECRET: "test-secret",
+  BUDGET_TOKEN_ENCRYPTION_KEY: btoa(
+    String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))
+  ),
+};
+
+describe("Budget routes", () => {
+  beforeEach(async () => {
+    await cleanD1Tables();
+    await cleanBudget();
+  });
+  afterEach(async () => {
+    await cleanD1Tables();
+    await cleanBudget();
+  });
+
+  it("refuses a request without a signed-in person", async () => {
+    expect((await SELF.fetch(INSTITUTIONS)).status).toBe(401);
+  });
+
+  it("serves the Owner, uncached", async () => {
+    const response = await serviceFetch(INSTITUTIONS);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ institutions: [], slotsUsed: 0, slotLimit: 10 });
+  });
+
+  it.each(["administrator", "member", "viewer"] as const)(
+    "refuses the %s: Budget is the Owner's alone",
+    async (role) => {
+      const response = await serviceFetch(INSTITUTIONS, {
+        as: { userId: USER_IDS[role], role },
+      });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: "permission_required" });
+    }
+  );
+
+  it("refuses a bot service even on a person's behalf", async () => {
+    const response = await serviceFetch(INSTITUTIONS, { service: "slack-bot", actor: "slack:U1" });
+    expect(response.status).toBe(403);
+  });
+
+  it("forwards the request body to Budget", async () => {
+    const body = JSON.stringify({ name: "Budget route test" });
+    const response = await serviceFetch("https://cp.test/budget/categories", {
+      method: "POST",
+      body,
+    });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ category: { name: "Budget route test" } });
+  });
+
+  it("passes path parameters through to Budget", async () => {
+    const response = await serviceFetch("https://cp.test/budget/rules/no-such-rule", {
+      method: "DELETE",
+    });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "No such rule" });
+  });
+
+  it("says when Plaid is not set up instead of calling it", async () => {
+    const response = await serviceFetch("https://cp.test/budget/plaid/link-token", {
+      method: "POST",
+      body: JSON.stringify({ kind: "bank" }),
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: "Plaid is not set up",
+      code: "plaid_not_configured",
+    });
+  });
+
+  it("says Budget is not set up on a deployment without its database", async () => {
+    const response = await serviceFetchWithBindings({ BUDGET_DB: undefined }, INSTITUTIONS);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(BUDGET_NOT_CONFIGURED);
+  });
+
+  it("still checks the permission on a deployment without Budget", async () => {
+    const response = await serviceFetchWithBindings({ BUDGET_DB: undefined }, INSTITUTIONS, {
+      as: { userId: USER_IDS.member, role: "member" },
+    });
+    expect(response.status).toBe(403);
+  });
+});
+
+describe("Plaid webhook route", () => {
+  beforeEach(cleanBudget);
+
+  const webhook = (headers: Record<string, string> = {}) =>
+    routeRequest(
+      new Request("https://cp.test/budget/webhooks/plaid", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({
+          webhook_type: "TRANSACTIONS",
+          webhook_code: "SYNC_UPDATES_AVAILABLE",
+        }),
+      }),
+      { ...env, ...PLAID_BINDINGS },
+      createExecutionContext()
+    );
+
+  it("needs no sign-in, but refuses a webhook without Plaid's signature", async () => {
+    expect((await webhook()).status).toBe(401);
+  });
+
+  it("refuses a signature that is not a Plaid JWT", async () => {
+    expect((await webhook({ "Plaid-Verification": "not-a-jwt" })).status).toBe(401);
+  });
+
+  it("refuses an unsigned webhook while Plaid is not set up", async () => {
+    const response = await SELF.fetch("https://cp.test/budget/webhooks/plaid", {
+      method: "POST",
+      body: "{}",
+    });
+    expect(response.status).toBe(401);
+  });
+});

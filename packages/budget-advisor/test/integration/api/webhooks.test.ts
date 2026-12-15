@@ -27,6 +27,22 @@ describe("Plaid webhook verification", () => {
     expect(app.queued).toEqual([{ institutionId, trigger: "webhook" }]);
   });
 
+  it("refuses an unsigned webhook even on a host without Plaid settings", async () => {
+    const app = testApp({}, { withoutPlaid: true });
+    const response = await app.api("/budget/webhooks/plaid", {
+      method: "POST",
+      body: JSON.stringify(syncUpdates()),
+    });
+    expect(response.status).toBe(401);
+  });
+
+  it("answers 503 to a signed webhook on a host without Plaid settings", async () => {
+    const app = testApp({}, { withoutPlaid: true });
+    const response = await app.webhook(syncUpdates());
+    expect(response.status).toBe(503);
+    expect(app.queued).toEqual([]);
+  });
+
   it("refuses a webhook with no signature", async () => {
     const app = testApp();
     const response = await app.api("/budget/webhooks/plaid", {
