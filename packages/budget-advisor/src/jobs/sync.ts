@@ -97,12 +97,13 @@ function earliest(dates: Array<string | null>): string | null {
  * Syncs one institution. Every write is safe to repeat and the transactions cursor is saved
  * last, so a run that fails partway can simply be run again.
  *
- * Webhook-triggered runs fetch transactions only. Initial, cron and manual runs also fetch
- * investment holdings and transactions, and liabilities.
+ * Webhook-triggered runs fetch transactions only, plus investments when `includeInvestments` is
+ * set. Initial, cron and manual runs also fetch investment holdings and transactions, and
+ * liabilities.
  */
 export async function syncInstitution(
   deps: BudgetDeps,
-  { institutionId, trigger }: SyncMessage
+  { institutionId, trigger, includeInvestments = false }: SyncMessage
 ): Promise<SyncResult> {
   const { db, plaid } = deps;
   if (!plaid) return { outcome: "skipped" };
@@ -150,7 +151,7 @@ export async function syncInstitution(
       touchedDates.push(...[...changes.added, ...changes.modified].map((row) => row.postedDate));
     }
 
-    if (fullRun && item.products.includes("investments")) {
+    if ((fullRun || includeInvestments) && item.products.includes("investments")) {
       const holdings = await plaid.client.getHoldings(accessToken);
       await upsertAccounts(db, institutionId, holdings.accounts);
       const accountIds = await accountIdsByPlaidId(db, institutionId);

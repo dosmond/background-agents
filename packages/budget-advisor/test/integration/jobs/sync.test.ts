@@ -450,6 +450,20 @@ describe("investments and liabilities", () => {
     expect(plaid.callsTo("getLiabilities")).toHaveLength(0);
   });
 
+  it("fetches investments but not liabilities on a webhook run about investments", async () => {
+    const plaid = fakePlaid(fullScript());
+    const result = await syncInstitution(
+      { ...deps({}), plaid: { ...deps({}).plaid!, client: plaid.client } },
+      { institutionId, trigger: "webhook", includeInvestments: true }
+    );
+    expect(result).toEqual({ outcome: "ok" });
+    expect(plaid.callsTo("getHoldings")).toHaveLength(1);
+    expect(plaid.callsTo("getInvestmentTransactionsPage")).toHaveLength(1);
+    expect(plaid.callsTo("getLiabilities")).toHaveLength(0);
+    expect(await count("holdings")).toBe(1);
+    expect(await lastRun()).toMatchObject({ triggered_by: "webhook", outcome: "ok" });
+  });
+
   it("skips products the institution does not have", async () => {
     const script = fullScript();
     script.item = { itemId: "item-1", institutionName: "Bank", products: ["transactions"] };
