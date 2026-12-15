@@ -1646,6 +1646,39 @@ describe("SessionMessageQueue", () => {
     expect(h.broadcast).toHaveBeenCalledWith({ type: "sandbox_event", event });
   });
 
+  it("records the model a prompt runs on in its user_message", async () => {
+    const h = buildQueue();
+    h.repository.getSession.mockReturnValue(
+      createSession({ model: "anthropic/claude-sonnet-4-6" })
+    );
+    h.repository.getNextPendingMessage.mockReturnValue(
+      createMessage({ model: "anthropic/claude-opus-4-6" })
+    );
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.repository.startMessageProcessing.mock.calls[0][2]).toMatchObject({
+      type: "user_message",
+      model: "anthropic/claude-opus-4-6",
+    });
+  });
+
+  it("records the session's model in a user_message that names none", async () => {
+    const h = buildQueue();
+    h.repository.getSession.mockReturnValue(
+      createSession({ model: "anthropic/claude-sonnet-4-6" })
+    );
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage());
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.repository.startMessageProcessing.mock.calls[0][2]).toMatchObject({
+      model: "anthropic/claude-sonnet-4-6",
+    });
+  });
+
   it.each(["openai/gpt-5.3-codex", "openai/gpt-5.3-codex-spark"])(
     "dispatches a resumed %s session through the OpenAI replacement",
     async (model) => {

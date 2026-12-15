@@ -342,6 +342,11 @@ const nonArtifactSandboxEventSchemas = [
     childResult: childResultOriginSchema.optional(),
     /** Set when another session's agent, or a person through the API, sent the message. */
     sessionMessage: sessionMessageOriginSchema.optional(),
+    /**
+     * The model the prompt ran on, so a client can show the model a session is using now after a
+     * prompt switched it. Absent from events stored before it was recorded.
+     */
+    model: z.string().optional(),
   }),
 ] as const;
 
