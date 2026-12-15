@@ -356,7 +356,8 @@ describe("the weekly brief", () => {
       plaid: null,
       advisor: {
         model: "claude-test",
-        startTurn: async (turn) => void app.advisor.started.push(turn),
+        startRun: async ({ runPath, token }) =>
+          void app.advisor.started.push({ turnId: runPath.split("/").pop()!, token }),
         credential: async () => "claude-setup-token",
       },
       enqueueSync: async () => {},
@@ -387,7 +388,7 @@ describe("the weekly brief", () => {
     const failing = deps(app, {
       advisor: {
         model: "claude-test",
-        startTurn: async () => {
+        startRun: async () => {
           throw new Error("down");
         },
         credential: async () => null,

@@ -1,11 +1,13 @@
 import { Hono } from "hono";
 import { TurnInProgressError } from "./advisor/store";
 import { registerAdvisorRoutes, RunnerUnavailable } from "./api/advisor";
+import { registerAgentRunRoutes } from "./api/agent-runs";
 import { registerCategoryRoutes } from "./api/categories";
 import type { App, AppEnv } from "./api/deps";
 import { registerInstitutionRoutes } from "./api/institutions";
 import { registerOverviewRoutes } from "./api/overview";
 import { registerPlaidRoutes } from "./api/plaid";
+import { registerRuleSuggestionRoutes } from "./api/rule-suggestions";
 import { registerTransactionRoutes } from "./api/transactions";
 import { BadRequest, Conflict, NotFound } from "./api/validation";
 import { registerWebhookRoutes } from "./api/webhooks";
@@ -35,6 +37,8 @@ export function createBudgetApi(): App {
   registerCategoryRoutes(app);
   registerOverviewRoutes(app);
   registerAdvisorRoutes(app);
+  registerAgentRunRoutes(app);
+  registerRuleSuggestionRoutes(app);
 
   app.notFound((c) => c.json({ error: "No such Budget route" }, 404));
 

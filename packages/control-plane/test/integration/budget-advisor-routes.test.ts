@@ -181,6 +181,20 @@ describe("Budget advisor runner routes", () => {
   it("keep the owner's chat routes behind sign-in", async () => {
     expect((await SELF.fetch("https://cp.test/budget/advisor/chats")).status).toBe(401);
   });
+
+  it("refuse an agent run's routes without that run's token", async () => {
+    const response = await SELF.fetch("https://cp.test/budget/agent-runs/missing/finish", {
+      method: "POST",
+      headers: { Authorization: "Bearer not-a-run-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ answer: "Done" }),
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "This run is not open to that token" });
+  });
+
+  it("keep the rule suggestions behind sign-in", async () => {
+    expect((await SELF.fetch("https://cp.test/budget/rule-suggestions")).status).toBe(401);
+  });
 });
 
 describe("Budget with a personal access token", () => {

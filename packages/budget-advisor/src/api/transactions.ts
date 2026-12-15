@@ -1,3 +1,4 @@
+import { refreshRuleSuggestions } from "../agents/rule-suggestions";
 import type { TransactionDetailResponse, TransactionsResponse } from "../api-types";
 import { TRANSACTIONS_API_PAGE_SIZE } from "../constants";
 import { setManualCategory } from "../ledger/categorize";
@@ -84,6 +85,8 @@ export function registerTransactionRoutes(app: App): void {
       found = isTransfer ? await markTransfer(c.env.db, id) : await unmarkTransfer(c.env.db, id);
     }
     if (!found) throw new NotFound("No such transaction");
+    // A manual category is evidence for a rule suggestion, or against one.
+    if (body.categoryId !== undefined) await refreshRuleSuggestions(c.env.db, c.env.now());
     return c.json({ ok: true });
   });
 }

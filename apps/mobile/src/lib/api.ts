@@ -21,6 +21,7 @@ import type {
   AdvisorChatsResponse,
   InstitutionsResponse,
   MonthOverviewResponse,
+  RuleSuggestionsResponse,
   TransactionsResponse,
 } from "./budget-types";
 import type { CanvasBoard, CanvasState } from "./canvas";
@@ -390,6 +391,23 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
     },
     listBudgetTransactions(query: TransactionQuery) {
       return json<TransactionsResponse>(connection, "GET", transactionsPath(query));
+    },
+    listRuleSuggestions() {
+      return json<RuleSuggestionsResponse>(connection, "GET", "/budget/rule-suggestions");
+    },
+    acceptRuleSuggestion(suggestionId: string) {
+      return json<{ ok: true }>(
+        connection,
+        "POST",
+        `/budget/rule-suggestions/${id(suggestionId)}/accept`
+      );
+    },
+    dismissRuleSuggestion(suggestionId: string) {
+      return json<{ ok: true }>(
+        connection,
+        "POST",
+        `/budget/rule-suggestions/${id(suggestionId)}/dismiss`
+      );
     },
     listAdvisorChats() {
       return json<AdvisorChatsResponse>(connection, "GET", "/budget/advisor/chats");

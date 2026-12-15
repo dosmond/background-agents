@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Line, Polyline, Text as SvgText } from "react-native-svg";
 
 import {
@@ -22,6 +22,7 @@ import type {
   SpendingByDayBlock,
   TransactionsBlock,
 } from "@/lib/budget-types";
+import { Icon } from "@/components/icons";
 import { MerchantLogo } from "@/components/merchant-logo";
 import { radius, spacing, type } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-context";
@@ -268,6 +269,8 @@ export function TransactionRow({
   amountCents,
   pending,
   logoUrl,
+  byClaude,
+  onPress,
 }: {
   title: string;
   detail: string;
@@ -275,34 +278,49 @@ export function TransactionRow({
   pending?: boolean;
   /** Shows the merchant's logo, or its initial when null. Left out, the row has no logo. */
   logoUrl?: string | null;
+  /** Marks a category Budget's categoriser chose. */
+  byClaude?: boolean;
+  onPress?: () => void;
 }) {
   const colors = useColors();
   const styles = useStyles();
   return (
-    <View
+    <Pressable
       style={styles.transaction}
+      disabled={!onPress}
+      onPress={onPress}
       accessible
-      accessibilityLabel={`${title}, ${formatCents(amountCents)}, ${detail}${pending ? ", pending" : ""}`}
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityLabel={`${title}, ${formatCents(amountCents)}, ${detail}${byClaude ? ", category chosen by Claude" : ""}${pending ? ", pending" : ""}`}
     >
       {logoUrl !== undefined ? <MerchantLogo name={title} logoUrl={logoUrl} /> : null}
       <View style={styles.transactionBody}>
         <Text style={styles.transactionTitle} numberOfLines={1}>
           {title}
         </Text>
-        <Text style={styles.transactionDetail} numberOfLines={1}>
-          {pending ? "Pending · " : ""}
-          {detail}
-        </Text>
+        <View style={styles.transactionDetailRow}>
+          {byClaude ? (
+            <View style={styles.claudeMarker}>
+              <Icon name="sparkles" size={10} color={colors.accent} />
+              <Text style={styles.claudeMarkerText}>Claude</Text>
+            </View>
+          ) : null}
+          <Text style={styles.transactionDetail} numberOfLines={1}>
+            {pending ? "Pending · " : ""}
+            {detail}
+          </Text>
+        </View>
       </View>
       <Text style={[styles.transactionAmount, amountCents > 0 && { color: colors.success }]}>
         {formatSignedCents(amountCents)}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 
 /** A ledger transaction as a row. */
 export function LedgerTransactionRow({ transaction }: { transaction: BudgetTransaction }) {
+  const byClaude = transaction.categorySource === "agent";
   return (
     <TransactionRow
       title={transactionTitle(transaction)}
@@ -310,6 +328,17 @@ export function LedgerTransactionRow({ transaction }: { transaction: BudgetTrans
       amountCents={transaction.amountCents}
       pending={transaction.isPending}
       logoUrl={transaction.logoUrl}
+      byClaude={byClaude}
+      // A tap on a row Claude categorised says why it chose that category.
+      onPress={
+        byClaude
+          ? () =>
+              Alert.alert(
+                `Claude chose ${transaction.categoryName}`,
+                transaction.categoryReason ?? undefined
+              )
+          : undefined
+      }
     />
   );
 }
@@ -387,7 +416,18 @@ const useStyles = makeStyles((colors) =>
     },
     transactionBody: { flex: 1, gap: 1 },
     transactionTitle: { ...type.callout, color: colors.text },
-    transactionDetail: { ...type.caption, color: colors.textMuted },
+    transactionDetailRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+    transactionDetail: { ...type.caption, color: colors.textMuted, flexShrink: 1 },
+    claudeMarker: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 2,
+      paddingHorizontal: 4,
+      paddingVertical: 1,
+      borderRadius: radius.sm,
+      backgroundColor: colors.accentTint,
+    },
+    claudeMarkerText: { ...type.caption, fontSize: 11, color: colors.accent, fontWeight: "600" },
     transactionAmount: {
       ...type.callout,
       color: colors.text,

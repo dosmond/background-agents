@@ -1,3 +1,4 @@
+import type { CategorySource } from "../api-types";
 import { TRANSACTIONS_API_PAGE_SIZE } from "../constants";
 import type { PlaidTransaction } from "../plaid/types";
 import {
@@ -9,8 +10,6 @@ import {
   type LedgerStatement,
 } from "./db";
 
-type CategorySource = "manual" | "rule" | "plaid" | "none";
-
 /**
  * The key category rules match on: the cleaned merchant name when Plaid has one, otherwise the
  * raw description. Lower-cased with whitespace collapsed.
@@ -18,6 +17,17 @@ type CategorySource = "manual" | "rule" | "plaid" | "none";
 export function merchantKey(merchantName: string | null, description: string): string {
   return (merchantName ?? description).trim().replace(/\s+/g, " ").toLowerCase();
 }
+
+/**
+ * Whether a posted row takes its category from the pending row it replaces (`?1`): always when
+ * the owner chose it by hand, and when the categoriser chose it, unless a rule or the owner has
+ * already decided the posted row. All SET expressions read the row as it was before the update.
+ */
+const INHERITS_CATEGORY = `(
+  (category_source != 'manual' AND
+    (SELECT p.category_source FROM transactions p WHERE p.plaid_transaction_id = ?1) = 'manual')
+  OR (category_source NOT IN ('manual', 'rule') AND
+    (SELECT p.category_source FROM transactions p WHERE p.plaid_transaction_id = ?1) = 'agent'))`;
 
 export interface AppliedTransactions {
   /** Ledger ids of every row inserted or updated. */
@@ -104,14 +114,17 @@ export async function applyTransactions(
                (SELECT p.transfer_group_id FROM transactions p WHERE p.plaid_transaction_id = ?1)),
              never_pair = MAX(never_pair,
                COALESCE((SELECT p.never_pair FROM transactions p WHERE p.plaid_transaction_id = ?1), 0)),
-             category_id = CASE
-               WHEN category_source != 'manual' AND
-                 (SELECT p.category_source FROM transactions p WHERE p.plaid_transaction_id = ?1) = 'manual'
+             agent_reviewed = MAX(agent_reviewed,
+               COALESCE((SELECT p.agent_reviewed FROM transactions p WHERE p.plaid_transaction_id = ?1), 0)),
+             category_id = CASE WHEN ${INHERITS_CATEGORY}
                THEN (SELECT p.category_id FROM transactions p WHERE p.plaid_transaction_id = ?1)
                ELSE category_id END,
-             category_source = CASE
-               WHEN (SELECT p.category_source FROM transactions p WHERE p.plaid_transaction_id = ?1) = 'manual'
-               THEN 'manual' ELSE category_source END
+             category_reason = CASE WHEN ${INHERITS_CATEGORY}
+               THEN (SELECT p.category_reason FROM transactions p WHERE p.plaid_transaction_id = ?1)
+               ELSE category_reason END,
+             category_source = CASE WHEN ${INHERITS_CATEGORY}
+               THEN (SELECT p.category_source FROM transactions p WHERE p.plaid_transaction_id = ?1)
+               ELSE category_source END
            WHERE plaid_transaction_id = ?2`
         )
         .bind(pending, row.plaidTransactionId),
@@ -161,6 +174,7 @@ export interface TransactionListItem {
   categoryId: string;
   categoryName: string;
   categorySource: CategorySource;
+  categoryReason: string | null;
   isTransfer: boolean;
   notes: string | null;
 }
@@ -225,7 +239,7 @@ function filterClauses(filters: Omit<TransactionFilters, "cursor" | "limit">): {
 
 const LIST_COLUMNS = `t.id, t.account_id, a.name AS account_name, t.posted_date, t.amount_cents,
   t.merchant_name, t.description, t.logo_url, t.website, t.is_pending, t.category_id, c.name AS category_name,
-  t.category_source, t.transfer_group_id, t.notes`;
+  t.category_source, t.category_reason, t.transfer_group_id, t.notes`;
 
 interface ListRow {
   id: string;
@@ -241,6 +255,7 @@ interface ListRow {
   category_id: string;
   category_name: string;
   category_source: CategorySource;
+  category_reason: string | null;
   transfer_group_id: string | null;
   notes: string | null;
 }
@@ -260,6 +275,7 @@ function listItem(row: ListRow): TransactionListItem {
     categoryId: row.category_id,
     categoryName: row.category_name,
     categorySource: row.category_source,
+    categoryReason: row.category_reason,
     isTransfer: row.transfer_group_id !== null,
     notes: row.notes,
   };

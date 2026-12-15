@@ -432,6 +432,16 @@ export function useBudgetOverview(today: string) {
   );
 }
 
+/** Rules Budget suggests, loaded on focus; they change only when categories do. */
+export function useRuleSuggestions() {
+  const { api } = useApi();
+  return usePolledResource(
+    () => api.listRuleSuggestions(),
+    () => null,
+    "rule-suggestions"
+  );
+}
+
 /** The advisor's chats and briefs, checked every few seconds while one is being answered. */
 export function useAdvisorChats() {
   const { api } = useApi();

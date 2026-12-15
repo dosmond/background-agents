@@ -70,3 +70,24 @@ export const MAX_ADVISOR_GROUPS = 40;
 
 /** Longest date range one advisor query covers, in days. */
 export const MAX_ADVISOR_RANGE_DAYS = 1100;
+
+/** How long an agent run's token works. Above the runner's own limit, so the runner reports a timeout. */
+export const AGENT_RUN_DEADLINE_MS = 10 * 60 * 1000;
+
+/** The Claude model the categoriser asks for: cheap and quick, for a simple, frequent job. */
+export const CATEGORISER_MODEL = "claude-haiku-5-5";
+
+/** Most transactions one categorise run is given. */
+export const CATEGORISER_BATCH_SIZE = 100;
+
+/** Longest reason the categoriser may store for one transaction, in characters. */
+export const MAX_CATEGORY_REASON_LENGTH = 200;
+
+/** Longest closing summary an agent run may store, in characters. */
+export const MAX_AGENT_RUN_SUMMARY_LENGTH = 2000;
+
+/** Plaid confidence levels low enough for the categoriser to take a second look. */
+export const LOW_PLAID_CONFIDENCE = ["LOW", "UNKNOWN"] as const;
+
+/** Transactions that must agree on a merchant's category before a rule is suggested. */
+export const RULE_SUGGESTION_MIN_TRANSACTIONS = 3;

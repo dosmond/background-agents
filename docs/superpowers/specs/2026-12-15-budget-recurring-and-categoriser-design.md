@@ -90,22 +90,26 @@ current model. Each run kind names its model in Budget's constants
 
 ### When the agents run
 
-A new job kind `budget.agents` runs:
+Budget's agents step (`runAgentsJob`) runs inline, with no queue of its own: starting a run is one
+call to the runner, so a new job kind and its Cloudflare Queue would add infrastructure for nothing.
+It runs:
 
-1. after any sync that added or modified transactions (enqueued by the sync job), and
-2. daily, after `budget_daily_sync`, from a new `SCHEDULED_JOBS` entry.
+1. at the end of any sync that added or modified transactions (inside the `budget.sync` job),
+2. when a `categorise` run finishes and transactions still wait, and
+3. daily, in `budget_daily_sync` after the syncs are queued, to pick up runs that failed.
 
-Each `budget.agents` job, in order:
+Each agents step, in order:
 
 1. Runs recurring detection (Part 3), which is plain code, and raises alerts.
 2. Starts a `categorise` run when transactions need one and no `categorise` run is open.
 3. Starts a `recurring_review` run when candidates need review and no such run is open.
 4. Sends push notifications for the alerts raised (Part 5).
 
-At most one run of each kind is open at a time; work left over is picked up by the next job. Without
-the owner's Claude subscription (`credential()` is null) or without a runner, steps 2 and 3 are
-skipped and logged; detection, alerts and Plaid's categories still work. When the runner refuses a
-run, the run is marked failed with `runner_unavailable` and the next job tries again.
+At most one run of each kind is open at a time (one insert checks it, so two steps at once cannot
+both start one); work left over is picked up by the next step. Without the owner's Claude
+subscription (`credential()` is null) or without a runner, steps 2 and 3 are skipped and logged;
+detection, alerts and Plaid's categories still work. When the runner refuses a run, the run is
+marked failed with `runner_unavailable` and the next step tries again.
 
 ## Part 2: the categoriser
 
@@ -298,7 +302,7 @@ default.
 ## Error handling
 
 - A failed or timed-out run is marked failed with its error code and logged; its rows stay as they
-  were and the next job retries them.
+  were and the next step retries them.
 - Tool input is validated like the advisor's: unknown ids or categories are reported back to the
   model as tool errors, never written.
 - Detection is idempotent: re-running it over the same data changes nothing and raises no alert

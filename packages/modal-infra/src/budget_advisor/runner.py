@@ -1,8 +1,9 @@
-"""Runs one Budget advisor turn with the Claude Agent SDK on the owner's subscription.
+"""Runs one Budget run with the Claude Agent SDK on the owner's subscription.
 
-The control plane starts a turn by spawning this runner with the turn's id and a bearer token
-that opens that turn only. The runner fetches everything else from Budget's runner routes,
-the Claude token included, so the token is never part of a Modal call's inputs.
+A run is an advisor turn or a run of one of Budget's own agents, such as the categoriser. The
+control plane starts one by spawning this runner with the run's path and a bearer token that
+opens that run only. The runner fetches everything else from the routes below that path, the
+model and the Claude token included, so the token is never part of a Modal call's inputs.
 
 The agent gets no built-in tools: no shell, no files, no web. Its only tools are Budget's
 ledger tools, served from an in-process MCP server whose handlers call back to the control
@@ -28,8 +29,8 @@ if TYPE_CHECKING:
 TOOL_SERVER_NAME: Final = "budget"
 TOOL_PREFIX: Final = f"mcp__{TOOL_SERVER_NAME}__"
 
-# Stops well inside Budget's own deadline for a turn (ADVISOR_TURN_DEADLINE_MS) so the runner,
-# not the deadline sweep, reports the timeout.
+# Stops well inside Budget's own deadlines for a run (ADVISOR_TURN_DEADLINE_MS,
+# AGENT_RUN_DEADLINE_MS) so the runner, not the deadline sweep, reports the timeout.
 TURN_TIME_LIMIT_SECONDS: Final = 8 * 60
 # Model round-trips the agent may take in one turn.
 MAX_AGENT_TURNS: Final = 30
@@ -70,11 +71,12 @@ class AgentResult:
 
 
 class TurnApi:
-    """Budget's runner routes for one turn."""
+    """Budget's runner routes for one run, below its path (``/budget/advisor/turns/<id>`` or
+    ``/budget/agent-runs/<id>``)."""
 
-    def __init__(self, client: httpx.AsyncClient, turn_id: str) -> None:
+    def __init__(self, client: httpx.AsyncClient, run_path: str) -> None:
         self._client = client
-        self._base = f"/budget/advisor/turns/{turn_id}"
+        self._base = run_path
 
     async def context(self) -> TurnContext | None:
         """The turn's context, or None when Budget has already closed the turn."""
@@ -222,14 +224,14 @@ def _scrub_api_keys(environ: dict[str, str] | os._Environ[str]) -> None:
 async def run_turn(
     *,
     api_base_url: str,
-    turn_id: str,
+    run_path: str,
     turn_token: str,
     agent: RunAgent = run_agent,
     transport: httpx.AsyncBaseTransport | None = None,
     time_limit_seconds: float = TURN_TIME_LIMIT_SECONDS,
     log: Callable[[str, Mapping[str, Any]], None] | None = None,
 ) -> str:
-    """Runs one turn end to end and returns how it ended (for logs)."""
+    """Runs one turn or agent run end to end and returns how it ended (for logs)."""
     _scrub_api_keys(os.environ)
     emit = log or (lambda _event, _fields: None)
     async with httpx.AsyncClient(
@@ -238,10 +240,10 @@ async def run_turn(
         timeout=HTTP_TIMEOUT_SECONDS,
         transport=transport,
     ) as client:
-        api = TurnApi(client, turn_id)
+        api = TurnApi(client, run_path)
         context = await api.context()
         if context is None:
-            emit("budget_advisor.turn_closed", {"turn_id": turn_id})
+            emit("budget_advisor.turn_closed", {"run_path": run_path})
             return "closed"
         with tempfile.TemporaryDirectory(prefix="budget-advisor-") as directory:
             try:
@@ -250,15 +252,15 @@ async def run_turn(
             except TimeoutError:
                 result = AgentResult(answer=None, error_code="timed_out")
             except TurnClosed:
-                emit("budget_advisor.turn_closed", {"turn_id": turn_id})
+                emit("budget_advisor.turn_closed", {"run_path": run_path})
                 return "closed"
             except Exception as error:
                 emit(
                     "budget_advisor.agent_error",
-                    {"turn_id": turn_id, "error_type": type(error).__name__},
+                    {"run_path": run_path, "error_type": type(error).__name__},
                 )
                 result = AgentResult(answer=None, error_code="agent_failed")
         await api.finish(result)
         outcome = "answered" if result.answer is not None else (result.error_code or "failed")
-        emit("budget_advisor.turn_finished", {"turn_id": turn_id, "outcome": outcome})
+        emit("budget_advisor.turn_finished", {"run_path": run_path, "outcome": outcome})
         return outcome

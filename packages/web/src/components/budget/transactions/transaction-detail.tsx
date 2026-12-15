@@ -23,6 +23,7 @@ import { BudgetRequestError, useBudgetActions, useBudgetTransaction } from "@/ho
 import { formatDayMonth, formatSignedCents, formatWholeCents } from "@/lib/budget-format";
 import { transactionTitle } from "@/lib/budget-transactions";
 import { MerchantLogo } from "../merchant-logo";
+import { ClaudeMarker } from "./claude-marker";
 
 /** One transaction: what it was, its category, note and transfer marking, and its merchant's year. */
 export function TransactionDetail({
@@ -200,6 +201,12 @@ function DetailBody({
               ))}
             </SelectContent>
           </Select>
+          {transaction.categorySource === "agent" && categoryId === transaction.categoryId ? (
+            <p className="flex items-start gap-2 text-pretty text-muted-foreground">
+              <ClaudeMarker reason={null} className="mt-0.5 shrink-0" />
+              <span>{transaction.categoryReason ?? "Claude chose this category."}</span>
+            </p>
+          ) : null}
           <div className="flex gap-3 pt-1">
             <div className="flex h-lh items-center">
               <Checkbox

@@ -5,6 +5,8 @@
  */
 export { createBudgetApi } from "./app";
 export { ADVISOR_RUNNER_PATHS, createWeeklyBrief } from "./api/advisor";
+export { AGENT_RUNNER_PATHS } from "./api/agent-runs";
+export { runAgentsJob, type AgentsJobResult, type AgentStepOutcome } from "./agents/jobs";
 export {
   SYNC_TRIGGERS,
   PlaidNotConfigured,
