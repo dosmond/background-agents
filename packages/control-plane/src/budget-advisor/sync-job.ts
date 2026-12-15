@@ -17,9 +17,9 @@ export const budgetSyncJobSchema: z.ZodType<SyncMessage> = z
 export async function handleBudgetSyncJob(
   payload: SyncMessage,
   delivery: JobDelivery,
-  { env, log }: JobDeps
+  { env, db, log }: JobDeps
 ): Promise<JobOutcome> {
-  const deps = budgetDeps(env);
+  const deps = budgetDeps(env, db);
   if (!deps) {
     log.warn("Dropping a Budget sync on a deployment without Budget", {
       event: "budget.sync_skipped",

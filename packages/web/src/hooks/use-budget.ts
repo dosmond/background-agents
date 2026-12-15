@@ -4,6 +4,8 @@ import { useCallback } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import useSWRInfinite from "swr/infinite";
 import type {
+  AdvisorChatResponse,
+  AdvisorChatsResponse,
   ApiCategory,
   ApiMonthlyCashflow,
   ApiNetWorthPoint,
@@ -15,6 +17,7 @@ import type {
   TransactionsResponse,
 } from "@open-inspect/budget-advisor/api-types";
 import { useCurrentUserAuthorization } from "@/hooks/use-current-user-authorization";
+import { ADVISOR_POLL_INTERVAL_MS, isOpenTurn } from "@/lib/budget-advisor";
 import { browserApiFetch, type BrowserApiPath } from "@/lib/browser-api-fetch";
 
 const BUDGET_API = "/api/budget";
@@ -72,6 +75,32 @@ export function useBudgetTransaction(id: string | null) {
   return useBudgetResource<TransactionDetailResponse>(
     id ? `${BUDGET_API}/transactions/${encodeURIComponent(id)}` : null
   );
+}
+
+/** The advisor's chats and briefs; checks again while one of them is being answered. */
+export function useBudgetAdvisorChats() {
+  const { allowed } = useBudgetAccess();
+  const { data, error, isLoading } = useSWR<AdvisorChatsResponse>(
+    allowed ? `${BUDGET_API}/advisor/chats` : null,
+    {
+      keepPreviousData: true,
+      refreshInterval: (latest) =>
+        latest?.chats.some((chat) => chat.answering) ? ADVISOR_POLL_INTERVAL_MS : 0,
+    }
+  );
+  return { data, error: error as unknown, loading: allowed && !data && isLoading };
+}
+
+/** One chat with its turns; checks again while its latest question is being answered. */
+export function useBudgetAdvisorChat(id: string) {
+  const { allowed } = useBudgetAccess();
+  const { data, error, isLoading } = useSWR<AdvisorChatResponse>(
+    allowed ? `${BUDGET_API}/advisor/chats/${encodeURIComponent(id)}` : null,
+    {
+      refreshInterval: (latest) => (latest?.turns.some(isOpenTurn) ? ADVISOR_POLL_INTERVAL_MS : 0),
+    }
+  );
+  return { data, error: error as unknown, loading: allowed && !data && isLoading };
 }
 
 export interface TransactionFilters {
@@ -198,6 +227,21 @@ export function useBudgetActions() {
     /** A Link token for a new connection of `kind`, or to repair `institutionId`'s sign-in. */
     createLinkToken: (request: { kind: LinkKind } | { institutionId: string }) =>
       budgetWrite<{ linkToken: string }>(`${BUDGET_API}/plaid/link-token`, "POST", request),
+    /** Starts a chat with its first question; `today` is the asker's date. */
+    askAdvisor: (question: string, today: string) =>
+      write<{ chatId: string; turnId: string }>(`${BUDGET_API}/advisor/chats`, "POST", {
+        question,
+        today,
+      }),
+    /** Asks a follow-up in a chat or a brief. */
+    askFollowUp: (chatId: string, question: string, today: string) =>
+      write<{ turnId: string }>(
+        `${BUDGET_API}/advisor/chats/${encodeURIComponent(chatId)}/turns`,
+        "POST",
+        { question, today }
+      ),
+    deleteAdvisorChat: (chatId: string) =>
+      write<{ ok: true }>(`${BUDGET_API}/advisor/chats/${encodeURIComponent(chatId)}`, "DELETE"),
     exchangePublicToken: (body: { publicToken: string; institutionName: string | null }) =>
       write<{ institutionId: string }>(`${BUDGET_API}/plaid/exchange`, "POST", body),
     refresh,

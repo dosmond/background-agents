@@ -4,19 +4,25 @@
  * The package is a Hono app with no authentication of its own. Each of its routes is
  * registered here with the same method and path behind `admit()`, so it gets the control
  * plane's sign-in, permission check, audit and cache headers like any other route, and the
- * admitted request is then handed to the package. Only the Plaid webhook is open: Plaid signs
- * it, and the package checks that signature before reading the body.
+ * admitted request is then handed to the package. Two kinds of route are open: the Plaid
+ * webhook, which Plaid signs and the package checks before reading the body, and the advisor
+ * runner's turn routes, which the package opens only to the token of a turn still being answered.
  *
  * Budget is one person's bank data, so the permission is `budget.access`, which only the Owner
  * holds (packages/shared/src/rbac.ts) and no personal access token can carry.
  */
 
-import { createBudgetApi, PLAID_WEBHOOK_PATH } from "@open-inspect/budget-advisor";
+import {
+  ADVISOR_RUNNER_PATHS,
+  createBudgetApi,
+  PLAID_WEBHOOK_PATH,
+} from "@open-inspect/budget-advisor";
 import { Hono } from "hono";
 import { budgetDeps } from "../budget-advisor/deps";
 import { json } from "../http/responses";
 import { admit, dispatch } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
+import type { RequestContext } from "../http/request-context";
 import type { Env } from "../types";
 import {
   NO_AUTHORIZATION,
@@ -37,15 +43,26 @@ const BUDGET_ROUTE = {
   cacheControl: "private, no-store",
 } as const;
 
-const PLAID_WEBHOOK_ROUTE = {
+/** Routes that authenticate themselves: Plaid's signed webhook and the advisor runner's turn routes. */
+const SELF_AUTHENTICATED_ROUTE = {
   ...SCM_AGNOSTIC_HANDLER_AUTHENTICATED_ROUTE,
   authorization: NO_AUTHORIZATION,
 } as const;
 
+const SELF_AUTHENTICATED_PATHS: ReadonlySet<string> = new Set([
+  PLAID_WEBHOOK_PATH,
+  ...ADVISOR_RUNNER_PATHS,
+]);
+
 const budgetApi = createBudgetApi();
 
-async function forwardToBudget(request: Request, env: Env): Promise<Response> {
-  const deps = budgetDeps(env);
+async function forwardToBudget(
+  request: Request,
+  env: Env,
+  _params: unknown,
+  ctx: RequestContext
+): Promise<Response> {
+  const deps = budgetDeps(env, ctx.db);
   if (!deps) return json(BUDGET_NOT_CONFIGURED, 404);
   return budgetApi.fetch(request, deps);
 }
@@ -57,7 +74,7 @@ for (const route of budgetApi.routes) {
   if (route.method === "ALL") {
     throw new Error(`Budget registers middleware at ${route.path}; it must register routes only`);
   }
-  const policy = route.path === PLAID_WEBHOOK_PATH ? PLAID_WEBHOOK_ROUTE : BUDGET_ROUTE;
+  const policy = SELF_AUTHENTICATED_PATHS.has(route.path) ? SELF_AUTHENTICATED_ROUTE : BUDGET_ROUTE;
   budgetAdvisorRoutes.on(route.method, route.path, admit(policy), (c) =>
     dispatch(c, forwardToBudget)
   );

@@ -23,6 +23,22 @@ export interface PlaidAccess {
 }
 
 /**
+ * What answers the advisor's questions: a runner that runs Claude on the owner's subscription
+ * with only the ledger's tools (packages/modal-infra/src/budget_advisor). The host supplies it.
+ */
+export interface AdvisorAccess {
+  /**
+   * Asks the runner to answer a turn. Resolves once the runner has accepted it; the answer comes
+   * back later through the turn's routes, authenticated with `token`.
+   */
+  startTurn(turn: { turnId: string; token: string }): Promise<void>;
+  /** The owner's Claude subscription token, or null when there is none to use. */
+  credential(): Promise<string | null>;
+  /** The Claude model the runner asks for. */
+  model: string;
+}
+
+/**
  * Everything Budget reaches outside itself. The host builds one per request (or per job) and
  * passes it as the Hono app's environment, so the package never reads a host's settings or
  * bindings directly.
@@ -34,6 +50,8 @@ export interface BudgetDeps {
    * to talk to Plaid answers 503 with code `plaid_not_configured`.
    */
   plaid: PlaidAccess | null;
+  /** Null when the host cannot run the advisor. Everything else still works. */
+  advisor: AdvisorAccess | null;
   enqueueSync(message: SyncMessage): Promise<void>;
   /** Checks a Plaid webhook's signature. Keeps fetched keys, so the host should create it once. */
   verifyWebhook: WebhookVerifier;
@@ -46,6 +64,19 @@ export class PlaidNotConfigured extends Error {
     super("Plaid is not set up");
     this.name = "PlaidNotConfigured";
   }
+}
+
+/** Thrown where the advisor is needed but the host cannot run it. Turned into a 503. */
+export class AdvisorNotConfigured extends Error {
+  constructor() {
+    super("The advisor is not set up on this deployment");
+    this.name = "AdvisorNotConfigured";
+  }
+}
+
+export function requireAdvisor(deps: BudgetDeps): AdvisorAccess {
+  if (!deps.advisor) throw new AdvisorNotConfigured();
+  return deps.advisor;
 }
 
 export function requirePlaid(deps: BudgetDeps): PlaidAccess {

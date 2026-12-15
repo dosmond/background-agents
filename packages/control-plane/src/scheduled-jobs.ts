@@ -14,9 +14,13 @@
  * it needs no leader election.
  */
 
-import { enqueueAllInstitutions } from "@open-inspect/budget-advisor";
+import { createWeeklyBrief, enqueueAllInstitutions } from "@open-inspect/budget-advisor";
 import { checkAutofixQueueHealth } from "./autofix/queue-health";
-import { BUDGET_DAILY_SYNC_CRON, budgetDeps } from "./budget-advisor/deps";
+import {
+  BUDGET_DAILY_SYNC_CRON,
+  BUDGET_WEEKLY_BRIEF_CRON,
+  budgetDeps,
+} from "./budget-advisor/deps";
 import { SessionIndexStore } from "./db/session-index";
 import type { SqlDatabase } from "./db/sql-database";
 import { IMAGE_BUILD_SCHEDULER_CRON, runImageBuildScheduler } from "./image-builds/scheduler";
@@ -87,11 +91,21 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   {
     name: "budget_daily_sync",
     cron: BUDGET_DAILY_SYNC_CRON,
-    async run({ env, log }) {
-      const deps = budgetDeps(env);
+    async run({ env, db, log }) {
+      const deps = budgetDeps(env, db);
       if (!deps) return;
       const queued = await enqueueAllInstitutions(deps, "cron");
       log.info("Queued the daily Budget sync", { event: "budget.daily_sync", queued });
+    },
+  },
+  {
+    name: "budget_weekly_brief",
+    cron: BUDGET_WEEKLY_BRIEF_CRON,
+    async run({ env, db, log }) {
+      const deps = budgetDeps(env, db);
+      if (!deps) return;
+      const outcome = await createWeeklyBrief(deps);
+      log.info("Started the weekly Budget brief", { event: "budget.weekly_brief", outcome });
     },
   },
 ];

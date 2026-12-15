@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { TurnInProgressError } from "./advisor/store";
+import { registerAdvisorRoutes, RunnerUnavailable } from "./api/advisor";
 import { registerCategoryRoutes } from "./api/categories";
 import type { App, AppEnv } from "./api/deps";
 import { registerInstitutionRoutes } from "./api/institutions";
@@ -7,7 +9,7 @@ import { registerPlaidRoutes } from "./api/plaid";
 import { registerTransactionRoutes } from "./api/transactions";
 import { BadRequest, Conflict, NotFound } from "./api/validation";
 import { registerWebhookRoutes } from "./api/webhooks";
-import { PlaidNotConfigured } from "./deps";
+import { AdvisorNotConfigured, PlaidNotConfigured } from "./deps";
 import { DuplicateCategoryError, UnknownCategoryError } from "./ledger/categorize";
 import { InvalidCursorError } from "./ledger/transactions";
 import { PlaidError } from "./plaid/errors";
@@ -32,6 +34,7 @@ export function createBudgetApi(): App {
   registerTransactionRoutes(app);
   registerCategoryRoutes(app);
   registerOverviewRoutes(app);
+  registerAdvisorRoutes(app);
 
   app.notFound((c) => c.json({ error: "No such Budget route" }, 404));
 
@@ -44,8 +47,18 @@ export function createBudgetApi(): App {
       return c.json({ error: error.message }, 400);
     }
     if (error instanceof NotFound) return c.json({ error: error.message }, 404);
-    if (error instanceof Conflict || error instanceof DuplicateCategoryError) {
+    if (
+      error instanceof Conflict ||
+      error instanceof DuplicateCategoryError ||
+      error instanceof TurnInProgressError
+    ) {
       return c.json({ error: error.message }, 409);
+    }
+    if (error instanceof AdvisorNotConfigured) {
+      return c.json({ error: error.message, code: "advisor_not_configured" }, 503);
+    }
+    if (error instanceof RunnerUnavailable) {
+      return c.json({ error: error.message, code: "advisor_unavailable" }, 502);
     }
     if (error instanceof PlaidNotConfigured) {
       return c.json({ error: error.message, code: "plaid_not_configured" }, 503);

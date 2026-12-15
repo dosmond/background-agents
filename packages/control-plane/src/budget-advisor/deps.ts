@@ -14,13 +14,21 @@ import {
   type PlaidAccess,
   type PlaidEnvironment,
 } from "@open-inspect/budget-advisor";
+import type { SqlDatabase } from "../db/sql-database";
 import type { Env } from "../types";
+import { budgetAdvisorAccess } from "./advisor";
 
 /**
  * Daily at 10:00 UTC: queue a full sync of every connected Budget institution, a safety net
  * for webhooks Plaid did not send and the run that records each day's balances.
  */
 export const BUDGET_DAILY_SYNC_CRON = "0 10 * * *";
+
+/**
+ * Mondays at 14:00 UTC, Monday morning across the US: start the week's Budget brief, which covers
+ * the week before.
+ */
+export const BUDGET_WEEKLY_BRIEF_CRON = "0 14 * * 1";
 
 /** Plaid's environment when `PLAID_ENV` is unset. Real bank data needs it set explicitly. */
 const DEFAULT_PLAID_ENVIRONMENT: PlaidEnvironment = "sandbox";
@@ -29,12 +37,14 @@ const DEFAULT_PLAID_ENVIRONMENT: PlaidEnvironment = "sandbox";
 const verifyWebhook = createWebhookVerifier();
 
 /** Budget's dependencies on this deployment, or null when it has no Budget database. */
-export function budgetDeps(env: Env): BudgetDeps | null {
-  const db = env.BUDGET_DB;
-  if (!db) return null;
+/** `db` is the control plane's own database, where the owner's Claude subscription is kept. */
+export function budgetDeps(env: Env, db: SqlDatabase): BudgetDeps | null {
+  const budgetDb = env.BUDGET_DB;
+  if (!budgetDb) return null;
   return {
-    db,
+    db: budgetDb,
     plaid: budgetPlaidAccess(env),
+    advisor: budgetAdvisorAccess(env, db),
     enqueueSync: (payload) => env.JOBS.send({ kind: "budget.sync", payload }),
     verifyWebhook,
     now: () => new Date(),

@@ -46,3 +46,27 @@ export const SYNC_MAX_RETRIES = 5;
 
 /** How long a fetched Plaid webhook verification key is reused before it is fetched again. */
 export const WEBHOOK_KEY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How long the runner has to answer one advisor question. After this its token stops working and
+ * the turn shows as failed.
+ */
+export const ADVISOR_TURN_DEADLINE_MS = 10 * 60 * 1000;
+
+/** Follow-up questions kept from one advisor answer. */
+export const MAX_ADVISOR_FOLLOW_UPS = 3;
+
+/** Longest question the advisor accepts, in characters. */
+export const MAX_ADVISOR_QUESTION_LENGTH = 2000;
+
+/** Longest answer the runner may store, in characters. */
+export const MAX_ADVISOR_ANSWER_LENGTH = 40_000;
+
+/** Most transactions one advisor tool call returns or shows. */
+export const MAX_ADVISOR_TRANSACTIONS = 50;
+
+/** Most rows one grouped advisor query returns. */
+export const MAX_ADVISOR_GROUPS = 40;
+
+/** Longest date range one advisor query covers, in days. */
+export const MAX_ADVISOR_RANGE_DAYS = 1100;

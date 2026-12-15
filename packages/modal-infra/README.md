@@ -158,6 +158,15 @@ Endpoint URLs follow the pattern: `https://{workspace}--open-inspect-{endpoint}.
 | `api-start-build-sandbox` | POST | Yes | Start the bound build runtime; results POST back to the control plane's `/image-builds/*` callbacks |
 | `api-snapshot-build-sandbox` | POST | Yes | Snapshot the exact tagged build sandbox |
 | `api-terminate-build-sandbox` | POST | Yes | Terminate the exact tagged build sandbox (idempotent when already absent) |
+| `api-start-budget-advisor-turn` | POST | Yes | Spawn the Budget advisor's runner for one chat turn (see below) |
+
+The Budget advisor's runner (`src/budget_advisor/`) answers one chat turn with the Claude Agent SDK
+on the owner's Claude subscription. It is not a sandbox: the agent gets no built-in tools (no shell,
+files or web), only Budget's ledger tools, which call back to the control plane's
+`/budget/advisor/turns/:id/*` routes with a token that opens that turn alone. The start request
+carries the turn id, that token and the control plane's origin (checked against
+`ALLOWED_CONTROL_PLANE_HOSTS`); the runner fetches the Claude token itself, so it is never a Modal
+call input.
 
 `api-create-sandbox`, `api-restore-sandbox`, and `api-create-build-sandbox` require `clone_host` and
 `clone_username`. The control plane resolves them from its `SCM_PROVIDER`, and Modal sets them as

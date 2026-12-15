@@ -135,6 +135,11 @@ is the first. Each internal app:
   permission, withheld from personal access tokens). Routes without a host database answer 404.
 - Gets its screens in the existing web app, using its colour tokens and controls.
 - Has background work as an ordinary job kind (`budget.sync`) and its cron in `SCHEDULED_JOBS`.
+- Budget's advisor answers questions about the ledger with Claude on the owner's subscription (the
+  account under Settings → Model providers, never an API key). Each turn runs in a Modal function
+  (`packages/modal-infra/src/budget_advisor/`) with no built-in tools: only Budget's read-only
+  ledger tools, served back through the control plane with a per-turn token. A weekly brief starts
+  each Monday from `SCHEDULED_JOBS`.
 
 The local preview runs Budget on made-up data (`packages/budget-advisor/scripts/seed.mjs`) without
 Plaid.

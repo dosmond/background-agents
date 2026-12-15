@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkAutofixQueueHealth } from "./autofix/queue-health";
-import { BUDGET_DAILY_SYNC_CRON } from "./budget-advisor/deps";
+import { BUDGET_DAILY_SYNC_CRON, BUDGET_WEEKLY_BRIEF_CRON } from "./budget-advisor/deps";
 import { SessionIndexStore } from "./db/session-index";
 import type { SqlDatabase } from "./db/sql-database";
 import type * as ImageBuildScheduler from "./image-builds/scheduler";
@@ -100,6 +100,7 @@ describe("SCHEDULED_JOBS", () => {
         IMAGE_BUILD_SCHEDULER_CRON,
         ABANDONED_DRAFT_SWEEP_CRON,
         BUDGET_DAILY_SYNC_CRON,
+        BUDGET_WEEKLY_BRIEF_CRON,
       ].sort()
     );
     expect([...deployedCronTriggers()].sort()).toEqual([...crons].sort());
@@ -162,9 +163,24 @@ describe("SCHEDULED_JOBS", () => {
 
   it("does nothing for Budget on a deployment without it", async () => {
     const deps = fakeDeps();
-    await expect(
-      findScheduledJob(BUDGET_DAILY_SYNC_CRON)!.run(deps, 1_000)
-    ).resolves.toBeUndefined();
+    for (const cron of [BUDGET_DAILY_SYNC_CRON, BUDGET_WEEKLY_BRIEF_CRON]) {
+      await expect(findScheduledJob(cron)!.run(deps, 1_000)).resolves.toBeUndefined();
+    }
     expect(deps.log.info).not.toHaveBeenCalled();
+  });
+
+  it("skips the weekly brief, and says so, where the advisor cannot run", async () => {
+    const deps = fakeDeps();
+    deps.env = {
+      ...deps.env,
+      BUDGET_DB: { prepare: vi.fn(), batch: vi.fn() },
+    } as unknown as Env;
+
+    await findScheduledJob(BUDGET_WEEKLY_BRIEF_CRON)!.run(deps, 1_000);
+
+    expect(deps.log.info).toHaveBeenCalledWith("Started the weekly Budget brief", {
+      event: "budget.weekly_brief",
+      outcome: "unavailable",
+    });
   });
 });

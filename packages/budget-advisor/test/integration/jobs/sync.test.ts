@@ -45,6 +45,7 @@ function deps(script: FakePlaidScript, sent: SyncMessage[] = []): BudgetDeps {
       environment: "sandbox",
       tokenEncryptionKey: env.TEST_TOKEN_ENCRYPTION_KEY,
     },
+    advisor: null,
     enqueueSync: async (message) => void sent.push(message),
     verifyWebhook: createWebhookVerifier(),
     now: () => NOW,

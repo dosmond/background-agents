@@ -55,8 +55,18 @@ export async function webhookSignature(
     .sign(key);
 }
 
+/** A runner that records the turns it is given and answers nothing by itself. */
+export interface FakeAdvisor {
+  started: Array<{ turnId: string; token: string }>;
+  /** What `credential()` returns. */
+  credential: string | null;
+  /** Make `startTurn` throw. */
+  failStart: boolean;
+}
+
 export interface TestApp {
   plaid: FakePlaid;
+  advisor: FakeAdvisor;
   /** Messages the app put on the sync queue. */
   queued: SyncMessage[];
   /** A request to the API, as the host forwards it after its own sign-in check. */
@@ -70,11 +80,16 @@ export interface TestAppOptions {
   withoutPlaid?: boolean;
   /** Defaults to the sandbox. */
   plaidEnvironment?: PlaidEnvironment;
+  /** Run as a host that cannot run the advisor. */
+  withoutAdvisor?: boolean;
+  /** Defaults to `NOW`. */
+  now?: Date;
 }
 
 export function testApp(script: FakePlaidScript = {}, options: TestAppOptions = {}): TestApp {
   const plaid = fakePlaid({ webhookKey: webhookPublicJwk, ...script });
   const queued: SyncMessage[] = [];
+  const advisor: FakeAdvisor = { started: [], credential: "claude-setup-token", failStart: false };
   const deps: BudgetDeps = {
     db: env.DB,
     plaid: options.withoutPlaid
@@ -84,11 +99,23 @@ export function testApp(script: FakePlaidScript = {}, options: TestAppOptions = 
           environment: options.plaidEnvironment ?? "sandbox",
           tokenEncryptionKey: env.TEST_TOKEN_ENCRYPTION_KEY,
         },
+    advisor: options.withoutAdvisor
+      ? null
+      : {
+          model: "claude-test",
+          async startTurn(turn) {
+            if (advisor.failStart) throw new Error("runner down");
+            advisor.started.push(turn);
+          },
+          async credential() {
+            return advisor.credential;
+          },
+        },
     async enqueueSync(message) {
       queued.push(message);
     },
     verifyWebhook: createWebhookVerifier(),
-    now: () => NOW,
+    now: () => options.now ?? NOW,
   };
   const app = createBudgetApi();
   const api = async (path: string, init: RequestInit = {}) => {
@@ -101,6 +128,7 @@ export function testApp(script: FakePlaidScript = {}, options: TestAppOptions = 
 
   return {
     plaid,
+    advisor,
     queued,
     api,
     async webhook(payload, options) {

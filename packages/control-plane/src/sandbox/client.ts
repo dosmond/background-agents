@@ -135,7 +135,7 @@ function getModalBaseUrl(workspace: string, environmentWebSuffix?: string): stri
  * path carries the same function names, which is how the other providers'
  * `*_API_URL` settings work and what a proxy or a stand-in server needs.
  */
-function modalEndpointUrl(
+export function modalEndpointUrl(
   functionName: string,
   workspace: string,
   environmentWebSuffix: string | undefined,

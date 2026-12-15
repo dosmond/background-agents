@@ -174,3 +174,97 @@ export interface ApiError {
   /** Plaid's error code, when the failure came from Plaid. */
   code?: string;
 }
+
+// --- Advisor ---------------------------------------------------------------------------------
+
+export type AdvisorChatKind = "chat" | "brief";
+export type AdvisorTurnStatus = "pending" | "running" | "done" | "failed";
+
+/** Why the advisor cannot answer on this deployment, when it cannot. */
+export type AdvisorUnavailableReason = "not_configured";
+
+export interface ApiAdvisorChatSummary {
+  id: string;
+  kind: AdvisorChatKind;
+  title: string;
+  /** A brief's week, as the date of its Monday; null for a chat. */
+  weekOf: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Whether the latest turn is still being answered. */
+  answering: boolean;
+}
+
+export interface AdvisorChatsResponse {
+  chats: ApiAdvisorChatSummary[];
+  /** Null when the advisor can answer; otherwise why not. */
+  unavailable: AdvisorUnavailableReason | null;
+}
+
+/** Cumulative spending, one entry per day of the month. */
+export interface AdvisorSpendingByDayBlock {
+  kind: "spending_by_day";
+  title: string;
+  /** YYYY-MM. */
+  month: string;
+  previousMonth: string;
+  /** Running total through each day so far; shorter than the month while it is under way. */
+  dailyCents: number[];
+  /** Running total through each day of the whole previous month. */
+  previousDailyCents: number[];
+  /**
+   * The month's total if the rest of it goes as the same days of the previous month did; null
+   * for a finished month.
+   */
+  projectedCents: number | null;
+}
+
+export interface AdvisorCategoryComparisonBlock {
+  kind: "category_comparison";
+  title: string;
+  periodLabel: string;
+  comparedLabel: string;
+  rows: Array<{ category: string; cents: number; comparedCents: number }>;
+}
+
+export interface AdvisorTransactionsBlock {
+  kind: "transactions";
+  title: string;
+  items: Array<{
+    postedDate: string;
+    merchant: string;
+    category: string;
+    accountName: string;
+    /** Negative is money out. */
+    amountCents: number;
+  }>;
+  /** Every matching transaction, of which `items` are the newest. */
+  count: number;
+  /** Net of `count` transactions; negative is money out. */
+  totalCents: number;
+  /** The same filters as a Transactions page query string, without the `?`. */
+  query: string;
+}
+
+export type AdvisorBlock =
+  AdvisorSpendingByDayBlock | AdvisorCategoryComparisonBlock | AdvisorTransactionsBlock;
+
+export interface ApiAdvisorTurn {
+  id: string;
+  question: string;
+  status: AdvisorTurnStatus;
+  /** Markdown. A line `{{block:N}}` stands for `blocks` entry N. */
+  answer: string | null;
+  blocks: Array<{ number: number; block: AdvisorBlock }>;
+  steps: Array<{ summary: string; transactionCount: number }>;
+  followUps: string[];
+  /** Set on a failed turn. */
+  errorCode: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface AdvisorChatResponse {
+  chat: ApiAdvisorChatSummary;
+  turns: ApiAdvisorTurn[];
+}
