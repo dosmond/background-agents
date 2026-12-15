@@ -11,6 +11,8 @@ vi.mock("@open-inspect/budget-advisor", async (importOriginal) => ({
 }));
 
 const BUDGET_DB = { prepare: vi.fn(), batch: vi.fn() } as unknown as SqlDatabase;
+/** The control plane's own database; never queried here. */
+const DB = {} as SqlDatabase;
 const send = vi.fn(async () => {});
 
 function env(overrides: Partial<Env> = {}): Env {
@@ -30,11 +32,11 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("budgetDeps", () => {
   it("is null on a deployment without Budget's database", () => {
-    expect(budgetDeps(env({ BUDGET_DB: undefined }))).toBeNull();
+    expect(budgetDeps(env({ BUDGET_DB: undefined }), DB)).toBeNull();
   });
 
   it("queues syncs as budget.sync jobs", async () => {
-    const deps = budgetDeps(env())!;
+    const deps = budgetDeps(env(), DB)!;
     expect(deps.db).toBe(BUDGET_DB);
     await deps.enqueueSync({ institutionId: "inst-1", trigger: "manual" });
     expect(send).toHaveBeenCalledWith({
@@ -44,7 +46,7 @@ describe("budgetDeps", () => {
   });
 
   it("keeps one webhook verifier, so fetched keys are reused across requests", () => {
-    expect(budgetDeps(env())!.verifyWebhook).toBe(budgetDeps(env())!.verifyWebhook);
+    expect(budgetDeps(env(), DB)!.verifyWebhook).toBe(budgetDeps(env(), DB)!.verifyWebhook);
   });
 });
 

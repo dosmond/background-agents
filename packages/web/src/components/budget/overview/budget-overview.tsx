@@ -12,6 +12,7 @@ import { useNow } from "@/hooks/use-now";
 import { formatMonthName, formatWholeCents } from "@/lib/budget-format";
 import { attentionItems, netWorthChange } from "@/lib/budget-overview";
 import { OVERVIEW_HISTORY_MONTHS, recentMonths } from "@/lib/budget-overview-data";
+import { AdvisorShortcut } from "./advisor-shortcut";
 import { CategoryComparison } from "./category-comparison";
 import { LatestTransactions } from "./latest-transactions";
 import { MonthSummary } from "./month-summary";
@@ -87,6 +88,7 @@ export function BudgetOverview({ today }: { today: string }) {
           />
         </section>
         <div className="flex min-w-0 flex-col gap-10">
+          <AdvisorShortcut />
           <NeedsAttention
             items={attentionItems(institutions.data?.institutions ?? [], data, new Date(now))}
           />

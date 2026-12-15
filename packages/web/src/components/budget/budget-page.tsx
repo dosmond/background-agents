@@ -12,7 +12,15 @@ export const BUDGET_TABS = [
   { href: "/budget", label: "Overview" },
   { href: "/budget/transactions", label: "Transactions" },
   { href: "/budget/accounts", label: "Accounts" },
+  { href: "/budget/advisor", label: "Advisor" },
 ] as const;
+
+/** Whether `pathname` is in a tab: Overview only on its own path, the others with their pages. */
+export function isCurrentBudgetTab(href: string, pathname: string): boolean {
+  return href === "/budget"
+    ? pathname === href
+    : pathname === href || pathname.startsWith(`${href}/`);
+}
 
 /**
  * Every Budget page: a scroll container with a sticky header (title, an optional note and actions,
@@ -50,7 +58,7 @@ export function BudgetPage({
         <div className="mx-auto flex max-w-7xl items-end px-4 sm:px-6 lg:px-8">
           <nav aria-label="Budget" className="-mb-px flex min-w-0 gap-5 overflow-x-auto">
             {BUDGET_TABS.map((tab) => {
-              const current = pathname === tab.href;
+              const current = isCurrentBudgetTab(tab.href, pathname);
               return (
                 <Link
                   key={tab.href}

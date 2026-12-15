@@ -12,6 +12,7 @@ const seededCategoryIds = (
 export async function resetLedger(): Promise<void> {
   const placeholders = seededCategoryIds.map(() => "?").join(", ");
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM advisor_chats"),
     env.DB.prepare("DELETE FROM sync_runs"),
     env.DB.prepare("DELETE FROM liabilities"),
     env.DB.prepare("DELETE FROM investment_transactions"),

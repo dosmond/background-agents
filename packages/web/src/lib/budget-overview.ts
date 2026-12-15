@@ -12,7 +12,7 @@ import {
 
 // What the Overview says and draws, worked out from the API's figures. Pure, so it is tested here.
 
-function daysInMonth(month: string): number {
+export function daysInMonth(month: string): number {
   const [year, monthNumber] = month.split("-").map(Number) as [number, number];
   return new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
 }

@@ -153,3 +153,24 @@ describe("Plaid webhook route", () => {
     expect(response.status).toBe(401);
   });
 });
+
+describe("Budget advisor runner routes", () => {
+  it("need no sign-in, but refuse a request without the turn's token", async () => {
+    const response = await SELF.fetch("https://cp.test/budget/advisor/turns/missing/context");
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "This turn is not open to that token" });
+  });
+
+  it("refuse a token that belongs to no turn", async () => {
+    const response = await SELF.fetch("https://cp.test/budget/advisor/turns/missing/finish", {
+      method: "POST",
+      headers: { Authorization: "Bearer not-a-turn-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ answer: "Hello" }),
+    });
+    expect(response.status).toBe(401);
+  });
+
+  it("keep the owner's chat routes behind sign-in", async () => {
+    expect((await SELF.fetch("https://cp.test/budget/advisor/chats")).status).toBe(401);
+  });
+});

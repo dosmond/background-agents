@@ -4,9 +4,11 @@
  * `enqueueAllInstitutions` from a daily schedule, and supplies a `BudgetDeps` to each.
  */
 export { createBudgetApi } from "./app";
+export { ADVISOR_RUNNER_PATHS, createWeeklyBrief } from "./api/advisor";
 export {
   SYNC_TRIGGERS,
   PlaidNotConfigured,
+  type AdvisorAccess,
   type BudgetDeps,
   type PlaidAccess,
   type SyncMessage,

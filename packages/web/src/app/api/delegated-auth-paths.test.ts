@@ -34,6 +34,8 @@ import * as title from "./sessions/[id]/title/route";
 import * as unarchive from "./sessions/[id]/unarchive/route";
 import * as wsToken from "./sessions/[id]/ws-token/route";
 import * as budgetAccount from "./budget/accounts/[id]/route";
+import * as budgetAdvisorChat from "./budget/advisor/chats/[id]/route";
+import * as budgetAdvisorTurns from "./budget/advisor/chats/[id]/turns/route";
 import * as budgetCategory from "./budget/categories/[id]/route";
 import * as budgetInstitution from "./budget/institutions/[id]/route";
 import * as budgetInstitutionSandboxReset from "./budget/institutions/[id]/sandbox/reset-login/route";
@@ -95,6 +97,12 @@ const routes: {
   { path: "/sessions/[id]/unarchive", handlers: unarchive },
   { path: "/sessions/[id]/ws-token", handlers: wsToken },
   { path: "/budget/accounts/[id]", handlers: budgetAccount, body: { isHidden: true } },
+  { path: "/budget/advisor/chats/[id]", handlers: budgetAdvisorChat },
+  {
+    path: "/budget/advisor/chats/[id]/turns",
+    handlers: budgetAdvisorTurns,
+    body: { question: "And last month?" },
+  },
   { path: "/budget/categories/[id]", handlers: budgetCategory, body: { name: "Pets" } },
   { path: "/budget/institutions/[id]", handlers: budgetInstitution },
   { path: "/budget/institutions/[id]/sync", handlers: budgetInstitutionSync },

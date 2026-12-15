@@ -76,13 +76,15 @@ const MIGRATIONS_WITH_SCHEDULER_RETIREMENT = [
 
 // The image-build schedule must match IMAGE_BUILD_SCHEDULER_CRON in
 // packages/control-plane/src/image-builds/scheduler.ts, the draft sweep
-// ABANDONED_DRAFT_SWEEP_CRON in abandoned-draft-sweep.ts, and the daily Budget sync
-// BUDGET_DAILY_SYNC_CRON in budget-advisor/deps.ts (scheduled-jobs.test.ts checks all three).
+// ABANDONED_DRAFT_SWEEP_CRON in abandoned-draft-sweep.ts, and Budget's daily sync and weekly brief,
+// BUDGET_DAILY_SYNC_CRON and BUDGET_WEEKLY_BRIEF_CRON in budget-advisor/deps.ts
+// (scheduled-jobs.test.ts checks them all).
 export const CONTROL_PLANE_CRONS = Object.freeze([
   "* * * * *",
   "7,37 * * * *",
   "23 * * * *",
   "0 10 * * *",
+  "0 14 * * 1",
 ]);
 
 const COMPATIBILITY_DATE = "2024-09-23";

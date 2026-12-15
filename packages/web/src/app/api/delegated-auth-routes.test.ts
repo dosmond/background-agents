@@ -15,6 +15,9 @@ import { getServerAuthSession } from "@/lib/server-auth-session";
 import { controlPlaneUserFetch } from "@/lib/control-plane";
 import { POST as createAutomation } from "./automations/route";
 import * as budgetAccount from "./budget/accounts/[id]/route";
+import * as budgetAdvisorChat from "./budget/advisor/chats/[id]/route";
+import * as budgetAdvisorChats from "./budget/advisor/chats/route";
+import * as budgetAdvisorTurns from "./budget/advisor/chats/[id]/turns/route";
 import * as budgetCategories from "./budget/categories/route";
 import * as budgetCategory from "./budget/categories/[id]/route";
 import * as budgetInstitution from "./budget/institutions/[id]/route";
@@ -461,6 +464,33 @@ const budgetRoutes: RouteCase[] = [
     method: "GET",
     path: "/budget/overview/month?month=2026-03",
     call: (request) => budgetMonth.GET(request, { params: Promise.resolve({}) }),
+  },
+  {
+    method: "GET",
+    path: "/budget/advisor/chats",
+    call: (request) => budgetAdvisorChats.GET(request, { params: Promise.resolve({}) }),
+  },
+  {
+    method: "POST",
+    path: "/budget/advisor/chats",
+    call: (request) => budgetAdvisorChats.POST(request, { params: Promise.resolve({}) }),
+    body: { question: "Where did my money go?" },
+  },
+  {
+    method: "GET",
+    path: "/budget/advisor/chats/budget-1",
+    call: (request) => budgetAdvisorChat.GET(request, budgetParams),
+  },
+  {
+    method: "DELETE",
+    path: "/budget/advisor/chats/budget-1",
+    call: (request) => budgetAdvisorChat.DELETE(request, budgetParams),
+  },
+  {
+    method: "POST",
+    path: "/budget/advisor/chats/budget-1/turns",
+    call: (request) => budgetAdvisorTurns.POST(request, budgetParams),
+    body: { question: "And last month?" },
   },
 ];
 routes.push(...budgetRoutes);

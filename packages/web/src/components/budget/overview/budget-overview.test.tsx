@@ -15,6 +15,7 @@ const data = vi.hoisted(() => ({
   netWorth: undefined as unknown,
   latest: [] as unknown[],
   error: undefined as unknown,
+  advisor: undefined as unknown,
 }));
 vi.mock("@/hooks/use-budget", () => ({
   useBudgetMonth: () => ({ data: data.month, error: data.error }),
@@ -22,6 +23,7 @@ vi.mock("@/hooks/use-budget", () => ({
   useBudgetCashflow: () => ({ data: data.cashflow }),
   useBudgetNetWorth: () => ({ data: data.netWorth }),
   useBudgetTransactions: () => ({ items: data.latest }),
+  useBudgetAdvisorChats: () => ({ data: data.advisor }),
 }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.parse("2026-12-14T18:00:00Z") }));
 
@@ -49,6 +51,7 @@ beforeEach(() => {
   data.netWorth = { netWorth: [] };
   data.latest = [];
   data.error = undefined;
+  data.advisor = { chats: [], unavailable: null };
 });
 afterEach(cleanup);
 
@@ -123,5 +126,37 @@ describe("BudgetOverview", () => {
     expect(screen.getByText("27% of what came in.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show as a chart" }));
     expect(screen.queryByRole("table", { name: "Income and spending for each month" })).toBeNull();
+  });
+
+  it("links to the latest weekly brief", () => {
+    data.advisor = {
+      unavailable: null,
+      chats: [
+        {
+          id: "brief-1",
+          kind: "brief",
+          title: "Week of 7 December",
+          weekOf: "2026-12-07",
+          createdAt: "2026-12-14T14:00:00Z",
+          updatedAt: "2026-12-14T14:02:00Z",
+          answering: false,
+        },
+      ],
+    };
+    render(<BudgetOverview today={TODAY} />);
+    expect(screen.getByRole("link", { name: "week of 7 December" })).toHaveAttribute(
+      "href",
+      "/budget/advisor/brief-1"
+    );
+    expect(screen.getByRole("link", { name: "Ask a question" })).toHaveAttribute(
+      "href",
+      "/budget/advisor"
+    );
+  });
+
+  it("leaves the advisor out where it is not set up", () => {
+    data.advisor = { chats: [], unavailable: "not_configured" };
+    render(<BudgetOverview today={TODAY} />);
+    expect(screen.queryByRole("heading", { name: "Advisor" })).toBeNull();
   });
 });
