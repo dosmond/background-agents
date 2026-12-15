@@ -230,6 +230,22 @@ describe("transactions sync", () => {
     expect(await lastRun()).toMatchObject({ outcome: "ok", added: 0 });
   });
 
+  it("stores the accounts of an Item whose history is not ready yet", async () => {
+    await run({ accounts: [checking], pages: [page()] }).result;
+    expect(await env.DB.prepare("SELECT name FROM accounts").first()).toEqual({
+      name: "Checking",
+    });
+    expect((await institutionRow(institutionId))?.transactions_cursor).toBeNull();
+  });
+
+  it("refreshes the balance of an account with no new transactions", async () => {
+    await run({ pages: threePages() }).result;
+    await run({ accounts: [{ ...checking, currentBalanceCents: 99900 }] }).result;
+    expect(await env.DB.prepare("SELECT current_balance_cents FROM accounts").first()).toEqual({
+      current_balance_cents: 99900,
+    });
+  });
+
   it("applies modifications and removals from later syncs", async () => {
     await run({ pages: threePages() }).result;
     await run({
