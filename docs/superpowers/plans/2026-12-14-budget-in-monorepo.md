@@ -146,6 +146,10 @@ Files: `packages/web/src/hooks/use-current-user-authorization.ts` and its test.
 Run: `npm test -w @open-inspect/web`. Merge, and confirm the web deploy finished before merging
 stage 1.
 
+As built: the filter went into the shared schemas instead (`grantedPermissionsSchema` in
+`packages/shared/src/rbac.ts`, used by both the role summary and the effective authorization), so
+the roles pages tolerate unknown ids too. Tests in `rbac.test.ts` and the web hook's test.
+
 ---
 
 ## Stage 1: package, control plane, deploy

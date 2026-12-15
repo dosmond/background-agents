@@ -681,8 +681,10 @@ See `src/session/schema.ts` for full schema.
 
 ## D1 Schema (sessions, environments, automations)
 
-Shared state lives in the D1 database (migrations in `terraform/d1/migrations/`). Beyond the
-sessions index, repo metadata, and encrypted secrets:
+Shared state lives in the D1 database (migrations in `terraform/d1/migrations/`). Budget's ledger is
+not here: it has its own database, bound as `BUDGET_DB`, with migrations in
+`packages/budget-advisor/migrations/` (see [Internal apps](../../AGENTS.md#internal-apps)). Beyond
+the sessions index, repo metadata, and encrypted secrets:
 
 - `session_repositories`: a session's ordered repository list (position 0 = primary; single-repo
   sessions also mirror the primary onto the session row's scalar columns).

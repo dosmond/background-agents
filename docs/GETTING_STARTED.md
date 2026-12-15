@@ -1093,6 +1093,7 @@ ENABLE_GITHUB_BOT
 GH_BOT_USERNAME
 ENABLE_LINEAR_BOT
 LINEAR_CLIENT_ID
+PLAID_ENV
 
 # Access control and branding
 TEAMS_ENFORCEMENT
@@ -1159,6 +1160,10 @@ Secrets for credentials:
 | `LINEAR_CLIENT_SECRET`                     | Linear OAuth application client secret (required if Linear enabled)                                                               |
 | `LINEAR_WEBHOOK_SECRET`                    | Linear webhook signing secret (required if Linear enabled)                                                                        |
 | `LINEAR_API_KEY`                           | Optional Linear API key used as a comment-posting fallback                                                                        |
+| `PLAID_ENV`                                | Budget's Plaid environment: `sandbox` (default) or `production`                                                                   |
+| `PLAID_CLIENT_ID`                          | Optional Plaid client ID for Budget; set with `PLAID_SECRET` and `BUDGET_TOKEN_ENCRYPTION_KEY`                                    |
+| `PLAID_SECRET`                             | Optional Plaid secret for Budget; set with `PLAID_CLIENT_ID`                                                                      |
+| `BUDGET_TOKEN_ENCRYPTION_KEY`              | Budget's key for stored bank tokens: 32 random bytes, base64 (`openssl rand -base64 32`)                                          |
 | `OPENAI_API_KEY`                           | Optional OpenAI API key used when a session selects API-key authentication                                                        |
 | `XAI_API_KEY`                              | Optional xAI API key used when a session selects API-key authentication                                                           |
 | `DEEPSEEK_API_KEY`                         | DeepSeek API key (optional, required only for DeepSeek models)                                                                    |

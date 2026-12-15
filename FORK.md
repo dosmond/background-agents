@@ -1,7 +1,9 @@
 # Fork notes (Danstack)
 
-This fork tracks `ColeMurray/background-agents` (`upstream`). Fork-only changes are kept small and
-listed here so future upstream syncs are easy.
+This repository started as a fork of `ColeMurray/background-agents` (`upstream`). It no longer syncs
+from upstream: it is Danstack's monorepo for internal apps (see
+[Internal apps](AGENTS.md#internal-apps)), so changes need not be kept small for merging. The notes
+below record what the fork changed and how it is configured.
 
 The pre-2026-12-07 fork state (28 commits on top of upstream `c0a98431`) is preserved on branch
 `fork-features/pre-upstream-sync-2026-12-07` and tag `fork-pre-upstream-sync-2026-12-07`.
@@ -34,8 +36,6 @@ gh secret set VERCEL_API_TOKEN        # Vercel access token scoped to the team
 gh variable set VERCEL_TEAM_ID --body "team_..."
 gh variable set VERCEL_PROJECT_ID --body "prj_..."
 ```
-
-On upstream syncs, re-check this workflow for conflicts.
 
 ## Branding
 
