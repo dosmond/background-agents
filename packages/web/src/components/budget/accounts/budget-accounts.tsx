@@ -162,6 +162,9 @@ export function BudgetAccounts() {
             void run(() => actions.syncInstitution(institution.id), { poll: true })
           }
           onDisconnect={setDisconnecting}
+          onExpireSignIn={(institution) =>
+            void run(() => actions.resetSandboxLogin(institution.id), { poll: true })
+          }
           onCountChange={(accountId, counted) =>
             void run(() => actions.setAccountHidden(accountId, !counted))
           }
@@ -219,6 +222,7 @@ function AccountsBody({
   onRepair,
   onSync,
   onDisconnect,
+  onExpireSignIn,
   onCountChange,
 }: {
   data: InstitutionsResponse;
@@ -226,6 +230,7 @@ function AccountsBody({
   onRepair: (institution: ApiInstitution) => void;
   onSync: (institution: ApiInstitution) => void;
   onDisconnect: (institution: ApiInstitution) => void;
+  onExpireSignIn: (institution: ApiInstitution) => void;
   onCountChange: (accountId: string, counted: boolean) => void;
 }) {
   const now = new Date(useNow());
@@ -271,6 +276,9 @@ function AccountsBody({
               onRepair={() => onRepair(institution)}
               onSync={() => onSync(institution)}
               onDisconnect={() => onDisconnect(institution)}
+              onExpireSignIn={
+                data.plaidEnvironment === "sandbox" ? () => onExpireSignIn(institution) : undefined
+              }
               onCountChange={onCountChange}
             />
           ))
@@ -318,6 +326,7 @@ function InstitutionSection({
   onRepair,
   onSync,
   onDisconnect,
+  onExpireSignIn,
   onCountChange,
 }: {
   institution: ApiInstitution;
@@ -326,6 +335,8 @@ function InstitutionSection({
   onRepair: () => void;
   onSync: () => void;
   onDisconnect: () => void;
+  /** Given only against Plaid's sandbox, where a working sign-in can be expired on purpose. */
+  onExpireSignIn?: () => void;
   onCountChange: (accountId: string, counted: boolean) => void;
 }) {
   const badge = statusBadge(institution);
@@ -365,6 +376,17 @@ function InstitutionSection({
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onSync}>
               Sync now
             </Button>
+            {onExpireSignIn && institution.status === "ok" ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={onExpireSignIn}
+              >
+                Expire sign-in (test)
+              </Button>
+            ) : null}
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onDisconnect}>
               Disconnect
             </Button>

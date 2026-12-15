@@ -132,5 +132,7 @@ export interface PlaidClient {
   ): Promise<InvestmentTransactionsPage>;
   getLiabilities(accessToken: string): Promise<PlaidLiability[]>;
   removeItem(accessToken: string): Promise<void>;
+  /** Sandbox only: makes the Item's sign-in stop working, as an expired bank sign-in would. */
+  resetSandboxLogin(accessToken: string): Promise<void>;
   getWebhookVerificationKey(keyId: string): Promise<JWK>;
 }

@@ -36,6 +36,7 @@ import * as wsToken from "./sessions/[id]/ws-token/route";
 import * as budgetAccount from "./budget/accounts/[id]/route";
 import * as budgetCategory from "./budget/categories/[id]/route";
 import * as budgetInstitution from "./budget/institutions/[id]/route";
+import * as budgetInstitutionSandboxReset from "./budget/institutions/[id]/sandbox/reset-login/route";
 import * as budgetInstitutionSync from "./budget/institutions/[id]/sync/route";
 import * as budgetRule from "./budget/rules/[id]/route";
 import * as budgetTransaction from "./budget/transactions/[id]/route";
@@ -97,6 +98,10 @@ const routes: {
   { path: "/budget/categories/[id]", handlers: budgetCategory, body: { name: "Pets" } },
   { path: "/budget/institutions/[id]", handlers: budgetInstitution },
   { path: "/budget/institutions/[id]/sync", handlers: budgetInstitutionSync },
+  {
+    path: "/budget/institutions/[id]/sandbox/reset-login",
+    handlers: budgetInstitutionSandboxReset,
+  },
   { path: "/budget/rules/[id]", handlers: budgetRule },
   { path: "/budget/transactions/[id]", handlers: budgetTransaction, body: { notes: "Birthday" } },
 ];

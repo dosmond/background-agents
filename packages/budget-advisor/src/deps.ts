@@ -1,5 +1,6 @@
 import type { LedgerDatabase } from "./ledger/db";
 import type { WebhookVerifier } from "./plaid-webhook";
+import type { PlaidEnvironment } from "./plaid/client";
 import type { PlaidClient } from "./plaid/types";
 
 /** What started a sync. */
@@ -15,6 +16,8 @@ export interface SyncMessage {
 /** A Plaid client and the key that encrypts its access tokens at rest. There is no use for one without the other. */
 export interface PlaidAccess {
   client: PlaidClient;
+  /** Which Plaid the client talks to. Test-only routes exist on the sandbox alone. */
+  environment: PlaidEnvironment;
   /** Base64 of 32 random bytes. */
   tokenEncryptionKey: string;
 }

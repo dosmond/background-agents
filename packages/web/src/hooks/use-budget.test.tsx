@@ -110,6 +110,15 @@ describe("useBudgetActions", () => {
     });
   });
 
+  it("expires a sandbox sign-in through its own route", async () => {
+    mocks.fetch.mockResolvedValue(Response.json({ ok: true }));
+    const { result } = renderHook(() => useBudgetActions(), { wrapper });
+    await result.current.resetSandboxLogin("i 1");
+    expect(mocks.fetch).toHaveBeenCalledWith("/api/budget/institutions/i%201/sandbox/reset-login", {
+      method: "POST",
+    });
+  });
+
   it("says whether a disconnect keeps the history", async () => {
     mocks.fetch.mockResolvedValue(Response.json({ ok: true }));
     const { result } = renderHook(() => useBudgetActions(), { wrapper });

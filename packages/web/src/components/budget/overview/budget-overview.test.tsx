@@ -44,7 +44,7 @@ function emptyMonth(): MonthOverviewResponse {
 
 beforeEach(() => {
   data.month = emptyMonth();
-  data.institutions = { institutions: [], slotsUsed: 0, slotLimit: 10 };
+  data.institutions = { institutions: [], slotsUsed: 0, slotLimit: 10, plaidEnvironment: null };
   data.cashflow = { cashflow: [] };
   data.netWorth = { netWorth: [] };
   data.latest = [];
@@ -79,6 +79,7 @@ describe("BudgetOverview", () => {
     data.institutions = {
       slotsUsed: 1,
       slotLimit: 10,
+      plaidEnvironment: null,
       institutions: [
         {
           id: "demo-card",

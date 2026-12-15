@@ -52,7 +52,12 @@ describe("Budget routes", () => {
     const response = await serviceFetch(INSTITUTIONS);
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    expect(await response.json()).toEqual({ institutions: [], slotsUsed: 0, slotLimit: 10 });
+    expect(await response.json()).toEqual({
+      institutions: [],
+      slotsUsed: 0,
+      slotLimit: 10,
+      plaidEnvironment: null,
+    });
   });
 
   it.each(["administrator", "member", "viewer"] as const)(

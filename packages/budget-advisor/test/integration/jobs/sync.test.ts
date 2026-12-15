@@ -40,7 +40,11 @@ const checking: PlaidAccount = {
 function deps(script: FakePlaidScript, sent: SyncMessage[] = []): BudgetDeps {
   return {
     db: env.DB,
-    plaid: { client: fakePlaid(script).client, tokenEncryptionKey: env.TEST_TOKEN_ENCRYPTION_KEY },
+    plaid: {
+      client: fakePlaid(script).client,
+      environment: "sandbox",
+      tokenEncryptionKey: env.TEST_TOKEN_ENCRYPTION_KEY,
+    },
     enqueueSync: async (message) => void sent.push(message),
     verifyWebhook: createWebhookVerifier(),
     now: () => NOW,
@@ -55,7 +59,11 @@ function run(
   const plaid = fakePlaid(script);
   const runDeps: BudgetDeps = {
     ...deps({}),
-    plaid: { client: plaid.client, tokenEncryptionKey: env.TEST_TOKEN_ENCRYPTION_KEY },
+    plaid: {
+      client: plaid.client,
+      environment: "sandbox",
+      tokenEncryptionKey: env.TEST_TOKEN_ENCRYPTION_KEY,
+    },
   };
   return { plaid, result: syncInstitution(runDeps, { institutionId: id, trigger }) };
 }

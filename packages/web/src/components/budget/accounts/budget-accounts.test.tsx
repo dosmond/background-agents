@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   actions: {
     setAccountHidden: vi.fn(),
     syncInstitution: vi.fn(),
+    resetSandboxLogin: vi.fn(),
     disconnectInstitution: vi.fn(),
     createLinkToken: vi.fn(),
     exchangePublicToken: vi.fn(),
@@ -91,8 +92,19 @@ function institution(overrides: Partial<ApiInstitution>): ApiInstitution {
   };
 }
 
-function withInstitutions(institutions: ApiInstitution[], slotsUsed = institutions.length) {
-  state.institutions = { institutions, slotsUsed, slotLimit: 10 } satisfies InstitutionsResponse;
+function withInstitutions(
+  institutions: ApiInstitution[],
+  {
+    slotsUsed = institutions.length,
+    plaidEnvironment = "production",
+  }: { slotsUsed?: number; plaidEnvironment?: InstitutionsResponse["plaidEnvironment"] } = {}
+) {
+  state.institutions = {
+    institutions,
+    slotsUsed,
+    slotLimit: 10,
+    plaidEnvironment,
+  } satisfies InstitutionsResponse;
 }
 
 beforeEach(() => {
@@ -131,6 +143,28 @@ describe("BudgetAccounts", () => {
       "2"
     );
     expect(screen.getByText("2 of 10 used")).toBeInTheDocument();
+  });
+
+  it("offers to expire a working sign-in against Plaid's sandbox only", async () => {
+    const { unmount } = render(<BudgetAccounts />);
+    expect(screen.queryByRole("button", { name: "Expire sign-in (test)" })).toBeNull();
+    unmount();
+
+    withInstitutions(
+      [
+        institution({}),
+        institution({ id: "inst-card", name: "Demo Card Co", status: "needs_repair" }),
+      ],
+      { plaidEnvironment: "sandbox" }
+    );
+    render(<BudgetAccounts />);
+    expect(
+      section("Demo Card Co").queryByRole("button", { name: "Expire sign-in (test)" })
+    ).toBeNull();
+    await userEvent.click(
+      section("Demo Bank").getByRole("button", { name: "Expire sign-in (test)" })
+    );
+    expect(state.actions.resetSandboxLogin).toHaveBeenCalledWith("inst-bank");
   });
 
   it("offers Repair sign-in only where the sign-in needs it", async () => {
@@ -204,7 +238,7 @@ describe("BudgetAccounts", () => {
   });
 
   it("cannot add an account once every connection is used", () => {
-    withInstitutions([institution({})], 10);
+    withInstitutions([institution({})], { slotsUsed: 10 });
     render(<BudgetAccounts />);
     expect(screen.getByRole("button", { name: "Add account" })).toBeDisabled();
   });

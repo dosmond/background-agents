@@ -52,6 +52,7 @@ describe("budgetPlaidAccess", () => {
   it("gives Plaid the control plane's webhook URL and the web app's return page", () => {
     const access = budgetPlaidAccess(env())!;
     expect(access.tokenEncryptionKey).toBe("a2V5");
+    expect(access.environment).toBe("sandbox");
     expect(createPlaidClient).toHaveBeenCalledWith({
       environment: "sandbox",
       clientId: "client-id",

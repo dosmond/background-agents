@@ -183,6 +183,12 @@ export function useBudgetActions() {
       }),
     syncInstitution: (id: string) =>
       write<{ ok: true }>(`${BUDGET_API}/institutions/${encodeURIComponent(id)}/sync`, "POST"),
+    /** Plaid sandbox only: expires the institution's sign-in, so repairing one can be tried. */
+    resetSandboxLogin: (id: string) =>
+      write<{ ok: true }>(
+        `${BUDGET_API}/institutions/${encodeURIComponent(id)}/sandbox/reset-login`,
+        "POST"
+      ),
     /** Disconnects an institution; `keepHistory` keeps its transactions in the ledger. */
     disconnectInstitution: (id: string, { keepHistory }: { keepHistory: boolean }) =>
       write<{ ok: true }>(

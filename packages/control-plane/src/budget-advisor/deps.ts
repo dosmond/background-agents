@@ -53,9 +53,11 @@ export function budgetPlaidAccess(env: Env): PlaidAccess | null {
   const workerUrl = present(env.WORKER_URL);
   const webAppUrl = present(env.WEB_APP_URL);
   if (!clientId || !secret || !tokenEncryptionKey || !workerUrl || !webAppUrl) return null;
+  const environment = plaidEnvironment(env.PLAID_ENV);
   return {
+    environment,
     client: createPlaidClient({
-      environment: plaidEnvironment(env.PLAID_ENV),
+      environment,
       clientId,
       secret,
       webhookUrl: new URL(PLAID_WEBHOOK_PATH, workerUrl).href,

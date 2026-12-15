@@ -179,6 +179,7 @@ describe("GET /api/institutions", () => {
 
     expect(body.slotsUsed).toBe(4);
     expect(body.slotLimit).toBe(PLAID_TRIAL_ITEM_LIMIT);
+    expect(body.plaidEnvironment).toBe("sandbox");
     expect(byId.get(fresh)).toMatchObject({
       isStale: false,
       status: "ok",
@@ -213,6 +214,45 @@ describe("POST /api/institutions/:id/sync", () => {
       409
     );
     expect(app.queued).toEqual([]);
+  });
+});
+
+describe("POST /api/institutions/:id/sandbox/reset-login", () => {
+  const resetLogin = (app: ReturnType<typeof testApp>, id: string) =>
+    app.api(`/budget/institutions/${id}/sandbox/reset-login`, { method: "POST" });
+
+  it("asks Plaid's sandbox to expire the sign-in, and changes nothing itself", async () => {
+    const institutionId = await seedConnectedInstitution();
+    const app = testApp();
+    expect((await resetLogin(app, institutionId)).status).toBe(200);
+    expect(app.plaid.callsTo("resetSandboxLogin")).toEqual([["access-token"]]);
+    expect(await institutionRow(institutionId)).toMatchObject({ status: "ok" });
+    expect(app.queued).toEqual([]);
+  });
+
+  it("does not exist against production Plaid", async () => {
+    const institutionId = await seedConnectedInstitution();
+    const app = testApp({}, { plaidEnvironment: "production" });
+    expect((await resetLogin(app, institutionId)).status).toBe(404);
+    expect(app.plaid.calls).toEqual([]);
+    const body = (await (await app.api("/budget/institutions")).json()) as InstitutionsResponse;
+    expect(body.plaidEnvironment).toBe("production");
+  });
+
+  it("answers 404 for an unknown institution and 409 for a disconnected one", async () => {
+    const gone = await seedInstitution({ status: "disconnected" });
+    const app = testApp();
+    expect((await resetLogin(app, "nope")).status).toBe(404);
+    expect((await resetLogin(app, gone)).status).toBe(409);
+    expect(app.plaid.calls).toEqual([]);
+  });
+
+  it("answers 503 without Plaid, and the list says there is none", async () => {
+    const institutionId = await seedConnectedInstitution();
+    const app = testApp({}, { withoutPlaid: true });
+    expect((await resetLogin(app, institutionId)).status).toBe(503);
+    const body = (await (await app.api("/budget/institutions")).json()) as InstitutionsResponse;
+    expect(body.plaidEnvironment).toBeNull();
   });
 });
 
