@@ -180,14 +180,12 @@ function decodeCursor(cursor: string): { postedDate: string; id: string } | null
 /** Thrown for a cursor this API did not produce. */
 export class InvalidCursorError extends Error {}
 
-/** Newest first. `nextCursor` is null on the last page. */
-export async function listTransactions(
-  db: LedgerDatabase,
-  filters: TransactionFilters
-): Promise<{ items: TransactionListItem[]; nextCursor: string | null }> {
+function filterClauses(filters: Omit<TransactionFilters, "cursor" | "limit">): {
+  where: string[];
+  params: Array<string | number>;
+} {
   const where: string[] = [];
   const params: Array<string | number> = [];
-
   if (filters.q) {
     where.push("(t.merchant_name LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\')");
     const pattern = `%${filters.q.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
@@ -210,6 +208,53 @@ export async function listTransactions(
     where.push("t.posted_date <= ?");
     params.push(filters.to);
   }
+  return { where, params };
+}
+
+const LIST_COLUMNS = `t.id, t.account_id, a.name AS account_name, t.posted_date, t.amount_cents,
+  t.merchant_name, t.description, t.is_pending, t.category_id, c.name AS category_name,
+  t.category_source, t.transfer_group_id, t.notes`;
+
+interface ListRow {
+  id: string;
+  account_id: string;
+  account_name: string;
+  posted_date: string;
+  amount_cents: number;
+  merchant_name: string | null;
+  description: string;
+  is_pending: number;
+  category_id: string;
+  category_name: string;
+  category_source: CategorySource;
+  transfer_group_id: string | null;
+  notes: string | null;
+}
+
+function listItem(row: ListRow): TransactionListItem {
+  return {
+    id: row.id,
+    accountId: row.account_id,
+    accountName: row.account_name,
+    postedDate: row.posted_date,
+    amountCents: row.amount_cents,
+    merchantName: row.merchant_name,
+    description: row.description,
+    isPending: row.is_pending === 1,
+    categoryId: row.category_id,
+    categoryName: row.category_name,
+    categorySource: row.category_source,
+    isTransfer: row.transfer_group_id !== null,
+    notes: row.notes,
+  };
+}
+
+/** Newest first. `nextCursor` is null on the last page. */
+export async function listTransactions(
+  db: LedgerDatabase,
+  filters: TransactionFilters
+): Promise<{ items: TransactionListItem[]; nextCursor: string | null }> {
+  const { where, params } = filterClauses(filters);
   if (filters.cursor) {
     const position = decodeCursor(filters.cursor);
     if (!position) throw new InvalidCursorError("Invalid cursor");
@@ -223,9 +268,7 @@ export async function listTransactions(
   );
   const { results } = await db
     .prepare(
-      `SELECT t.id, t.account_id, a.name AS account_name, t.posted_date, t.amount_cents,
-              t.merchant_name, t.description, t.is_pending, t.category_id, c.name AS category_name,
-              t.category_source, t.transfer_group_id, t.notes
+      `SELECT ${LIST_COLUMNS}
        FROM transactions t
        JOIN accounts a ON a.id = t.account_id
        JOIN categories c ON c.id = t.category_id
@@ -234,41 +277,115 @@ export async function listTransactions(
        LIMIT ?`
     )
     .bind(...params, limit + 1)
-    .all<{
-      id: string;
-      account_id: string;
-      account_name: string;
-      posted_date: string;
-      amount_cents: number;
-      merchant_name: string | null;
-      description: string;
-      is_pending: number;
-      category_id: string;
-      category_name: string;
-      category_source: CategorySource;
-      transfer_group_id: string | null;
-      notes: string | null;
-    }>();
+    .all<ListRow>();
 
   const page = results.slice(0, limit);
   const last = page[page.length - 1];
   return {
-    items: page.map((row) => ({
-      id: row.id,
-      accountId: row.account_id,
-      accountName: row.account_name,
-      postedDate: row.posted_date,
-      amountCents: row.amount_cents,
-      merchantName: row.merchant_name,
-      description: row.description,
-      isPending: row.is_pending === 1,
-      categoryId: row.category_id,
-      categoryName: row.category_name,
-      categorySource: row.category_source,
-      isTransfer: row.transfer_group_id !== null,
-      notes: row.notes,
-    })),
+    items: page.map(listItem),
     nextCursor: results.length > limit && last ? encodeCursor(last.posted_date, last.id) : null,
+  };
+}
+
+export interface TransactionSummary {
+  /** Every matching transaction, transfers included. */
+  count: number;
+  /** Money out to categories that are not income, net of refunds, as the Overview counts it. */
+  spentCents: number;
+  /** Money in to income categories. */
+  receivedCents: number;
+}
+
+/**
+ * Totals for everything the filters match, across all pages. Like the Overview, the money totals
+ * leave out transfers between the owner's accounts and hidden accounts.
+ */
+export async function summarizeTransactions(
+  db: LedgerDatabase,
+  filters: Omit<TransactionFilters, "cursor" | "limit">
+): Promise<TransactionSummary> {
+  const { where, params } = filterClauses(filters);
+  const counted = "t.transfer_group_id IS NULL AND a.is_hidden = 0";
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS count,
+              -SUM(CASE WHEN ${counted} AND c.is_income = 0 THEN t.amount_cents ELSE 0 END)
+                AS spent_cents,
+              SUM(CASE WHEN ${counted} AND c.is_income = 1 THEN t.amount_cents ELSE 0 END)
+                AS received_cents
+       FROM transactions t
+       JOIN accounts a ON a.id = t.account_id
+       JOIN categories c ON c.id = t.category_id
+       ${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""}`
+    )
+    .bind(...params)
+    .first<{ count: number; spent_cents: number | null; received_cents: number | null }>();
+  return {
+    count: row?.count ?? 0,
+    spentCents: row?.spent_cents ?? 0,
+    receivedCents: row?.received_cents ?? 0,
+  };
+}
+
+interface MerchantYear {
+  /** The merchant as shown: Plaid's name when it has one, otherwise the statement text. */
+  name: string;
+  year: string;
+  /** Transactions with this merchant this year, transfers left out. */
+  visits: number;
+  /** Net money out to this merchant this year. */
+  spentCents: number;
+  /** `spentCents` spread over the months of the year so far, rounded to the cent. */
+  monthlyAverageCents: number;
+}
+
+export interface TransactionDetail {
+  transaction: TransactionListItem;
+  accountMask: string | null;
+  merchant: MerchantYear;
+}
+
+/** One transaction with the merchant's year up to `today`. Null when there is no such row. */
+export async function getTransactionDetail(
+  db: LedgerDatabase,
+  id: string,
+  today: string
+): Promise<TransactionDetail | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${LIST_COLUMNS}, a.mask AS account_mask, t.merchant_key
+       FROM transactions t
+       JOIN accounts a ON a.id = t.account_id
+       JOIN categories c ON c.id = t.category_id
+       WHERE t.id = ?`
+    )
+    .bind(id)
+    .first<ListRow & { account_mask: string | null; merchant_key: string }>();
+  if (!row) return null;
+
+  const year = today.slice(0, 4);
+  const stats = await db
+    .prepare(
+      `SELECT COUNT(*) AS visits, -COALESCE(SUM(t.amount_cents), 0) AS spent_cents
+       FROM transactions t
+       WHERE t.merchant_key = ? AND t.transfer_group_id IS NULL
+         AND t.posted_date BETWEEN ? AND ?`
+    )
+    .bind(row.merchant_key, `${year}-01-01`, today)
+    .first<{ visits: number; spent_cents: number }>();
+  const monthsSoFar = Number(today.slice(5, 7));
+  const spentCents = stats?.spent_cents ?? 0;
+
+  return {
+    transaction: listItem(row),
+    accountMask: row.account_mask,
+    merchant: {
+      name: row.merchant_name ?? row.description,
+      year,
+      visits: stats?.visits ?? 0,
+      spentCents,
+      monthlyAverageCents: Math.round(spentCents / monthsSoFar),
+    },
   };
 }
 

@@ -70,9 +70,33 @@ export interface ApiTransaction {
   notes: string | null;
 }
 
+export interface ApiTransactionSummary {
+  /** Every matching transaction, transfers included. */
+  count: number;
+  /** Money out to categories that are not income, net of refunds. Transfers left out. */
+  spentCents: number;
+  /** Money in to income categories. Transfers left out. */
+  receivedCents: number;
+}
+
 export interface TransactionsResponse {
   items: ApiTransaction[];
   nextCursor: string | null;
+  /** Totals for everything the filters match. Only on the first page; null when given a cursor. */
+  summary: ApiTransactionSummary | null;
+}
+
+export interface TransactionDetailResponse {
+  transaction: ApiTransaction;
+  accountMask: string | null;
+  merchant: {
+    /** Plaid's merchant name when it has one, otherwise the statement text. */
+    name: string;
+    year: string;
+    visits: number;
+    spentCents: number;
+    monthlyAverageCents: number;
+  };
 }
 
 export interface TransactionPatch {
@@ -116,6 +140,31 @@ export interface ApiNetWorthPoint {
   date: string;
   netWorthCents: number;
   byType: Record<AccountType, number>;
+}
+
+export interface ApiMonthCategory {
+  categoryId: string;
+  categoryName: string;
+  spentCents: number;
+  /** The month before, through the same day of the month. */
+  previousSpentCents: number;
+}
+
+/** One month so far against the month before by the same day. Transfers are left out. */
+export interface MonthOverviewResponse {
+  month: string;
+  previousMonth: string;
+  /** Today in the current month, otherwise the month's last day. */
+  throughDate: string;
+  /** Running spending total at the end of each day, from the 1st through `throughDate`. */
+  dailySpending: number[];
+  /** Running spending total for every day of the month before. */
+  previousDailySpending: number[];
+  spentCents: number;
+  previousSpentCents: number;
+  incomeCents: number;
+  uncategorised: { count: number; spentCents: number };
+  categories: ApiMonthCategory[];
 }
 
 export interface ApiError {
