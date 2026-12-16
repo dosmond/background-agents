@@ -1,0 +1,41 @@
+apps/mobile/src/lib/api.ts
+  s_3e245be56df099::t_18dbb057069a4f 158
+  s_3e245be56df099::t_770ffafbd4ed3c 159-170,172-185
+  s_3e245be56df099::t_391df5871d5b71 112-128
+  s_3e245be56df099::t_00d985f028937c 18-20
+  s_3e245be56df099::t_840a6e0aa289dc 171
+  s_3e245be56df099::t_3972891d6a35e4 2,5
+  s_3e245be56df099::t_ec6e41e1b6421e 21-23
+apps/mobile/src/lib/subagents.test.ts
+  s_3e245be56df099::t_fb956eacfd8204 1-244
+apps/mobile/src/lib/timeline.ts
+  s_3e245be56df099::t_91368008537c42 52-65
+  s_3e245be56df099::t_dc6bb737184698 121
+  s_3e245be56df099::t_9033b96e75496f 51
+apps/mobile/src/lib/hooks.ts
+  s_3e245be56df099::t_3416eb8c46de2f 87-88
+  s_3e245be56df099::t_22a141d2850e61 2,6-11,13
+  s_3e245be56df099::t_dbc4d133028854 106
+  s_3e245be56df099::t_52ee2da0f5d11f 173-257
+  s_3e245be56df099::t_3ffe71d57bfc36 33-35,39-41
+apps/mobile/src/lib/api-types.ts
+  s_3e245be56df099::t_5864ba128444ea 195-253
+apps/mobile/src/lib/subagents.ts
+  s_3e245be56df099::t_bc0248b1c9e7b2 1-221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "716db1e9dc4c1a64a467778c8d1e2d33088f8b93",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

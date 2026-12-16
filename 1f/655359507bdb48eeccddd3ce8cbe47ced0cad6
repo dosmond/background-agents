@@ -1,0 +1,45 @@
+packages/web/src/lib/personal-access-token-permissions.ts
+  s_593b6662c1599f::t_ff9a7a2ba0ebb9 7,182-187,205
+packages/control-plane/src/router.policy.test.ts
+  s_593b6662c1599f::t_6e63c51be8e18e 65,81,91
+  s_593b6662c1599f::t_4018cc170c1002 1133,1137
+packages/control-plane/src/routes/budget-advisor.ts
+  s_593b6662c1599f::t_7d342032d9ea8a 45
+  s_593b6662c1599f::t_178301664b5540 12-14
+packages/shared/src/types/personal-access-tokens.test.ts
+  s_593b6662c1599f::t_9d209e104c4e81 9,11
+  s_593b6662c1599f::t_6ca1f6ece5ed29 67-73
+  s_593b6662c1599f::t_aff50a8e8fb591 74-75
+packages/shared/src/types/personal-access-tokens.ts
+  s_593b6662c1599f::t_806bd25cadfccc 220-235
+  s_593b6662c1599f::t_5d03867616fbe6 55-58
+  s_593b6662c1599f::t_e6307b2372332d 68
+  s_593b6662c1599f::t_5be3f93a370fae 165
+packages/control-plane/test/integration/budget-advisor-routes.test.ts
+  s_593b6662c1599f::t_1c267d14eac7c4 6-13
+  s_593b6662c1599f::t_1e80c035861149 185-218
+packages/web/src/components/oauth/oauth-consent.test.tsx
+  s_593b6662c1599f::t_927d2185d5970a 185-203,205-223
+  s_593b6662c1599f::t_58be2788c3e2ac 204
+packages/web/src/components/oauth/oauth-consent.tsx
+  s_593b6662c1599f::t_44021cbc11c434 11
+  s_593b6662c1599f::t_ff9a7a2ba0ebb9 82-88
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_593b6662c1599f::t_dd4db3f10bb0db 238-261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1f655359507bdb48eeccddd3ce8cbe47ced0cad6",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

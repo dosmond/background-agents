@@ -1,0 +1,70 @@
+apps/mobile/src/lib/canvas.ts
+  s_e4d5f89ffa49bf::t_32ab9e70a5e374 1-240
+apps/mobile/src/lib/timeline.ts
+  s_e4d5f89ffa49bf::t_2c5d0f37f94908 8,34-35,55-67,100,104-105,112-126,227-228,231-233,241
+  s_e4d5f89ffa49bf::t_37ee8082df6062 229-230
+  s_e4d5f89ffa49bf::t_0f4e4d50c847f9 242-243
+apps/mobile/src/lib/timeline.test.ts
+  s_e4d5f89ffa49bf::t_6bf7b88b22a086 446-455,461-516,523-546
+  s_e4d5f89ffa49bf::t_37ee8082df6062 456-460,517-522
+apps/mobile/README.md
+  s_e4d5f89ffa49bf::t_37ee8082df6062 19-23,146-148,150-160
+  s_e4d5f89ffa49bf::t_0f4e4d50c847f9 149
+apps/mobile/src/app/sessions/[id]/index.tsx
+  s_e4d5f89ffa49bf::t_37ee8082df6062 617-618
+  s_e4d5f89ffa49bf::t_4cb6601d04e2af 19-20,53,161-162,168-170,186-195,501,510-515,613-616,619,634,777-778,981-988
+  s_e4d5f89ffa49bf::t_34c8701964c259 989
+apps/mobile/src/components/board-viewer.tsx
+  s_e4d5f89ffa49bf::t_193e7cd368b25c 152-154,158,163-164,167,173-177
+  s_e4d5f89ffa49bf::t_04e595f777ec84 187,189-193,203-204,212-214,350-351,397-406
+  s_e4d5f89ffa49bf::t_5cd2d1fac1914b 65-66,71,128-133,139,145,239,272,289,300,308-313,315,318,341-349,352-355,357
+  s_e4d5f89ffa49bf::t_ecd74a392a5272 1-64,67-70,72-127,134-138,140-144,146-151,155-157,159-162,165-166,168-172,178-186,188,194-202,205-211,215-238,240-271,273-288,290-299,301-307,314,316-317,319-340,356,358-396,407-416
+apps/mobile/app.json
+  s_e4d5f89ffa49bf::t_4cb6601d04e2af 5
+apps/mobile/src/lib/board-viewer.test.ts
+  s_e4d5f89ffa49bf::t_2444b969c822ac 1-97
+apps/mobile/src/app/sessions/[id]/canvas.tsx
+  s_e4d5f89ffa49bf::t_56f5bb4c323f2f 1-135
+apps/mobile/src/lib/tool-labels.ts
+  s_e4d5f89ffa49bf::t_6bf7b88b22a086 206-218
+apps/mobile/src/lib/canvas.test.ts
+  s_e4d5f89ffa49bf::t_75d70ade96b442 1-167
+apps/mobile/package.json
+  s_e4d5f89ffa49bf::t_4cb6601d04e2af 3
+  s_e4d5f89ffa49bf::t_3943c9e5a667b6 36
+apps/mobile/src/lib/hooks.ts
+  s_e4d5f89ffa49bf::t_b04b4eea1c3d0f 16,30-34,256-257,260-270
+  s_e4d5f89ffa49bf::t_2c5d0f37f94908 258-259
+  s_e4d5f89ffa49bf::t_49cf9f871d97e6 271-272
+apps/mobile/src/lib/tool-labels.test.ts
+  s_e4d5f89ffa49bf::t_6bf7b88b22a086 101-120
+apps/mobile/src/lib/api.ts
+  s_e4d5f89ffa49bf::t_b04b4eea1c3d0f 17,269-282
+apps/mobile/src/components/canvas-card.tsx
+  s_e4d5f89ffa49bf::t_ae802be1323eba 1-74
+apps/mobile/src/components/icons.tsx
+  s_e4d5f89ffa49bf::t_90ea2e49ed0d95 19-20
+  s_e4d5f89ffa49bf::t_04e595f777ec84 21
+apps/mobile/src/lib/board-viewer.ts
+  s_e4d5f89ffa49bf::t_d90e2a2f10ee1f 1-78
+apps/mobile/src/app/_layout.tsx
+  s_e4d5f89ffa49bf::t_4cb6601d04e2af 89
+apps/mobile/package-lock.json
+  s_e4d5f89ffa49bf::t_df34715a37987e 3,9,41,11025-11050
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e97731e0ae1018deb416db8af05c68ce4e3f7fec",
+  "prompts": {},
+  "sessions": {
+    "s_e4d5f89ffa49bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6962dc0d-5e29-4038-ad5c-58637a435e65",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

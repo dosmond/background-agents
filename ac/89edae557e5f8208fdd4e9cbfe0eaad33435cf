@@ -1,0 +1,24 @@
+packages/shared/src/rbac.ts
+  s_593b6662c1599f::t_ae8be6f30c458b 170-177,242,254
+packages/shared/src/rbac.test.ts
+  s_593b6662c1599f::t_76ed5e5de65729 15
+  s_593b6662c1599f::t_a479b68aa2ed3c 189-216
+packages/web/src/hooks/use-current-user-authorization.test.tsx
+  s_593b6662c1599f::t_a479b68aa2ed3c 55-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ac89edae557e5f8208fdd4e9cbfe0eaad33435cf",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}
