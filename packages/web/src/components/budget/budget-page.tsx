@@ -44,7 +44,9 @@ export function BudgetPage({
   const { allowed, loading } = useBudgetAccess();
 
   return (
-    <div className="h-full overflow-y-auto">
+    // `relative` makes this the box the tables' visually hidden captions and headers sit in.
+    // Without it they sit in the page body, below the window, and the whole app scrolls.
+    <div className="relative h-full overflow-y-auto">
       <header className="sticky top-0 z-20 shrink-0 border-b border-border-muted bg-[color-mix(in_srgb,var(--background)_88%,transparent)] backdrop-blur-sm">
         <div className="mx-auto flex min-h-10.5 max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-2.5 sm:px-6 lg:px-8">
           {showsPageSidebarControls && <CollapsedSidebarControls />}

@@ -214,7 +214,7 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
       <AppShellActionsContext.Provider value={appShellActions}>
         <div
           data-testid="mobile-sidebar-gesture-boundary"
-          className={`flex h-dvh overflow-hidden ${
+          className={`relative flex h-dvh overflow-hidden ${
             isMobile && !sidebar.isOpen ? "touch-pan-y" : ""
           }`}
           onPointerDownCapture={sidebarPull.handlePointerDown}

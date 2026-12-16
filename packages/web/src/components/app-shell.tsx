@@ -214,7 +214,9 @@ export function AppFrame({
 }: AppFrameProps) {
   const showsPanel = Boolean(panel) && isPanelOpen;
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-shell-frame">
+    // `relative` keeps absolutely positioned content inside the frame's clip, so nothing a page
+    // draws can make the document taller than the window and scroll the whole app.
+    <div className="relative flex h-dvh flex-col overflow-hidden bg-shell-frame">
       {titleBar}
       <div className="flex min-h-0 flex-1">
         <AppRail onNavigate={onNavigate} />
