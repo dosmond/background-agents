@@ -1,0 +1,19 @@
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_3e245be56df099::t_2066fee9ce98f7 294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fbb1b219689db083598120d8c91c7715b36d7438",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

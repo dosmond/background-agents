@@ -1,0 +1,51 @@
+scripts/cloudflare-deploy/changes.test.mjs
+  s_ea076a8bc51c4f::t_d296faafc64e98 16,25,57
+terraform/environments/production/terraform.tfvars.example
+  s_ea076a8bc51c4f::t_c7cd5c36411376 29,126,128-130,177
+terraform/environments/production/variables.tf
+  s_ea076a8bc51c4f::t_c7cd5c36411376 379
+  s_ea076a8bc51c4f::t_593dfe9371de54 98,100-102
+scripts/cloudflare-deploy/child-env.test.mjs
+  s_ea076a8bc51c4f::t_d296faafc64e98 14
+scripts/cloudflare-deploy/config.test.mjs
+  s_ea076a8bc51c4f::t_e71888e2e59974 183-194
+  s_ea076a8bc51c4f::t_ff611bafc0b30b 232,251,255,259-260,268-273,277,476-479,482,484
+terraform/environments/staging/terraform.tfvars.example
+  s_ea076a8bc51c4f::t_be1083ff0add9c 29,184
+terraform/modules/cloudflare-environment/variables.tf
+  s_ea076a8bc51c4f::t_c7cd5c36411376 379
+  s_ea076a8bc51c4f::t_d37b35d7e99707 98,100-102
+scripts/cloudflare-deploy/deploy.env.example
+  s_ea076a8bc51c4f::t_e71888e2e59974 118,125
+terraform/environments/production/moved.tf
+  s_ea076a8bc51c4f::t_87444d9592a27e 8
+scripts/cloudflare-deploy/config.mjs
+  s_ea076a8bc51c4f::t_310606218fb3ca 333-334,464,757-762
+terraform/modules/cloudflare-environment/service-auth.tf
+  s_ea076a8bc51c4f::t_4ae65ab72c71ef 5
+terraform/environments/staging/variables.tf
+  s_ea076a8bc51c4f::t_be1083ff0add9c 98,100-102,379
+.github/workflows/coverage.yml
+  s_ea076a8bc51c4f::t_f57b39ff3cbd1d 221
+scripts/terraform-workflow-contract.test.mjs
+  s_ea076a8bc51c4f::t_5da5550af30bc0 95
+.github/workflows/ci.yml
+  s_ea076a8bc51c4f::t_d1ec4e5437c6a5 157
+  s_ea076a8bc51c4f::t_4393db7d871c10 190-192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3261f3dfd7d681ce1c61970d493cf6c53dc72d8e",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+packages/budget-advisor/src/jobs/sync.ts
+  s_593b6662c1599f::t_498582c1d70706 128-131
+packages/budget-advisor/test/integration/jobs/sync.test.ts
+  s_593b6662c1599f::t_498582c1d70706 233-248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c117b30e4d9d4a3f276af00392658398e1244487",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

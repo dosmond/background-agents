@@ -1,0 +1,37 @@
+packages/control-plane/src/image-builds/workflow.ts
+  s_ea076a8bc51c4f::t_603fe1ee4f4fd6 28
+packages/web/src/components/settings/images-settings.test.tsx
+  s_ea076a8bc51c4f::t_e8966ac8c85a86 125
+packages/web/src/components/settings/images-settings.tsx
+  s_ea076a8bc51c4f::t_e8966ac8c85a86 13,175
+packages/control-plane/src/image-builds/provider-policy.ts
+  s_ea076a8bc51c4f::t_603fe1ee4f4fd6 2,4
+packages/control-plane/test/integration/image-builds.test.ts
+  s_ea076a8bc51c4f::t_59bb9f214d110d 814
+packages/web/src/app/api/image-builds/route.ts
+  s_ea076a8bc51c4f::t_e8966ac8c85a86 65
+packages/control-plane/src/image-builds/save-hooks.ts
+  s_ea076a8bc51c4f::t_603fe1ee4f4fd6 24-25
+packages/control-plane/src/image-builds/scheduler.ts
+  s_ea076a8bc51c4f::t_603fe1ee4f4fd6 16,128
+packages/web/src/components/settings/environments-settings.tsx
+  s_ea076a8bc51c4f::t_e8966ac8c85a86 13,343
+packages/control-plane/src/session/components.ts
+  s_ea076a8bc51c4f::t_603fe1ee4f4fd6 43,1331-1335
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8401fc4ccbe3876ee4a75c0fbd80bb5189fa4586",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

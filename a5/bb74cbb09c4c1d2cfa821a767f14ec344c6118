@@ -1,0 +1,47 @@
+packages/control-plane/src/routes/budget-advisor.ts
+  s_593b6662c1599f::t_a6e6f3f7204144 1-64
+packages/control-plane/test/integration/env.d.ts
+  s_593b6662c1599f::t_f23ce50666c0e3 17-18
+packages/control-plane/src/routes/catalog.ts
+  s_593b6662c1599f::t_a6e6f3f7204144 19,135-136
+  s_593b6662c1599f::t_fc9fb1e63488a9 137
+packages/control-plane/wrangler.jsonc
+  s_593b6662c1599f::t_f23ce50666c0e3 17-21
+packages/control-plane/test/integration/apply-migrations.ts
+  s_593b6662c1599f::t_f23ce50666c0e3 5
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_593b6662c1599f::t_11fac07035866b 50
+packages/budget-advisor/test/integration/api/webhooks.test.ts
+  s_593b6662c1599f::t_efb260e16ab07f 30-45
+packages/control-plane/test/integration/budget-advisor-routes.test.ts
+  s_593b6662c1599f::t_efb260e16ab07f 143,148-149
+  s_593b6662c1599f::t_776e295f62018c 1-7,14-31,34-57,60,64-80,82-110,114-125,130-142,144-147,150
+  s_593b6662c1599f::t_ae3b861d051857 8-13,62,112
+  s_593b6662c1599f::t_f28d2e0f04c5cb 32-33,58-59,61,63,81,111,113,126-129
+packages/control-plane/vitest.integration.config.ts
+  s_593b6662c1599f::t_f23ce50666c0e3 10,45,195,225
+packages/budget-advisor/src/api/webhooks.ts
+  s_593b6662c1599f::t_efb260e16ab07f 14-16,19
+packages/control-plane/src/router.policy.test.ts
+  s_593b6662c1599f::t_a8524680ace860 65-88,90,93-94
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_593b6662c1599f::t_bed7163585a7a5 236-252,257,263-267,270-271,276-278,285-291,294,296-297,300-305,316,320-321,326
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_593b6662c1599f::t_8ad23ae640f2a9 258-273,581-597
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a5bb74cbb09c4c1d2cfa821a767f14ec344c6118",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}
