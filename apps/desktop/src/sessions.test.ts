@@ -5,6 +5,7 @@ import {
   finishedSince,
   normalizeOrigin,
   parseSessionList,
+  returnsToApp,
   staysInApp,
   statusMap,
   type SessionSummary,
@@ -82,5 +83,26 @@ describe("staysInApp", () => {
     expect(staysInApp("https://github.com/login/oauth/authorize?x=1", origin)).toBe(true);
     expect(staysInApp("https://example.org/docs", origin)).toBe(false);
     expect(staysInApp("not a url", origin)).toBe(false);
+  });
+});
+
+describe("returnsToApp", () => {
+  const origin = "https://agents.example.com";
+  it("spots an authorization that redirects back to the deployment", () => {
+    const callback = encodeURIComponent(`${origin}/api/mcp-connections/oauth/callback`);
+    expect(
+      returnsToApp(`https://mcp.example.dev/oauth/authorize?redirect_uri=${callback}`, origin)
+    ).toBe(true);
+    expect(
+      returnsToApp(
+        "https://mcp.example.dev/oauth/authorize?redirect_uri=https%3A%2F%2Fevil.example",
+        origin
+      )
+    ).toBe(false);
+    expect(returnsToApp("https://mcp.example.dev/oauth/authorize?redirect_uri=nope", origin)).toBe(
+      false
+    );
+    expect(returnsToApp("https://example.org/docs", origin)).toBe(false);
+    expect(returnsToApp("not a url", origin)).toBe(false);
   });
 });
