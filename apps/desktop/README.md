@@ -15,7 +15,10 @@ app in its own window and adds what a browser tab can't:
 
 On first launch it asks for your deployment's web address and remembers it (File → Change Server… to
 switch). You sign in inside the window exactly as on the web; GitHub and Google sign-in pages stay
-in the window so the session cookie lands in the app.
+in the window so the session cookie lands in the app. Connecting a personal MCP account (Settings →
+MCP connections) opens the service's sign-in in a window of the app for the same reason: the
+connection only completes for the sign-in that started it, so it can't finish in your default
+browser.
 
 The main process polls the web app's own `GET /api/sessions` every 15 seconds with that cookie, so
 there is no separate token. It notifies only for sessions it saw working that are now completed or

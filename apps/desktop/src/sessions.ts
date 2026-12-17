@@ -83,3 +83,17 @@ export function staysInApp(target: string, origin: string): boolean {
   // cookie lands in this app.
   return ["github.com", "accounts.google.com"].includes(url.hostname);
 }
+
+/**
+ * Whether a navigation that leaves the app is an OAuth authorization that redirects back to it, such
+ * as connecting a personal MCP account. Those must finish in this app's cookie jar: the callback
+ * only completes for the sign-in that started it, so the default browser can't finish it.
+ */
+export function returnsToApp(target: string, origin: string): boolean {
+  try {
+    const redirect = new URL(target).searchParams.get("redirect_uri");
+    return redirect !== null && new URL(redirect).origin === origin;
+  } catch {
+    return false;
+  }
+}

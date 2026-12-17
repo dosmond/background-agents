@@ -24,6 +24,7 @@ import {
   isWorking,
   normalizeOrigin,
   parseSessionList,
+  returnsToApp,
   staysInApp,
   statusMap,
   type SessionSummary,
@@ -94,6 +95,44 @@ function showWindow(url?: string): void {
   mainWindow.focus();
 }
 
+let authorizationWindow: BrowserWindow | null = null;
+
+/**
+ * Runs an OAuth authorization that redirects back to the deployment (connecting an MCP account) in
+ * a window of its own, sharing the app's cookies, wherever the provider's sign-in pages lead. When
+ * it comes back to the deployment, the main window loads that callback and this window closes, so
+ * the callback runs once, in the sign-in that started it.
+ */
+function openAuthorizationWindow(url: string): void {
+  authorizationWindow?.close();
+  const window = new BrowserWindow({
+    width: 560,
+    height: 760,
+    parent: mainWindow ?? undefined,
+    title: app.getName(),
+    backgroundColor: WINDOW_BACKGROUND,
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  authorizationWindow = window;
+  window.on("closed", () => {
+    if (authorizationWindow === window) authorizationWindow = null;
+  });
+  const handBack = (event: { preventDefault(): void }, target: string) => {
+    if (!config.origin || new URL(target).origin !== config.origin) return;
+    event.preventDefault();
+    showWindow(target);
+    window.close();
+  };
+  window.webContents.on("will-navigate", (event, target) => handBack(event, target));
+  window.webContents.on("will-redirect", (event, target) => handBack(event, target));
+  // Sign-in pages that open a popup carry on in this window instead.
+  window.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (/^https?:/.test(target)) void window.loadURL(target);
+    return { action: "deny" };
+  });
+  void window.loadURL(url);
+}
+
 function createMainWindow(): void {
   const bounds = config.bounds ?? { width: 1280, height: 860 };
   mainWindow = new BrowserWindow({
@@ -134,10 +173,10 @@ function createMainWindow(): void {
   });
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!origin() || url.startsWith("file:")) return;
-    if (!staysInApp(url, origin())) {
-      event.preventDefault();
-      void shell.openExternal(url);
-    }
+    if (staysInApp(url, origin())) return;
+    event.preventDefault();
+    if (returnsToApp(url, origin())) openAuthorizationWindow(url);
+    else void shell.openExternal(url);
   });
 
   const saveBounds = () => {
