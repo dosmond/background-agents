@@ -12,13 +12,19 @@ import {
 } from "@open-inspect/shared/model-providers";
 import {
   DEFAULT_ENABLED_MODELS,
+  DEFAULT_MODEL,
+  VALID_MODELS,
   isValidModel,
   normalizeModelId,
   type ModelPreferenceChange,
+  type ModelReasoningConfig,
 } from "@open-inspect/shared/models";
 import {
   HARNESS_IDS,
+  getHarnessReasoningConfig,
+  harnessSupportsModel,
   isValidHarness,
+  type HarnessId,
   type HarnessPreferenceChange,
 } from "@open-inspect/shared/harnesses";
 import {
@@ -42,6 +48,28 @@ import { getModelProviderConnectionStatuses } from "../model-providers/connectio
 
 const logger = createLogger("router:model-preferences");
 
+/** The reasoning efforts of each model a harness runs; models without reasoning are left out. */
+function harnessModelReasoning(harness: HarnessId): Record<string, ModelReasoningConfig> {
+  return Object.fromEntries(
+    VALID_MODELS.filter((model) => harnessSupportsModel(harness, model)).flatMap((model) => {
+      const config = getHarnessReasoningConfig(harness, model);
+      return config ? [[model, config]] : [];
+    })
+  );
+}
+
+/**
+ * Catalog facts for clients that can't import the shared catalog (the phone app): the model a
+ * session gets when none is chosen, and the efforts each harness offers for each model. Every
+ * model is covered, not only the enabled ones, since a session can run on one disabled since.
+ */
+const CATALOG_FACTS = {
+  defaultModel: DEFAULT_MODEL,
+  modelReasoning: Object.fromEntries(
+    HARNESS_IDS.map((harness) => [harness, harnessModelReasoning(harness)])
+  ),
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -61,6 +89,7 @@ async function getModelPreferences(
       enabledModels: snapshot.enabledModels,
       enabledHarnesses: snapshot.enabledHarnesses,
       revision: snapshot.revision,
+      ...CATALOG_FACTS,
       ...(await connectionsOrEmpty(env, ctx)),
     });
   } catch (e) {
@@ -75,6 +104,7 @@ async function getModelPreferences(
           enabledModels: DEFAULT_ENABLED_MODELS,
           enabledHarnesses: HARNESS_IDS,
           revision: 0,
+          ...CATALOG_FACTS,
           ...(await connectionsOrEmpty(env, ctx)),
         });
   }

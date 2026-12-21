@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TimelineEnvelope } from "./api-types";
-import { harnessRuns, latestPromptModel, sessionModelChoices } from "./models";
+import { harnessRuns, latestPromptSelection, resolveEffort, sessionModelChoices } from "./models";
 
 const ENABLED = ["anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5", "openai/gpt-5.5"];
 
@@ -56,7 +56,7 @@ describe("sessionModelChoices", () => {
   });
 });
 
-function prompt(sequence: number, model?: string): TimelineEnvelope {
+function prompt(sequence: number, model?: string, reasoningEffort?: string): TimelineEnvelope {
   return {
     eventId: `user_message:${sequence}`,
     timelineSequence: sequence,
@@ -66,28 +66,45 @@ function prompt(sequence: number, model?: string): TimelineEnvelope {
       messageId: `m${sequence}`,
       timestamp: sequence,
       ...(model ? { model } : {}),
+      ...(reasoningEffort ? { reasoningEffort } : {}),
     },
   };
 }
 
-describe("latestPromptModel", () => {
-  it("reads the model of the latest prompt, whatever order the events come in", () => {
+describe("latestPromptSelection", () => {
+  it("reads the model and effort of the latest prompt, whatever order the events come in", () => {
     const reply: TimelineEnvelope = {
       eventId: "token:9",
       timelineSequence: 9,
       event: { type: "token", content: "ok", messageId: "m2", timestamp: 9 },
     };
     expect(
-      latestPromptModel([
-        prompt(5, "anthropic/claude-opus-5-5"),
+      latestPromptSelection([
+        prompt(5, "anthropic/claude-opus-5-5", "low"),
         reply,
-        prompt(1, "anthropic/claude-sonnet-5-5"),
+        prompt(1, "anthropic/claude-sonnet-5-5", "max"),
       ])
-    ).toBe("anthropic/claude-opus-5-5");
+    ).toEqual({ model: "anthropic/claude-opus-5-5", effort: "low" });
   });
 
-  it("is undefined without prompts, or when the latest records no model", () => {
-    expect(latestPromptModel([])).toBeUndefined();
-    expect(latestPromptModel([prompt(1, "anthropic/claude-opus-5-5"), prompt(2)])).toBeUndefined();
+  it("is empty without prompts, or when the latest records neither", () => {
+    expect(latestPromptSelection([])).toEqual({});
+    expect(
+      latestPromptSelection([prompt(1, "anthropic/claude-opus-5-5", "low"), prompt(2)])
+    ).toEqual({});
+  });
+});
+
+describe("resolveEffort", () => {
+  const config = { efforts: ["low", "medium", "high"], default: "medium" };
+
+  it("takes the first effort the model offers, else its default", () => {
+    expect(resolveEffort(config, undefined, "high", "low")).toBe("high");
+    expect(resolveEffort(config, "max", "low")).toBe("low");
+    expect(resolveEffort(config, "max", null)).toBe("medium");
+  });
+
+  it("is undefined for a model without reasoning, or one not known yet", () => {
+    expect(resolveEffort(undefined, "high")).toBeUndefined();
   });
 });

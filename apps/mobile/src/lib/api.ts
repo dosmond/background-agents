@@ -201,11 +201,16 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
     sendPrompt(
       sessionId: string,
       content: string,
-      options: { model?: string; attachments?: AttachmentReference[] } = {}
+      options: {
+        model?: string;
+        reasoningEffort?: string;
+        attachments?: AttachmentReference[];
+      } = {}
     ) {
       return json<unknown>(connection, "POST", `/sessions/${id(sessionId)}/prompt`, {
         content,
         model: options.model,
+        reasoningEffort: options.reasoningEffort,
         attachments: options.attachments?.length ? options.attachments : undefined,
       });
     },

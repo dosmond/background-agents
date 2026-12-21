@@ -37,6 +37,11 @@ export function modelDisplayName(modelId: string | undefined | null): string {
   return out.join(" ");
 }
 
+/** "xhigh" → "XHigh"; "medium" → "Medium". */
+export function effortLabel(effort: string): string {
+  return effort === "xhigh" ? "XHigh" : effort.charAt(0).toUpperCase() + effort.slice(1);
+}
+
 export function sessionTitle(session: { title: string | null; repoName: string | null }): string {
   return (
     session.title?.trim() ||

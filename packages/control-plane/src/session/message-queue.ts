@@ -633,6 +633,14 @@ export class SessionMessageQueue {
     if (!author) {
       throw new Error(`Missing prompt author ${message.author_id}`);
     }
+    const requestedEffort =
+      message.reasoning_effort ??
+      inheritedReasoningEffort ??
+      getHarnessReasoningConfig(harness, resolvedModel)?.default ??
+      getDefaultReasoningEffort(resolvedModel);
+    const resolvedEffort =
+      validateReasoningEffort(resolvedModel, requestedEffort ?? undefined, this.log, harness) ??
+      undefined;
     const userMessageEvent = this.createUserMessageEvent(
       author,
       message.content,
@@ -642,17 +650,10 @@ export class SessionMessageQueue {
         this.log.error("prompt.invalid_stored_attachments")
       ),
       message.origin_context,
-      resolvedModel
+      resolvedModel,
+      resolvedEffort
     );
     const gitIdentity = resolveParticipantGitIdentity(author, this.scmProvider);
-    const requestedEffort =
-      message.reasoning_effort ??
-      inheritedReasoningEffort ??
-      getHarnessReasoningConfig(harness, resolvedModel)?.default ??
-      getDefaultReasoningEffort(resolvedModel);
-    const resolvedEffort =
-      validateReasoningEffort(resolvedModel, requestedEffort ?? undefined, this.log, harness) ??
-      undefined;
 
     const command: SandboxCommand = {
       type: "prompt",
@@ -882,7 +883,9 @@ export class SessionMessageQueue {
     attachments?: ResolvedSessionAttachment[],
     originContext?: string | null,
     /** The model the prompt runs on, recorded so clients can show the session's current model. */
-    model?: string
+    model?: string,
+    /** The effort the prompt runs at, recorded for the same reason. */
+    reasoningEffort?: string
   ): UserMessageEventWithOrigin {
     let origin: GitHubAutofixOrigin | undefined;
     let childResult: ChildResultOrigin | undefined;
@@ -915,6 +918,7 @@ export class SessionMessageQueue {
       ...(childResult ? { childResult } : {}),
       ...(sessionMessage ? { sessionMessage } : {}),
       ...(model ? { model } : {}),
+      ...(reasoningEffort ? { reasoningEffort } : {}),
     };
   }
 

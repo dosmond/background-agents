@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:test";
-import { DEFAULT_ENABLED_MODELS } from "@open-inspect/shared/models";
-import { HARNESS_IDS } from "@open-inspect/shared/harnesses";
+import { DEFAULT_ENABLED_MODELS, DEFAULT_MODEL } from "@open-inspect/shared/models";
+import { HARNESS_IDS, getHarnessReasoningConfig } from "@open-inspect/shared/harnesses";
 import { cleanD1TablesWithoutProviders } from "./cleanup";
 import { serviceFetch } from "./helpers";
+
+/** Sent with every read, whatever the preferences. */
+const CATALOG_FACTS = {
+  defaultModel: DEFAULT_MODEL,
+  modelReasoning: expect.any(Object),
+};
 
 async function seedPreferences(enabledModels: unknown): Promise<void> {
   await env.DB.prepare(
@@ -74,9 +80,26 @@ describe("Model preferences API", () => {
       enabledModels: DEFAULT_ENABLED_MODELS,
       enabledHarnesses: [...HARNESS_IDS],
       revision: 0,
+      ...CATALOG_FACTS,
       connectedProviders: [],
       providerConnections: [],
     });
+  });
+
+  it("lists the reasoning efforts each harness offers for the models it runs", async () => {
+    const response = await serviceFetch("https://test.local/model-preferences");
+    const { modelReasoning } = await response.json<{
+      modelReasoning: Record<string, Record<string, unknown>>;
+    }>();
+
+    expect(Object.keys(modelReasoning)).toEqual([...HARNESS_IDS]);
+    expect(modelReasoning.claude[DEFAULT_MODEL]).toEqual(
+      getHarnessReasoningConfig("claude", DEFAULT_MODEL)
+    );
+    expect(modelReasoning.codex[DEFAULT_MODEL]).toBeUndefined();
+    expect(modelReasoning.codex["openai/gpt-5.5"]).toEqual(
+      getHarnessReasoningConfig("codex", "openai/gpt-5.5")
+    );
   });
 
   it("returns an authoritative snapshot for strict reads", async () => {
@@ -89,6 +112,7 @@ describe("Model preferences API", () => {
       enabledModels: ["openai/gpt-5.4"],
       enabledHarnesses: [...HARNESS_IDS],
       revision: 1,
+      ...CATALOG_FACTS,
       connectedProviders: [],
       providerConnections: [],
     });
@@ -105,6 +129,7 @@ describe("Model preferences API", () => {
       enabledModels: ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"],
       enabledHarnesses: [...HARNESS_IDS],
       revision: 1,
+      ...CATALOG_FACTS,
       connectedProviders: [],
       providerConnections: [],
     });
@@ -120,6 +145,7 @@ describe("Model preferences API", () => {
       enabledModels: ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"],
       enabledHarnesses: [...HARNESS_IDS],
       revision: 1,
+      ...CATALOG_FACTS,
       connectedProviders: [],
       providerConnections: [],
     });
@@ -134,6 +160,7 @@ describe("Model preferences API", () => {
       enabledModels: DEFAULT_ENABLED_MODELS,
       enabledHarnesses: [...HARNESS_IDS],
       revision: 1,
+      ...CATALOG_FACTS,
       connectedProviders: [],
       providerConnections: [],
     });
@@ -149,6 +176,7 @@ describe("Model preferences API", () => {
       enabledModels: DEFAULT_ENABLED_MODELS,
       enabledHarnesses: [...HARNESS_IDS],
       revision: 1,
+      ...CATALOG_FACTS,
       connectedProviders: [],
       providerConnections: [],
     });

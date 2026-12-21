@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { parseUnifiedDiff } from "./diff";
-import { modelDisplayName, relativeTime } from "./format";
+import { effortLabel, modelDisplayName, relativeTime } from "./format";
+
+describe("effortLabel", () => {
+  it("names each effort as the web app does", () => {
+    expect(effortLabel("medium")).toBe("Medium");
+    expect(effortLabel("xhigh")).toBe("XHigh");
+  });
+});
 
 describe("modelDisplayName", () => {
   it("turns catalog ids into readable names", () => {

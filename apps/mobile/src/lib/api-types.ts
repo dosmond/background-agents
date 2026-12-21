@@ -129,6 +129,8 @@ export type SandboxEvent =
       sessionMessage?: SessionMessageOrigin;
       /** The model the prompt ran on; absent from events stored before it was recorded. */
       model?: string;
+      /** The reasoning effort it ran at; absent likewise, or when the model has none. */
+      reasoningEffort?: string;
     }
   | { type: "token"; content: string; messageId: string; partId?: string; timestamp: number }
   | {
@@ -235,7 +237,19 @@ export interface ModelPreferences {
   enabledModels: string[];
   /** Agents enabled for the deployment; absent from older control planes (every agent). */
   enabledHarnesses?: HarnessId[];
+  /** The model a session gets when none is chosen; absent from older control planes. */
+  defaultModel?: string;
+  /** Per agent, the efforts of each model it runs; absent from older control planes. */
+  modelReasoning?: ModelReasoning;
 }
+
+/** A model's reasoning efforts, lowest first, and the one it runs at when none is chosen. */
+export interface ReasoningConfig {
+  efforts: string[];
+  default?: string;
+}
+
+export type ModelReasoning = Partial<Record<HarnessId, Record<string, ReasoningConfig>>>;
 
 export type SubagentStatus = "running" | "completed" | "failed" | "stopped";
 
