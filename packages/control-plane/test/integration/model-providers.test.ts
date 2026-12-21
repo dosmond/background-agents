@@ -1,6 +1,6 @@
 import { SELF, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_ENABLED_MODELS } from "@open-inspect/shared/models";
+import { DEFAULT_ENABLED_MODELS, DEFAULT_MODEL } from "@open-inspect/shared/models";
 import { MODEL_PROVIDERS } from "@open-inspect/shared/model-providers";
 import { HARNESS_IDS } from "@open-inspect/shared/harnesses";
 import { createProviderApiKey } from "../../src/db/provider-api-keys";
@@ -138,6 +138,8 @@ describe("GET /model-preferences connectedProviders", () => {
       revision: 0,
       connectedProviders: [],
       providerConnections: [],
+      defaultModel: DEFAULT_MODEL,
+      modelReasoning: expect.any(Object),
     });
   });
 
