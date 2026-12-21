@@ -494,6 +494,7 @@ describe("model utilities", () => {
     expect(getDefaultReasoningEffort("anthropic/claude-sonnet-5-5")).toBe("high");
     expect(getDefaultReasoningEffort("anthropic/claude-opus-5")).toBe("high");
     expect(getDefaultReasoningEffort("anthropic/claude-opus-5-5")).toBe("high");
+    expect(getDefaultReasoningEffort("anthropic/claude-opus-5-6")).toBe("medium");
     expect(getDefaultReasoningEffort("anthropic/claude-fable-5")).toBe("high");
     expect(getDefaultReasoningEffort("anthropic/claude-fable-5-1")).toBe("high");
     expect(getDefaultReasoningEffort("anthropic/claude-fable-5-2")).toBe("high");
@@ -536,10 +537,13 @@ describe("model utilities", () => {
       efforts: ["low", "medium", "high", "xhigh", "max"],
       default: "high",
     });
+    expect(getReasoningConfig("anthropic/claude-opus-5-6")).toEqual({
+      efforts: ["low", "medium", "high", "xhigh", "max"],
+      default: "medium",
+    });
     for (const model of [
       "anthropic/claude-haiku-5-5",
       "anthropic/claude-sonnet-5-6",
-      "anthropic/claude-opus-5-6",
       "anthropic/claude-fable-5-1",
       "anthropic/claude-fable-5-2",
     ]) {
