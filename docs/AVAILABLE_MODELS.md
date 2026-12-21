@@ -45,7 +45,7 @@ Accounts) applies only on the Claude Agent harness; OpenCode sessions use `ANTHR
 | `anthropic/claude-opus-4-8`   | Claude Opus 4.8   | Most capable, adaptive thinking                    | low, medium, high, xhigh, max | high           |
 | `anthropic/claude-opus-5`     | Claude Opus 5     | Most capable, adaptive thinking                    | low, medium, high, xhigh, max | high           |
 | `anthropic/claude-opus-5-5`   | Claude Opus 5.5   | Long-running agentic coding                        | low, medium, high, xhigh, max | high           |
-| `anthropic/claude-opus-5-6`   | Claude Opus 5.6   | Latest Opus, long-running agentic coding           | low, medium, high, xhigh, max | high           |
+| `anthropic/claude-opus-5-6`   | Claude Opus 5.6   | Latest Opus, long-running agentic coding           | low, medium, high, xhigh, max | medium         |
 | `anthropic/claude-fable-5`    | Claude Fable 5    | Most powerful, new tier above Opus                 | low, medium, high, xhigh, max | high           |
 | `anthropic/claude-fable-5-1`  | Claude Fable 5.1  | Demanding reasoning and long-horizon agentic work  | low, medium, high, xhigh, max | high           |
 | `anthropic/claude-fable-5-2`  | Claude Fable 5.2  | Latest Fable, demanding reasoning and agentic work | low, medium, high, xhigh, max | high           |

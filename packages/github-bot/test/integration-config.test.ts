@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Env } from "../src/types";
 import type { Logger } from "../src/logger";
 import { parseInlinePromptFlags } from "@open-inspect/shared/inline-prompt-flags";
+import { DEFAULT_MODEL } from "@open-inspect/shared/models";
 
 import { getGitHubConfig } from "../src/utils/integration-config";
 import { resolveModelSelection } from "../src/model-selection";
@@ -345,7 +346,7 @@ describe("resolveModelSelection harness", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // Stale model canonicalizes; the default harness runs the canonical one.
-    expect(result.selection.model).toBe("anthropic/claude-sonnet-5-5");
+    expect(result.selection.model).toBe(DEFAULT_MODEL);
     expect(result.selection.harness).toBe("opencode");
     expect(log.warn).not.toHaveBeenCalled();
   });
@@ -396,7 +397,7 @@ describe("resolveModelSelection harness", () => {
     expect(result).toMatchObject({
       ok: true,
       selection: {
-        model: "anthropic/claude-sonnet-5-5",
+        model: DEFAULT_MODEL,
         harness: "claude",
         reasoningEffort: "xhigh",
       },

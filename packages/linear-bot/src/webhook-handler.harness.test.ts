@@ -1,4 +1,4 @@
-import { TEST_MODELS } from "@open-inspect/shared/models";
+import { DEFAULT_MODEL, TEST_MODELS } from "@open-inspect/shared/models";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HarnessId } from "@open-inspect/shared/harnesses";
 import type { CreateSessionResponse } from "@open-inspect/shared/types/session-api";
@@ -272,7 +272,7 @@ describe("handleAgentSessionEvent harness selection", () => {
       envDefaultModel: "openai/gpt-5",
     });
 
-    expect(createBody).toMatchObject({ harness: "claude", model: "anthropic/claude-sonnet-5-5" });
+    expect(createBody).toMatchObject({ harness: "claude", model: DEFAULT_MODEL });
   });
 
   it.each([

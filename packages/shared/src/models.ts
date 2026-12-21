@@ -90,7 +90,6 @@ export const MODEL_CATALOG = [
         id: "anthropic/claude-sonnet-5-5",
         name: "Claude Sonnet 5.5",
         description: "Fast and intelligent",
-        default: true,
         reasoning: {
           efforts: ["low", "medium", "high", "xhigh", "max"],
           default: "high",
@@ -151,9 +150,10 @@ export const MODEL_CATALOG = [
         id: "anthropic/claude-opus-5-6",
         name: "Claude Opus 5.6",
         description: "Latest Opus, long-running agentic coding",
+        default: true,
         reasoning: {
           efforts: ["low", "medium", "high", "xhigh", "max"],
-          default: "high",
+          default: "medium",
         },
       },
       {
