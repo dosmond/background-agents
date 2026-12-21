@@ -347,6 +347,8 @@ const nonArtifactSandboxEventSchemas = [
      * prompt switched it. Absent from events stored before it was recorded.
      */
     model: z.string().optional(),
+    /** The reasoning effort the prompt ran at; absent like `model`, or when the model has none. */
+    reasoningEffort: z.string().optional(),
   }),
 ] as const;
 

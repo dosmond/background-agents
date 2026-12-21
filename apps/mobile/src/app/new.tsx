@@ -15,16 +15,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon, type IconName } from "@/components/icons";
 import { AttachmentStrip, useImageAttachments } from "@/components/image-attachments";
+import { EffortPicker } from "@/components/effort-picker";
 import { PickerRow, PickerSheet, SheetNote, SheetSection } from "@/components/picker-sheet";
 import { RepoList } from "@/components/repo-list";
 import { ErrorBanner, InlineSpinner, Segmented } from "@/components/ui";
-import type { HarnessId, InstallationRepository } from "@/lib/api-types";
+import type { HarnessId, InstallationRepository, ModelPreferences } from "@/lib/api-types";
 import { ATTACHMENT_ONLY_MESSAGE } from "@/lib/attachments";
 import { useApi } from "@/lib/auth";
-import { HARNESS_LABELS, modelDisplayName } from "@/lib/format";
+import { effortLabel, HARNESS_LABELS, modelDisplayName } from "@/lib/format";
 import { haptics } from "@/lib/haptics";
 import { useKeyboardHeight } from "@/lib/keyboard";
-import { harnessRuns } from "@/lib/models";
+import { harnessRuns, resolveEffort } from "@/lib/models";
 import { greeting, offeredRepos, recentRepos, type RepoRef } from "@/lib/repo-suggestions";
 import {
   createSessionErrorMessage,
@@ -41,7 +42,7 @@ const HARNESSES: HarnessId[] = ["claude", "opencode"];
 /** The repository the last session started in, offered first next time. */
 const LAST_REPO_KEY = "openinspect.lastRepo";
 
-/** The agent and model the last session started with, as `{ harness, model }`. */
+/** What the last session started with, as `{ harness, model, effort }`. */
 const LAST_AGENT_KEY = "openinspect.lastAgent";
 
 /** Recent sessions read to find the repositories someone worked in lately. */
@@ -56,15 +57,24 @@ const APPEAR_DURATION_MS = 350;
  */
 let draftPrompt = "";
 
+function keepDraft(text: string) {
+  draftPrompt = text;
+}
+
 type Picker = "repo" | "agent" | "runsOn";
 
-function readLastAgent(saved: string | null): { harness?: HarnessId; model?: string | null } {
+function readLastAgent(saved: string | null): {
+  harness?: HarnessId;
+  model?: string | null;
+  effort?: string | null;
+} {
   if (!saved) return {};
   try {
-    const parsed = JSON.parse(saved) as { harness?: unknown; model?: unknown };
+    const parsed = JSON.parse(saved) as { harness?: unknown; model?: unknown; effort?: unknown };
     return {
       harness: HARNESSES.find((value) => value === parsed.harness),
       model: typeof parsed.model === "string" ? parsed.model : null,
+      effort: typeof parsed.effort === "string" ? parsed.effort : null,
     };
   } catch {
     return {};
@@ -134,6 +144,10 @@ export default function NewSessionScreen() {
   const [recent, setRecent] = useState<RepoRef[]>([]);
   const { suggestions, toggle: toggleSuggestion, error: suggestionError } = useRepoSuggestions(api);
   const [models, setModels] = useState<string[]>([]);
+  // The default model and each model's efforts; empty until loaded (or from an older control plane).
+  const [catalog, setCatalog] = useState<Pick<ModelPreferences, "defaultModel" | "modelReasoning">>(
+    {}
+  );
   // Agents the deployment has turned on; null until loaded (or from an older control plane).
   const [enabledHarnesses, setEnabledHarnesses] = useState<HarnessId[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -151,6 +165,13 @@ export default function NewSessionScreen() {
   const [chosenModel, setModel] = useState<string | null>(null);
   // A model the chosen harness can't run falls back to its default.
   const model = chosenModel && harness && harnessRuns(harness, chosenModel) ? chosenModel : null;
+  // The effort picked for that model; null leaves it at the model's default.
+  const [chosenEffort, setEffort] = useState<string | null>(null);
+  const reasoning =
+    harness && catalog.modelReasoning?.[harness]?.[model ?? catalog.defaultModel ?? ""];
+  const effort = resolveEffort(reasoning, chosenEffort);
+  // Sent only when it was picked and the model offers it.
+  const effortOverride = effort && effort === chosenEffort ? effort : undefined;
   const [backend, setBackend] = useSandboxBackendChoice();
   const macOffline = useMacOnline(api) === false;
   const waitingForMac = backend === "local" && macOffline;
@@ -163,7 +184,7 @@ export default function NewSessionScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const setPrompt = (text: string) => {
-    draftPrompt = text;
+    keepDraft(text);
     setPromptState(text);
   };
 
@@ -179,7 +200,7 @@ export default function NewSessionScreen() {
     let cancelled = false;
     Promise.all([
       api.listRepos(),
-      api.getModelPreferences().catch(() => ({ enabledModels: [] as string[] })),
+      api.getModelPreferences().catch((): ModelPreferences => ({ enabledModels: [] })),
       SecureStore.getItemAsync(LAST_REPO_KEY).catch(() => null),
       SecureStore.getItemAsync(LAST_AGENT_KEY).catch(() => null),
       api
@@ -193,7 +214,8 @@ export default function NewSessionScreen() {
         setRepos(available);
         setRecent(recentList);
         setModels(preferences.enabledModels);
-        if ("enabledHarnesses" in preferences && Array.isArray(preferences.enabledHarnesses)) {
+        setCatalog(preferences);
+        if (Array.isArray(preferences.enabledHarnesses)) {
           setEnabledHarnesses(preferences.enabledHarnesses);
         }
         const remembered = available.find((item) => item.fullName === lastRepo);
@@ -201,7 +223,10 @@ export default function NewSessionScreen() {
         if (remembered) setRepo((current) => current ?? remembered);
         const agent = readLastAgent(lastAgent);
         if (agent.harness) setHarness(agent.harness);
-        if (agent.model && preferences.enabledModels.includes(agent.model)) setModel(agent.model);
+        const modelGone = agent.model && !preferences.enabledModels.includes(agent.model);
+        if (agent.model && !modelGone) setModel(agent.model);
+        // An effort belongs to the model it was picked for.
+        if (agent.effort && !modelGone) setEffort(agent.effort);
       })
       .catch((cause: unknown) => {
         if (!cancelled) {
@@ -238,6 +263,15 @@ export default function NewSessionScreen() {
     closePicker();
   };
 
+  /** The sheet stays open for a model with efforts, to set one; otherwise the choice is made. */
+  const chooseModel = (next: string | null) => {
+    if (next !== model) setEffort(null);
+    setModel(next);
+    const efforts =
+      harness && catalog.modelReasoning?.[harness]?.[next ?? catalog.defaultModel ?? ""]?.efforts;
+    if (!efforts || efforts.length < 2) closePicker();
+  };
+
   const hasTask = prompt.trim().length > 0 || attachments.images.length > 0;
   const ready = Boolean(repo && hasTask && !waitingForMac && harness && !creating);
 
@@ -252,6 +286,7 @@ export default function NewSessionScreen() {
           repoName: repo.name,
           harness,
           model: model ?? undefined,
+          reasoningEffort: effortOverride,
           sandboxBackend: backend,
         },
         prompt.trim() || ATTACHMENT_ONLY_MESSAGE,
@@ -259,8 +294,11 @@ export default function NewSessionScreen() {
       );
       // Only conveniences for next time.
       SecureStore.setItemAsync(LAST_REPO_KEY, repo.fullName).catch(() => {});
-      SecureStore.setItemAsync(LAST_AGENT_KEY, JSON.stringify({ harness, model })).catch(() => {});
-      draftPrompt = "";
+      SecureStore.setItemAsync(
+        LAST_AGENT_KEY,
+        JSON.stringify({ harness, model, effort: effortOverride })
+      ).catch(() => {});
+      keepDraft("");
       haptics.success();
       router.dismiss();
       router.push({ pathname: "/sessions/[id]", params: { id: sessionId } });
@@ -285,7 +323,8 @@ export default function NewSessionScreen() {
   else if (!harness)
     hint = "No agent available here is turned on. Turn one on in Settings › Models on the web.";
   else if (!repo) hint = "Choose a repository for the agent to work in.";
-  else hint = `${agentName} works in ${repo.fullName} on ${repo.defaultBranch}, in ${runsOnLabel}.`;
+  else
+    hint = `${agentName} works in ${repo.fullName} on ${repo.defaultBranch}, in ${runsOnLabel}${effort ? `, at ${effortLabel(effort)} effort` : ""}.`;
 
   return (
     <View style={[styles.screen, { paddingBottom: keyboardHeight }]}>
@@ -395,7 +434,7 @@ export default function NewSessionScreen() {
               <ComposerChip
                 icon="cpu"
                 label={model ? modelDisplayName(model).replace(/^Claude /, "") : undefined}
-                accessibilityLabel={`Agent: ${agentName}, ${modelLabel}`}
+                accessibilityLabel={`Agent: ${agentName}, ${modelLabel}${effort ? `, ${effortLabel(effort)} effort` : ""}`}
                 disabled={!harness}
                 onPress={() => openPicker("agent")}
               />
@@ -467,6 +506,9 @@ export default function NewSessionScreen() {
         onClosed={() => {
           if (refocus.current) promptRef.current?.focus();
         }}
+        footer={
+          <EffortPicker config={reasoning || undefined} value={effort} onChange={setEffort} />
+        }
       >
         <ScrollView>
           {harness && offeredHarnesses.length > 1 ? (
@@ -480,13 +522,14 @@ export default function NewSessionScreen() {
           <SheetSection title="Model" />
           <PickerRow
             label="Default"
-            detail={`${agentName}'s usual model`}
+            detail={
+              catalog.defaultModel && harness && harnessRuns(harness, catalog.defaultModel)
+                ? modelDisplayName(catalog.defaultModel)
+                : `${agentName}'s usual model`
+            }
             icon="cpu"
             selected={model === null}
-            onPress={() => {
-              setModel(null);
-              closePicker();
-            }}
+            onPress={() => chooseModel(null)}
           />
           {harnessModels.map((id) => (
             <PickerRow
@@ -494,10 +537,7 @@ export default function NewSessionScreen() {
               label={modelDisplayName(id)}
               icon="cpu"
               selected={model === id}
-              onPress={() => {
-                setModel(id);
-                closePicker();
-              }}
+              onPress={() => chooseModel(id)}
             />
           ))}
         </ScrollView>

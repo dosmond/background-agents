@@ -1664,6 +1664,25 @@ describe("SessionMessageQueue", () => {
     });
   });
 
+  it.each([
+    { picked: "low", recorded: "low" },
+    { picked: null, recorded: "high" },
+  ])("records the effort a prompt runs at ($picked picked)", async ({ picked, recorded }) => {
+    const h = buildQueue();
+    h.repository.getSession.mockReturnValue(
+      createSession({ model: "anthropic/claude-opus-5-6", reasoning_effort: "high" })
+    );
+    h.repository.getNextPendingMessage.mockReturnValue(createMessage({ reasoning_effort: picked }));
+    h.wsManager.getSandboxSocket.mockReturnValue({ readyState: 1 } as WebSocket);
+
+    await h.queue.processMessageQueue();
+
+    expect(h.repository.startMessageProcessing.mock.calls[0][2]).toMatchObject({
+      type: "user_message",
+      reasoningEffort: recorded,
+    });
+  });
+
   it("records the session's model in a user_message that names none", async () => {
     const h = buildQueue();
     h.repository.getSession.mockReturnValue(

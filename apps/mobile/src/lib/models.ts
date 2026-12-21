@@ -4,7 +4,7 @@
  * Claude Agent runs Anthropic models, Codex OpenAI models, and OpenCode any. The control plane
  * refuses a prompt whose model the session's harness can't run, so this only narrows the picker.
  */
-import type { HarnessId, TimelineEnvelope } from "./api-types";
+import type { HarnessId, ReasoningConfig, TimelineEnvelope } from "./api-types";
 
 export function harnessRuns(harness: HarnessId, model: string): boolean {
   if (harness === "claude") return model.startsWith("anthropic/");
@@ -30,17 +30,36 @@ export function sessionModelChoices(
   return [...missing, ...runnable];
 }
 
+/** The first of `candidates` the model offers, else its default; undefined without reasoning. */
+export function resolveEffort(
+  config: ReasoningConfig | undefined,
+  ...candidates: readonly (string | null | undefined)[]
+): string | undefined {
+  return (
+    candidates.find((effort): effort is string =>
+      Boolean(effort && config?.efforts.includes(effort))
+    ) ?? config?.default
+  );
+}
+
 /**
- * The model the session's latest prompt ran on, which a prompt can switch from the session's own,
- * or undefined when the latest prompt (or an older event) doesn't record one.
+ * The model and reasoning effort the session's latest prompt ran on, which a prompt can switch
+ * from the session's own. Each is undefined when the latest prompt (or an older event) doesn't
+ * record it.
  */
-export function latestPromptModel(envelopes: readonly TimelineEnvelope[]): string | undefined {
+export function latestPromptSelection(envelopes: readonly TimelineEnvelope[]): {
+  model?: string;
+  effort?: string;
+} {
   let latestSequence = -Infinity;
-  let model: string | undefined;
+  let latest: { model?: string; effort?: string } = {};
   for (const { event, timelineSequence } of envelopes) {
     if (event.type !== "user_message" || timelineSequence < latestSequence) continue;
     latestSequence = timelineSequence;
-    model = typeof event.model === "string" ? event.model : undefined;
+    latest = {
+      model: typeof event.model === "string" ? event.model : undefined,
+      effort: typeof event.reasoningEffort === "string" ? event.reasoningEffort : undefined,
+    };
   }
-  return model;
+  return latest;
 }

@@ -28,6 +28,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useActionSheet, type SheetAction } from "@/components/action-sheet";
 import { BoardViewer } from "@/components/board-viewer";
 import { CanvasCard } from "@/components/canvas-card";
+import { EffortPicker } from "@/components/effort-picker";
 import { Icon } from "@/components/icons";
 import { AttachmentStrip, SentImage, useImageAttachments } from "@/components/image-attachments";
 import { Markdown } from "@/components/markdown";
@@ -49,14 +50,20 @@ import {
   SkeletonRows,
   StatusDot,
 } from "@/components/ui";
-import type { SessionDiffFile, SessionSnapshot } from "@/lib/api-types";
+import type { ModelReasoning, SessionDiffFile, SessionSnapshot } from "@/lib/api-types";
 import { ApiError } from "@/lib/api";
 import { ATTACHMENT_ONLY_MESSAGE } from "@/lib/attachments";
 import { useApi } from "@/lib/auth";
-import { HARNESS_LABELS, modelDisplayName, sessionTitle, STATUS_LABELS } from "@/lib/format";
+import {
+  effortLabel,
+  HARNESS_LABELS,
+  modelDisplayName,
+  sessionTitle,
+  STATUS_LABELS,
+} from "@/lib/format";
 import { haptics } from "@/lib/haptics";
 import { useKeyboardHeight } from "@/lib/keyboard";
-import { latestPromptModel, sessionModelChoices } from "@/lib/models";
+import { latestPromptSelection, resolveEffort, sessionModelChoices } from "@/lib/models";
 import {
   diffSummary,
   isWorking,
@@ -84,11 +91,17 @@ const SANDBOX_STARTING = ["pending", "spawning", "connecting", "warming"];
 const CHILD_RESULT_OUTCOMES = { completed: "Finished", failed: "Failed", stopped: "Stopped" };
 
 /**
- * The model picked here for each session's next prompts. The control plane records the model on a
+ * The model and effort picked here for each session's next prompts. The control plane records them on a
  * prompt only once it runs, so a pick is kept for the life of the app: a prompt queued behind a
  * running one still goes to it, and so does the next.
  */
-const chosenModels = new Map<string, string>();
+const choices = new Map<string, ModelChoice>();
+
+interface ModelChoice {
+  model: string;
+  /** Undefined for a model without reasoning efforts. */
+  effort: string | undefined;
+}
 
 /** A child session's result in its parent: one compact line that opens to the full message. */
 function ChildResultBubble({
@@ -457,11 +470,14 @@ function SessionMeta({
   snapshot,
   working,
   model,
+  effort,
 }: {
   snapshot: SessionSnapshot;
   working: boolean;
   /** The model the next prompt goes to. */
   model: string | undefined;
+  /** The reasoning effort it runs at. */
+  effort: string | undefined;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -476,6 +492,7 @@ function SessionMeta({
   const details = [
     HARNESS_LABELS[session.harness] ?? session.harness,
     modelDisplayName(model),
+    effort ? effortLabel(effort) : null,
     session.totalCost ? `$${session.totalCost.toFixed(2)}` : null,
   ].filter(Boolean);
   return (
@@ -530,7 +547,8 @@ export default function SessionScreen() {
   const [viewingAttachment, setViewingAttachment] = useState<SentAttachment | null>(null);
   const [viewingBoardId, setViewingBoardId] = useState<string | null>(null);
   const [enabledModels, setEnabledModels] = useState<string[] | null>(null);
-  const [chosenModel, setChosenModel] = useState<string | null>(() => chosenModels.get(id) ?? null);
+  const [modelReasoning, setModelReasoning] = useState<ModelReasoning>({});
+  const [choice, setChoice] = useState<ModelChoice | null>(() => choices.get(id) ?? null);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   // Whether the keyboard was up when the model picker opened, so it comes back after.
@@ -581,7 +599,9 @@ export default function SessionScreen() {
     let cancelled = false;
     api.getModelPreferences().then(
       (preferences) => {
-        if (!cancelled) setEnabledModels(preferences.enabledModels);
+        if (cancelled) return;
+        setEnabledModels(preferences.enabledModels);
+        setModelReasoning(preferences.modelReasoning ?? {});
       },
       // Without the list, the session's own model is still offered.
       () => {
@@ -593,13 +613,23 @@ export default function SessionScreen() {
     };
   }, [api]);
 
-  // The model the session runs on now: its latest prompt's, or its own until a prompt says.
-  const currentModel = useMemo(
-    () => latestPromptModel(data?.timeline.events ?? []) ?? session?.model,
-    [data?.timeline.events, session?.model]
+  // What the session runs on now: its latest prompt's model and effort, or its own until one says.
+  const latestPrompt = useMemo(
+    () => latestPromptSelection(data?.timeline.events ?? []),
+    [data?.timeline.events]
   );
-  // The model the next prompt goes to: the one picked here, or the one the session runs on.
-  const model = chosenModel ?? currentModel;
+  const currentModel = latestPrompt.model ?? session?.model;
+  const reasoningOf = (value: string | undefined) =>
+    session && value ? modelReasoning[session.harness]?.[value] : undefined;
+  const currentEffort = resolveEffort(
+    reasoningOf(currentModel),
+    latestPrompt.effort,
+    session?.reasoningEffort
+  );
+  // What the next prompt goes to: the choice made here, or what the session runs on.
+  const model = choice?.model ?? currentModel;
+  const reasoning = reasoningOf(model);
+  const effort = choice ? choice.effort : currentEffort;
   const modelChoices = useMemo(
     () =>
       session
@@ -608,13 +638,21 @@ export default function SessionScreen() {
     [session, enabledModels, currentModel]
   );
 
+  const choose = (next: ModelChoice) => {
+    // Picking what the session runs on clears the pick, so prompts follow the session again.
+    const override = next.model === currentModel && next.effort === currentEffort ? null : next;
+    if (override) choices.set(id, override);
+    else choices.delete(id);
+    setChoice(override);
+  };
+
+  /** The sheet stays open for a model with efforts, to set one; otherwise the choice is made. */
   const chooseModel = (next: string) => {
-    // Picking the model the session runs on clears the pick, so prompts follow the session again.
-    const override = next === currentModel ? null : next;
-    if (override) chosenModels.set(id, override);
-    else chosenModels.delete(id);
-    setChosenModel(override);
-    setModelPickerOpen(false);
+    const config = reasoningOf(next);
+    if (next !== model) {
+      choose({ model: next, effort: next === currentModel ? currentEffort : config?.default });
+    }
+    if (!config || config.efforts.length < 2) setModelPickerOpen(false);
   };
 
   const openModelPicker = () => {
@@ -742,6 +780,7 @@ export default function SessionScreen() {
       await api.sendPrompt(session.id, text || ATTACHMENT_ONLY_MESSAGE, {
         attachments: uploaded,
         model,
+        reasoningEffort: effort,
       });
       setDraft("");
       attachments.clear();
@@ -760,7 +799,7 @@ export default function SessionScreen() {
   const answerQuestion = async (text: string): Promise<string | null> => {
     if (!session) return "The session isn't loaded yet.";
     try {
-      await api.sendPrompt(session.id, text, { model });
+      await api.sendPrompt(session.id, text, { model, reasoningEffort: effort });
       haptics.success();
       atBottom.current = true;
       await refresh();
@@ -847,7 +886,7 @@ export default function SessionScreen() {
   return (
     <View style={[styles.screen, { paddingBottom: keyboardHeight }]}>
       <View style={styles.header}>
-        <SessionMeta snapshot={data} working={working} model={model} />
+        <SessionMeta snapshot={data} working={working} model={model} effort={effort} />
         <SubagentStrip sessionId={session.id} subagents={subagents} childSessions={children} />
         <Segmented<Tab>
           value={tab}
@@ -1012,9 +1051,9 @@ export default function SessionScreen() {
             <ChipRow style={styles.quickActions}>
               <Chip
                 icon="cpu"
-                label={modelDisplayName(model).replace(/^Claude /, "")}
+                label={`${modelDisplayName(model).replace(/^Claude /, "")}${effort ? ` · ${effortLabel(effort)}` : ""}`}
                 selected={model !== session.model}
-                accessibilityLabel={`Model: ${modelDisplayName(model)}. Change the model for your next messages`}
+                accessibilityLabel={`Model: ${modelDisplayName(model)}${effort ? `, ${effortLabel(effort)} effort` : ""}. Change the model or effort for your next messages`}
                 onPress={openModelPicker}
               />
               {fileCount ? (
@@ -1118,23 +1157,30 @@ export default function SessionScreen() {
           if (refocus.current) inputRef.current?.focus();
         }}
         footer={
-          <SheetNote>
-            {`Your next messages in this session go to the model picked here. ${
-              HARNESS_LABELS[session.harness] ?? session.harness
-            } keeps the conversation so far.`}
-          </SheetNote>
+          <>
+            <EffortPicker
+              config={reasoning}
+              value={effort}
+              onChange={(next) => model && choose({ model, effort: next })}
+            />
+            <SheetNote>
+              {`Your next messages in this session go to the model picked here. ${
+                HARNESS_LABELS[session.harness] ?? session.harness
+              } keeps the conversation so far.`}
+            </SheetNote>
+          </>
         }
       >
         <ScrollView>
           <SheetSection title={HARNESS_LABELS[session.harness] ?? session.harness} />
-          {modelChoices.map((choice) => (
+          {modelChoices.map((option) => (
             <PickerRow
-              key={choice}
-              label={modelDisplayName(choice)}
-              detail={choice === session.model ? "The session's model" : null}
+              key={option}
+              label={modelDisplayName(option)}
+              detail={option === session.model ? "The session's model" : null}
               icon="cpu"
-              selected={choice === model}
-              onPress={() => chooseModel(choice)}
+              selected={option === model}
+              onPress={() => chooseModel(option)}
             />
           ))}
         </ScrollView>
