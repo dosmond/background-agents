@@ -42,7 +42,23 @@ describe("createAutomationInput", () => {
     expect(input).not.toHaveProperty("repositories");
   });
 
+  it("builds a webhook automation without schedule fields", () => {
+    const input = createAutomationInput(
+      { name: "Triage", webhook: true, repo: "acme/api" },
+      "Triage the report",
+      OPTIONS
+    );
+    expect(input).toMatchObject({
+      triggerType: "webhook",
+      repositories: [{ repoOwner: "acme", repoName: "api" }],
+    });
+    expect(input).not.toHaveProperty("scheduleTz");
+    expect(input).not.toHaveProperty("scheduleCron");
+  });
+
   it.each([
+    [{ name: "x", webhook: true, cron: "0 9 * * *" }, "Do it", "exactly one of --cron"],
+    [{ name: "x", webhook: true, tz: "UTC" }, "Do it", "--tz only applies"],
     [{ cron: "0 9 * * *" }, "Do it", "--name"],
     [{ name: "x", cron: "0 9 * * *" }, "  ", "instructions"],
     [{ name: "x" }, "Do it", "exactly one of --cron"],
