@@ -84,14 +84,15 @@ export interface Automation {
   repositories: { repoOwner: string; repoName: string; baseBranch: string | null }[];
 }
 
-/** A scheduled automation, as `POST /automations` takes it (a subset of its fields). */
+/** A scheduled or webhook automation, as `POST /automations` takes it (a subset of its fields). */
 export interface CreateAutomationInput {
   name: string;
   instructions: string;
-  triggerType: "schedule";
+  triggerType: "schedule" | "webhook";
   scheduleCron?: string;
   scheduleOnceAt?: number;
-  scheduleTz: string;
+  /** Schedules only; the server refuses it on a webhook. */
+  scheduleTz?: string;
   harness?: string;
   model?: string;
   repositories?: { repoOwner: string; repoName: string; baseBranch?: string }[];
@@ -200,7 +201,13 @@ export function createApi(connection: ApiConnection, fetcher: typeof fetch = fet
       return json<{ automation: Automation }>("GET", `/automations/${id(automationId)}`);
     },
     createAutomation(input: CreateAutomationInput) {
-      return json<{ automation: Automation; warning?: string }>("POST", "/automations", input);
+      return json<{
+        automation: Automation;
+        warning?: string;
+        /** Webhook automations only. The key is never sent again. */
+        webhookUrl?: string;
+        webhookApiKey?: string;
+      }>("POST", "/automations", input);
     },
     /** Runs the automation now, outside its schedule. */
     triggerAutomation(automationId: string) {

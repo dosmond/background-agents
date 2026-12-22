@@ -97,6 +97,7 @@ danstack login                      # signs in through your browser (uses this a
 danstack login --remote             # or approve on your phone, then: danstack login --code <code>
 danstack new --repo owner/name -m "Fix the flaky login test" --wait
 danstack new --repo owner/name --local -f brief.md   # run on this computer
+danstack automations create --webhook --name "Triage" --repo owner/name -f triage.md   # prints its URL and key
 danstack list
 danstack show <id>                  # status and transcript
 danstack send <id> -m "Also update the docs" --wait

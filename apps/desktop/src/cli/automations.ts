@@ -1,5 +1,5 @@
 /**
- * `danstack automations`: turning flags into a scheduled automation, and printing automations.
+ * `danstack automations`: turning flags into an automation, and printing automations.
  * Kept apart from main.ts so it can be tested without a server.
  */
 import type { Automation, CreateAutomationInput } from "./api";
@@ -10,6 +10,7 @@ export interface CreateAutomationFlags {
   cron?: string;
   at?: string;
   tz?: string;
+  webhook?: boolean;
   repo?: string;
   branch?: string;
   model?: string;
@@ -17,9 +18,9 @@ export interface CreateAutomationFlags {
 }
 
 /**
- * The request for a scheduled automation: recurring with `--cron`, or once with `--at`. Throws
- * with a message naming the flag when the flags don't describe one. The time zone defaults to
- * this computer's, so `--cron "0 9 * * *"` means 9 am here.
+ * The request for an automation: recurring with `--cron`, once with `--at`, or started by an HTTP
+ * POST with `--webhook`. Throws with a message naming the flag when the flags don't describe one.
+ * The time zone defaults to this computer's, so `--cron "0 9 * * *"` means 9 am here.
  */
 export function createAutomationInput(
   flags: CreateAutomationFlags,
@@ -31,8 +32,14 @@ export function createAutomationInput(
   if (!instructions.trim()) {
     throw new Error("Give the instructions with -m, -f, or on stdin.");
   }
-  if ((flags.cron === undefined) === (flags.at === undefined)) {
-    throw new Error('Give exactly one of --cron "<expression>" (recurring) or --at <time> (once).');
+  const triggers = [flags.cron !== undefined, flags.at !== undefined, flags.webhook === true];
+  if (triggers.filter(Boolean).length !== 1) {
+    throw new Error(
+      'Give exactly one of --cron "<expression>" (recurring), --at <time> (once) or --webhook.'
+    );
+  }
+  if (flags.webhook && flags.tz !== undefined) {
+    throw new Error("--tz only applies to --cron and --at.");
   }
   if (flags.branch !== undefined && flags.repo === undefined) {
     throw new Error("--branch needs --repo.");
@@ -41,8 +48,9 @@ export function createAutomationInput(
   const input: CreateAutomationInput = {
     name,
     instructions: instructions.trim(),
-    triggerType: "schedule",
-    scheduleTz: flags.tz ?? options.localTimeZone,
+    ...(flags.webhook
+      ? { triggerType: "webhook" as const }
+      : { triggerType: "schedule" as const, scheduleTz: flags.tz ?? options.localTimeZone }),
     harness: flags.harness ?? defaultHarness(flags.model),
     model: flags.model,
   };
@@ -54,8 +62,8 @@ export function createAutomationInput(
       );
     }
     input.scheduleCron = cron;
-  } else {
-    const at = Date.parse(flags.at as string);
+  } else if (flags.at !== undefined) {
+    const at = Date.parse(flags.at);
     if (Number.isNaN(at)) {
       throw new Error(`--at takes a date and time such as 2026-12-14T09:00, got "${flags.at}".`);
     }

@@ -72,12 +72,13 @@ Usage:
   danstack open <id>                               Open the session in the browser
   danstack automations [list]                      List automations
   danstack automations show <id>                   An automation's schedule and instructions
-  danstack automations create --name <n> (--cron "<expr>" | --at <time>)
+  danstack automations create --name <n> (--cron "<expr>" | --at <time> | --webhook)
                [--tz <zone>] [--repo <owner/name>] [--branch <b>] [--model <m>]
                [--harness <h>] [-m <text> | -f <file> | stdin]
-                                                   Create a scheduled automation; -m/-f/stdin
-                                                   are its instructions. --tz defaults to this
-                                                   computer's time zone
+                                                   Create an automation; -m/-f/stdin are its
+                                                   instructions. --tz defaults to this computer's
+                                                   time zone. --webhook prints the URL to POST to
+                                                   and its API key, which is shown only once
   danstack automations run <id>                    Run an automation now
   danstack settings sandbox [--cpu <cores>] [--memory <MiB>]
                [--cpu-limit <cores>] [--memory-limit <MiB>]
@@ -285,13 +286,16 @@ async function automationsCommand(
         } catch (error) {
           throw new UsageError(error instanceof Error ? error.message : String(error));
         }
-        const { automation, warning } = await api.createAutomation(input);
+        const { automation, warning, webhookUrl, webhookApiKey } =
+          await api.createAutomation(input);
         const url = automationUrl(credentials.webOrigin, automation.id);
         if (json) {
-          printJson({ automation, url, warning });
+          printJson({ automation, url, warning, webhookUrl, webhookApiKey });
           return;
         }
         out(`${automation.id}\n${url}`);
+        if (webhookUrl) out(`Webhook URL: ${webhookUrl}`);
+        if (webhookApiKey) out(`API key (shown only once): ${webhookApiKey}`);
         if (warning) err(warning);
         return;
       }
@@ -350,6 +354,7 @@ async function run(argv: string[]): Promise<void> {
         cron: { type: "string" },
         at: { type: "string" },
         tz: { type: "string" },
+        webhook: { type: "boolean" },
         local: { type: "boolean" },
         message: { type: "string", short: "m" },
         file: { type: "string", short: "f" },
