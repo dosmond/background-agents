@@ -48,8 +48,8 @@ def parse_harness_id(value: object) -> HarnessId:
         raise ValueError(f"Unsupported harness: {value!r}") from error
 
 
-# Runtime-neutral bridge event dict (``token``, ``tool_call``, ``step_start``,
-# ``step_finish``, ``context_compacted``, ``session_title``, ``error``,
+# Runtime-neutral bridge event dict (``token``, ``reasoning``, ``tool_call``,
+# ``step_start``, ``step_finish``, ``context_compacted``, ``session_title``, ``error``,
 # ``warning``, ``subagent``). Never ``execution_complete``.
 BridgeEvent = dict[str, Any]
 EventSink = Callable[[BridgeEvent], Awaitable[None]]

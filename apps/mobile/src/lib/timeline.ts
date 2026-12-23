@@ -31,6 +31,8 @@ export type TimelineItem =
       timestamp: number;
     }
   | { kind: "assistant"; key: string; text: string; timestamp: number }
+  /** What the agent was thinking, one item per thinking block. */
+  | { kind: "thought"; key: string; text: string; timestamp: number }
   | {
       kind: "tool";
       key: string;
@@ -141,7 +143,7 @@ function messageAttachments(value: unknown): { attachmentId: string; name: strin
 /**
  * Fold a session's timeline into display rows.
  *
- * - `token` events carry the cumulative text of one message part, so only the latest per
+ * - `token` and `reasoning` events carry the cumulative text of one message part, so only the latest per
  *   (message, part) is kept, at the position its first event had.
  * - `tool_call` events repeat per call as its status changes; the latest wins, in place.
  * - Lifecycle chatter (heartbeats, boot steps, step markers) is dropped.
@@ -208,6 +210,17 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
         upsert({
           kind: "assistant",
           key: `text:${String(e.messageId)}:${String(e.partId ?? "")}`,
+          text,
+          timestamp,
+        });
+        break;
+      }
+      case "reasoning": {
+        const text = String(e.content ?? "").trim();
+        if (!text) break;
+        upsert({
+          kind: "thought",
+          key: `thought:${String(e.messageId)}:${String(e.partId)}`,
           text,
           timestamp,
         });
@@ -344,11 +357,15 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
 
 export type ToolItem = Extract<TimelineItem, { kind: "tool" }>;
 
-/** A turn's tool calls, folded into one line of the thread. */
+export type ThoughtItem = Extract<TimelineItem, { kind: "thought" }>;
+
+/** A turn's work, folded into one line of the thread. */
 export interface WorkRow {
   kind: "work";
   key: string;
   tools: ToolItem[];
+  /** What the row lists when opened: the calls, and once the turn is over, its thoughts. */
+  steps: (ToolItem | ThoughtItem)[];
   /** The agent is still working on this turn. */
   running: boolean;
   /** The call in progress, while the turn runs. */
@@ -374,13 +391,16 @@ export function latestUserMessageId(items: readonly TimelineItem[]): string | nu
 export type ThreadRow = Exclude<TimelineItem, { kind: "tool" | "turn_end" }> | WorkRow;
 
 /**
- * Fold each turn's tool calls into one `work` row, leaving everything else (prompts, assistant
+ * Fold each turn's tool calls and thoughts into one `work` row, leaving everything else (prompts, assistant
  * text, errors, notices, media) in place and fully visible.
  *
  * A turn runs from one prompt to the next, like the web app's work groups
  * (`buildSessionTimelineItems` in `packages/web/src/lib/timeline-items.ts`): its duration runs
  * from the prompt to the `execution_complete` with the prompt's message id. Unlike the web app,
  * assistant text between tool calls stays in the thread; only the tool calls fold.
+ *
+ * Thoughts fold only once the turn is over. While it runs they stay in the thread, so it reads as
+ * an account of what the agent is doing.
  *
  * A finished turn's row sits where its first call was. The last turn, while `working` and not yet
  * complete, is running: its row sits where its latest call is, so the live activity stays near the
@@ -405,22 +425,29 @@ export function buildThread(
         item.kind === "turn_end" && (!prompt || item.messageId === prompt.messageId)
     );
     const running = working && !end && turnIndex === turns.length - 1;
-    const anchor = running ? tools[tools.length - 1] : tools[0];
+    const steps = running
+      ? tools
+      : turn.filter(
+          (item): item is ToolItem | ThoughtItem => item.kind === "tool" || item.kind === "thought"
+        );
+    const anchor = running ? tools[tools.length - 1] : (tools[0] ?? steps[0]);
     const work: WorkRow | undefined = anchor && {
       kind: "work",
-      key: `work:${tools[0].key}`,
+      key: `work:${(tools[0] ?? anchor).key}`,
       tools,
+      steps,
       running,
       current: running ? [...tools].reverse().find((tool) => tool.status === "running") : undefined,
       finished: tools.filter((tool) => tool.status !== "running").length,
       failed: tools.filter((tool) => tool.status === "error").length,
       durationMs: end && prompt ? Math.max(0, end.timestamp - prompt.timestamp) * 1000 : undefined,
-      timestamp: tools[0].timestamp,
+      timestamp: (tools[0] ?? anchor).timestamp,
     };
 
     for (const item of turn) {
       if (item === anchor && work) rows.push(work);
-      else if (item.kind !== "tool" && item.kind !== "turn_end") rows.push(item);
+      else if (item.kind === "tool" || item.kind === "turn_end") continue;
+      else if (item.kind !== "thought" || running) rows.push(item);
     }
   });
   return rows;
@@ -428,9 +455,14 @@ export function buildThread(
 
 /**
  * A finished turn's marker: "Worked for 2m 10s · 14 tools", or "Ran 14 tools" when the turn's
- * length is unknown.
+ * length is unknown. A turn that called no tools "Thought for 8s".
  */
 export function workSummary(row: WorkRow): string {
+  if (row.tools.length === 0) {
+    return row.durationMs === undefined
+      ? "Thought"
+      : `Thought for ${formatDuration(row.durationMs)}`;
+  }
   const tools = `${row.tools.length} ${row.tools.length === 1 ? "tool" : "tools"}`;
   return row.durationMs === undefined
     ? `Ran ${tools}`

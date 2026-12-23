@@ -251,6 +251,8 @@ function shape(rows: ThreadRow[]): string[] {
         return `user:${row.content}`;
       case "assistant":
         return `text:${row.text}`;
+      case "thought":
+        return `thought:${row.text}`;
       case "work":
         return `work:${row.tools.length}${row.running ? ":running" : ""}`;
       default:
@@ -332,6 +334,49 @@ describe("buildThread", () => {
     expect(row.current).toMatchObject({ name: "Bash", label: "npm test" });
     // The key stays put when the turn finishes, so an expanded row stays expanded.
     expect(row.key).toBe("work:tool:c1");
+  });
+
+  it("keeps thoughts in the thread while the turn runs, then folds them in order", () => {
+    const turn = [
+      at(100, { type: "user_message", messageId: "m1", content: "Go" }),
+      at(101, { type: "reasoning", messageId: "m1", partId: "r1", content: "I'm reading" }),
+      at(102, { type: "reasoning", messageId: "m1", partId: "r1", content: "I'm reading a.ts." }),
+      tool(103, "m1", "c1", { tool: "Read", args: { filePath: "a.ts" }, status: "completed" }),
+      at(104, { type: "reasoning", messageId: "m1", partId: "r2", content: "Now the tests." }),
+    ];
+    const running = buildThread(buildTimeline(turn), { working: true });
+    expect(shape(running)).toEqual([
+      "user:Go",
+      "thought:I'm reading a.ts.",
+      "work:1:running",
+      "thought:Now the tests.",
+    ]);
+
+    const finished = buildThread(
+      buildTimeline([
+        ...turn,
+        at(109, { type: "token", messageId: "m1", partId: "p1", content: "Done." }),
+        at(110, { type: "execution_complete", messageId: "m1", success: true }),
+      ]),
+      { working: false }
+    );
+    expect(shape(finished)).toEqual(["user:Go", "work:1", "text:Done."]);
+    expect(work(finished).steps.map((step) => step.kind)).toEqual(["thought", "tool", "thought"]);
+    expect(work(finished).key).toBe(work(running).key);
+  });
+
+  it("folds the thoughts of a finished turn that called no tools", () => {
+    const rows = buildThread(
+      buildTimeline([
+        at(100, { type: "user_message", messageId: "m1", content: "Why?" }),
+        at(101, { type: "reasoning", messageId: "m1", partId: "r1", content: "Considering." }),
+        at(107, { type: "token", messageId: "m1", partId: "p1", content: "Because." }),
+        at(108, { type: "execution_complete", messageId: "m1", success: true }),
+      ]),
+      { working: false }
+    );
+    expect(shape(rows)).toEqual(["user:Why?", "work:0", "text:Because."]);
+    expect(workSummary(work(rows))).toBe("Thought for 8s");
   });
 
   it("treats an unfinished turn as done once the agent has stopped", () => {

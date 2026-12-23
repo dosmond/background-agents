@@ -2,6 +2,7 @@ import { useState } from "react";
 import { LayoutAnimation, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Icon } from "@/components/icons";
+import { Markdown } from "@/components/markdown";
 import { InlineSpinner, Mono, StatusDot } from "@/components/ui";
 import { haptics } from "@/lib/haptics";
 import { radius, spacing, type } from "@/lib/theme";
@@ -56,8 +57,9 @@ export function ToolCallRow({ tool }: { tool: ToolItem }) {
 }
 
 /**
- * A turn's tool calls as one line: "Ran 14 tools · 2m 10s" once finished, or the call in progress
- * and a count of finished ones while it runs. Tap to list every call.
+ * A turn's work as one line: "Ran 14 tools · 2m 10s" once finished, or the call in progress and a
+ * count of finished ones while it runs. Tap to list every call, with the agent's thoughts between
+ * them.
  */
 export function WorkRowView({ row }: { row: WorkRow }) {
   const colors = useColors();
@@ -74,7 +76,7 @@ export function WorkRowView({ row }: { row: WorkRow }) {
         style={({ pressed }) => [styles.workHeader, pressed && styles.workHeaderPressed]}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityHint={open ? "Hides the tool calls" : "Lists the tool calls"}
+        accessibilityHint={open ? "Hides the steps" : "Lists the steps"}
       >
         {row.running ? (
           <>
@@ -110,9 +112,15 @@ export function WorkRowView({ row }: { row: WorkRow }) {
       </Pressable>
       {open ? (
         <View style={styles.workList}>
-          {row.tools.map((tool) => (
-            <ToolCallRow key={tool.key} tool={tool} />
-          ))}
+          {row.steps.map((step) =>
+            step.kind === "tool" ? (
+              <ToolCallRow key={step.key} tool={step} />
+            ) : (
+              <View key={step.key} style={styles.thought}>
+                <Markdown text={step.text} muted />
+              </View>
+            )
+          )}
         </View>
       ) : null}
     </View>
@@ -143,6 +151,7 @@ const useStyles = makeStyles((colors) =>
       gap: 2,
       marginBottom: spacing.xs,
     },
+    thought: { paddingVertical: 6 },
     toolCall: { paddingVertical: 6, gap: spacing.xs },
     toolHeader: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
     toolName: { ...type.caption, color: colors.textMuted, fontWeight: "600" },

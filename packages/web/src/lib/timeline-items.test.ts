@@ -110,3 +110,61 @@ describe("canvas cards in the timeline", () => {
     expect(card).toBeGreaterThan(reply);
   });
 });
+
+describe("the agent's thinking and text between tool calls", () => {
+  const base = { messageId: "message-1", sandboxId: "sandbox-1" };
+  const prompt: SandboxEvent = {
+    type: "user_message",
+    content: "Fix it",
+    messageId: "message-1",
+    timestamp: 100,
+  };
+  const thought = (partId: string, content: string, timestamp: number): SandboxEvent => ({
+    ...base,
+    type: "reasoning",
+    partId,
+    content,
+    timestamp,
+  });
+  const text = (partId: string, content: string, timestamp: number): SandboxEvent => ({
+    ...base,
+    type: "token",
+    partId,
+    content,
+    timestamp,
+  });
+  const turn = [
+    prompt,
+    thought("r1", "Reading", 101),
+    readFile("c1"),
+    thought("r1", "Reading the config.", 106),
+    text("t1", "Found it.", 107),
+    readFile("c2"),
+    text("t2", "Fixed.", 109),
+  ];
+  const labels = (events: SandboxEvent[]) =>
+    buildSessionTimelineItems(events).map((item) =>
+      item.type === "single" && (item.event.type === "token" || item.event.type === "reasoning")
+        ? item.event.content
+        : item.type
+    );
+
+  it("shows each part's latest text where it began while the turn runs", () => {
+    expect(labels(turn)).toEqual([
+      "single",
+      "Reading the config.",
+      "tool_group",
+      "Found it.",
+      "tool_group",
+      "Fixed.",
+    ]);
+  });
+
+  it("folds everything before the final reply once the turn completes", () => {
+    const items = labels([
+      ...turn,
+      { ...base, type: "execution_complete", success: true, timestamp: 110 },
+    ]);
+    expect(items).toEqual(["single", "work_group", "Fixed.", "single"]);
+  });
+});

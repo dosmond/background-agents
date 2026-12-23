@@ -23,6 +23,7 @@ export function timelineEventFindText(event: SandboxEvent): string {
   switch (event.type) {
     case "user_message":
     case "token":
+    case "reasoning":
       return event.content;
     case "tool_result":
     case "error":

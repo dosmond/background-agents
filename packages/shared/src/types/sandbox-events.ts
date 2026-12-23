@@ -165,6 +165,13 @@ const nonArtifactSandboxEventSchemas = [
     content: z.string(),
     partId: z.string().min(1).optional(),
   }),
+  // The agent's thinking, one part per thinking block. `content` is the part's whole text so far,
+  // so the latest per (messageId, partId) supersedes the rest. Not part of the agent's reply.
+  messageSandboxEventBaseSchema.extend({
+    type: z.literal("reasoning"),
+    content: z.string(),
+    partId: z.string().min(1),
+  }),
   messageSandboxEventBaseSchema.extend({
     type: z.literal("tool_call"),
     tool: z.string(),

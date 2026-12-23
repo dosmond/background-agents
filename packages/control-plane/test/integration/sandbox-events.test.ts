@@ -105,6 +105,36 @@ describe("POST /internal/sandbox-event", () => {
     expect(tokenEvents.length).toBeGreaterThanOrEqual(1);
   });
 
+  it("keeps one row per thinking block, where the block began", async () => {
+    const { stub } = await initSession();
+    const send = (event: Record<string, unknown>) =>
+      stub.fetch("http://internal/internal/sandbox-event", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messageId: "msg-1",
+          sandboxId: "sb-1",
+          timestamp: Date.now() / 1000,
+          ...event,
+        }),
+      });
+
+    await send({ type: "reasoning", partId: "r1", content: "Reading" });
+    await send({ type: "tool_call", tool: "Read", args: {}, callId: "c1", status: "running" });
+    await send({ type: "reasoning", partId: "r1", content: "Reading the config." });
+    await send({ type: "reasoning", partId: "r2", content: "Now the tests." });
+
+    const rows = await queryDO<{ type: string; data: string }>(
+      stub,
+      "SELECT type, data FROM events WHERE message_id = 'msg-1' ORDER BY timeline_sequence"
+    );
+    expect(rows.map((row) => [row.type, JSON.parse(row.data).content])).toEqual([
+      ["reasoning", "Reading the config."],
+      ["tool_call", undefined],
+      ["reasoning", "Now the tests."],
+    ]);
+  });
+
   it("stores tool_call with messageId", async () => {
     const { stub } = await initSession();
 

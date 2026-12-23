@@ -271,6 +271,8 @@ function TimelineRow({
       );
     case "assistant":
       return <Markdown text={item.text} />;
+    case "thought":
+      return <Markdown text={item.text} muted />;
     case "work":
       return <WorkRowView row={item} />;
     case "error":

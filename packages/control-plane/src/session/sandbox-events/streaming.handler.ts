@@ -10,7 +10,7 @@ import { persistSandboxEvent, type SandboxEventContext } from "./context";
 
 /**
  * Streaming/timeline family: the high-frequency events that narrate an
- * execution (tokens, steps, tool activity, subagents, compaction). Every event here is
+ * execution (tokens, reasoning, steps, tool activity, subagents, compaction). Every event here is
  * broadcast to clients; the ones with a durable representation also record
  * to the timeline (steps renew activity, accumulate cost, and persist usage). Nothing
  * here transitions session state; a step whose turn has already ended
@@ -33,6 +33,17 @@ export class SandboxStreamingEventHandler {
   handleToken(event: Extract<SandboxEvent, { type: "token" }>, context: SandboxEventContext): void {
     if (context.messageId) {
       this.eventRepository.upsertTokenEvent(context.messageId, event, context.now);
+    }
+    this.messenger.broadcast({ type: "sandbox_event", event });
+  }
+
+  handleReasoning(
+    event: Extract<SandboxEvent, { type: "reasoning" }>,
+    context: SandboxEventContext
+  ): void {
+    this.updateLastActivity(context.now);
+    if (context.messageId) {
+      this.eventRepository.upsertReasoningEvent(context.messageId, event, context.now);
     }
     this.messenger.broadcast({ type: "sandbox_event", event });
   }
