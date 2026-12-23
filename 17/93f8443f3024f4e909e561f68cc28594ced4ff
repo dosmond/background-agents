@@ -1,0 +1,26 @@
+packages/shared/src/types/personal-access-tokens.test.ts
+  s_593b6662c1599f::t_d001d27610bc2c 60
+packages/shared/src/rbac.test.ts
+  s_593b6662c1599f::t_d96ff6202ae821 67,178-190
+  s_593b6662c1599f::t_2ebbef85a1a0d7 191
+packages/shared/src/types/personal-access-tokens.ts
+  s_593b6662c1599f::t_d001d27610bc2c 64
+packages/shared/src/rbac.ts
+  s_593b6662c1599f::t_d001d27610bc2c 51,182-191,195,207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1793f8443f3024f4e909e561f68cc28594ced4ff",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

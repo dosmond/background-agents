@@ -1,0 +1,143 @@
+packages/web/src/components/session-header.tsx
+  s_e4d5f89ffa49bf::t_f785efeae25b18 12,144-145,170,321-334
+packages/web/src/lib/timeline-items.test.ts
+  s_e4d5f89ffa49bf::t_302d6938df55a7 1-112
+packages/shared/src/canvas/frame.test.ts
+  s_e4d5f89ffa49bf::t_2a6ff260bbbba8 2,4-10,107-144
+  s_e4d5f89ffa49bf::t_b30c04d500752d 3,92-106
+packages/web/src/app/api/sessions/[id]/canvas/boards/[boardId]/undo/route.test.ts
+  s_e4d5f89ffa49bf::t_fa24fa0ab6e3dd 1-51
+  s_e4d5f89ffa49bf::t_2a6a43d1e1f58d 52-54
+packages/web/src/lib/session-socket/swr-revalidation.ts
+  s_e4d5f89ffa49bf::t_71c2064e73c55e 45-47,51
+packages/web/src/components/canvas/canvas.css
+  s_e4d5f89ffa49bf::t_350828b9af33e8 1-81,84-100
+  s_e4d5f89ffa49bf::t_d5abf2625066a6 82-83
+packages/web/src/components/canvas/canvas-board-event.tsx
+  s_e4d5f89ffa49bf::t_01636f04027095 1-57
+packages/web/src/app/(app)/(sidebar)/session/[id]/page.tsx
+  s_e4d5f89ffa49bf::t_f785efeae25b18 49-53,352-390,432-445,584-586,685-691,771-775
+  s_e4d5f89ffa49bf::t_b6321e62b953e2 776-779
+packages/web/src/hooks/use-session-canvas-pane.test.tsx
+  s_e4d5f89ffa49bf::t_302d6938df55a7 1-55
+docs/plans/design-canvas.md
+  s_e4d5f89ffa49bf::t_f7cc9768727ac6 123-125
+packages/sandbox-runtime/src/sandbox_runtime/harness/tools.py
+  s_e4d5f89ffa49bf::t_7448c2ed238220 436
+  s_e4d5f89ffa49bf::t_a899983ad1cdb8 435
+docs/verification/authenticated-preview.md
+  s_e4d5f89ffa49bf::t_a8926831133fe4 54,56
+  s_e4d5f89ffa49bf::t_612c360f135984 55
+packages/web/src/lib/session-socket/swr-revalidation.test.ts
+  s_e4d5f89ffa49bf::t_71c2064e73c55e 1-24
+packages/web/src/app/api/sessions/[id]/canvas/route.ts
+  s_e4d5f89ffa49bf::t_f4f8023f23ad58 1-11
+packages/web/src/components/canvas/session-canvas-pane.tsx
+  s_e4d5f89ffa49bf::t_1287250cc20ca8 1-131
+packages/web/src/app/api/sessions/[id]/canvas/route.test.ts
+  s_e4d5f89ffa49bf::t_fa24fa0ab6e3dd 1-51
+packages/web/src/components/canvas/board-frame.tsx
+  s_e4d5f89ffa49bf::t_d3c6049fc9f1fc 1-165
+packages/web/src/components/ui/icons.tsx
+  s_e4d5f89ffa49bf::t_b7764419000c7e 989-1091
+packages/web/src/components/canvas/board-detail.test.ts
+  s_e4d5f89ffa49bf::t_d2762b342784ee 1-55
+packages/web/src/app/api/sessions/[id]/canvas/boards/[boardId]/undo/route.ts
+  s_e4d5f89ffa49bf::t_f4f8023f23ad58 1-4,6-11
+  s_e4d5f89ffa49bf::t_fa24fa0ab6e3dd 5
+packages/web/src/components/canvas/use-camera.test.ts
+  s_e4d5f89ffa49bf::t_d2762b342784ee 1-20,22-58
+  s_e4d5f89ffa49bf::t_d5abf2625066a6 21
+packages/web/src/components/session-desktop-layout.test.tsx
+  s_e4d5f89ffa49bf::t_d5bd572e8f3f3f 5,8-23,112-162
+packages/control-plane/src/routes/session-canvas.ts
+  s_e4d5f89ffa49bf::t_f5feeadf12f4e9 3
+packages/web/src/lib/session-canvas.tsx
+  s_e4d5f89ffa49bf::t_b7764419000c7e 1-27
+packages/preview/src/scenarios.ts
+  s_e4d5f89ffa49bf::t_023bab827fda0b 29-38,41-83,142
+  s_e4d5f89ffa49bf::t_eba71864bbffb6 39-40,84-88,135-141,143
+packages/shared/src/canvas/schema.ts
+  s_e4d5f89ffa49bf::t_f5feeadf12f4e9 25-26
+packages/web/src/components/canvas/use-camera.ts
+  s_e4d5f89ffa49bf::t_da1ae1a9d8bd1f 2-81,85,89-102,104-156,158-194,199-207,209-211
+  s_e4d5f89ffa49bf::t_d5abf2625066a6 195-198
+  s_e4d5f89ffa49bf::t_a288edfa314006 1,82-84,86-88,103,157,208
+packages/preview/src/backend.test.ts
+  s_e4d5f89ffa49bf::t_a8926831133fe4 178
+  s_e4d5f89ffa49bf::t_c1d97b3d7a8161 177,179-180,182-184
+  s_e4d5f89ffa49bf::t_24aaa77c91e14e 181
+packages/shared/src/canvas/frame.ts
+  s_e4d5f89ffa49bf::t_b522ea40196e84 92-101,149
+  s_e4d5f89ffa49bf::t_7dd5413913760a 49-50
+  s_e4d5f89ffa49bf::t_b30c04d500752d 102-110,150
+packages/web/src/components/canvas/canvas-play.test.tsx
+  s_e4d5f89ffa49bf::t_1c461166fc8343 1-126
+packages/web/src/app/api/sessions/[id]/canvas/boards/[boardId]/route.ts
+  s_e4d5f89ffa49bf::t_f4f8023f23ad58 1-11
+packages/web/src/components/canvas/canvas-board-event.test.tsx
+  s_e4d5f89ffa49bf::t_302d6938df55a7 1-88
+packages/web/src/lib/canvas-proxy.ts
+  s_e4d5f89ffa49bf::t_f4f8023f23ad58 1-40
+packages/web/src/components/tool-call-renderers.tsx
+  s_e4d5f89ffa49bf::t_1287250cc20ca8 7-8,10,27
+packages/web/src/lib/tool-formatters.test.ts
+  s_e4d5f89ffa49bf::t_302d6938df55a7 302-331
+packages/web/src/hooks/use-session-canvas.ts
+  s_e4d5f89ffa49bf::t_71c2064e73c55e 1-126
+packages/web/src/components/session-desktop-layout.tsx
+  s_e4d5f89ffa49bf::t_f785efeae25b18 4-15,23,31-34,41,45-93
+packages/web/src/app/api/sessions/[id]/canvas/boards/[boardId]/route.test.ts
+  s_e4d5f89ffa49bf::t_fa24fa0ab6e3dd 1-48
+packages/web/src/components/canvas/canvas-view.tsx
+  s_e4d5f89ffa49bf::t_6e16fdc0a65991 258,476-484
+  s_e4d5f89ffa49bf::t_a288edfa314006 113
+  s_e4d5f89ffa49bf::t_d5abf2625066a6 353-354
+  s_e4d5f89ffa49bf::t_6c8863d8876388 475,514,518-519,546-549
+  s_e4d5f89ffa49bf::t_e93d39472c17c8 1-112,114-163,165-217,220-241,243-257,259-352,355-474,485-513,515-517,520-545,550-661
+  s_e4d5f89ffa49bf::t_7a9e10563c9517 164,242
+  s_e4d5f89ffa49bf::t_d2762b342784ee 218-219
+packages/web/src/components/canvas/canvas-play.tsx
+  s_e4d5f89ffa49bf::t_01636f04027095 1-47,51-108,110-118,131-135,137-173,175-177,179-181,185-208,212-215,217-221
+  s_e4d5f89ffa49bf::t_e10a199f59d321 109
+  s_e4d5f89ffa49bf::t_3c3394ebb9800d 119-130,209-211
+  s_e4d5f89ffa49bf::t_a44b6d3977591c 136,174,178,182-184,216
+  s_e4d5f89ffa49bf::t_0a907520d21487 48-50
+packages/web/src/lib/timeline-items.ts
+  s_e4d5f89ffa49bf::t_1287250cc20ca8 5,75-93,132,136-137,298-300,306,317
+packages/web/src/hooks/use-session-canvas.test.tsx
+  s_e4d5f89ffa49bf::t_302d6938df55a7 1-156
+apps/mobile/src/lib/canvas.ts
+  s_e4d5f89ffa49bf::t_b522ea40196e84 170-179,227
+  s_e4d5f89ffa49bf::t_b30c04d500752d 180-188,228
+  s_e4d5f89ffa49bf::t_7dd5413913760a 127-128
+packages/web/src/lib/tool-formatters.ts
+  s_e4d5f89ffa49bf::t_1287250cc20ca8 414-443
+packages/web/src/components/canvas/board-detail.ts
+  s_e4d5f89ffa49bf::t_42813025ed4d77 1-64,66-78
+  s_e4d5f89ffa49bf::t_4420024d174e2c 65
+apps/mobile/src/lib/canvas.test.ts
+  s_e4d5f89ffa49bf::t_2a6ff260bbbba8 5,113-150
+  s_e4d5f89ffa49bf::t_b30c04d500752d 4,98-112
+packages/web/src/hooks/use-session-canvas-pane.ts
+  s_e4d5f89ffa49bf::t_01636f04027095 1-5,8,10,12,15,17-20,22-26,28-35,37-47,50,52,54-56,58
+  s_e4d5f89ffa49bf::t_1287250cc20ca8 6-7,9,11,13-14,16,21,27,36,48-49,51,53,57
+packages/web/src/components/canvas/canvas-view.test.tsx
+  s_e4d5f89ffa49bf::t_e79b61fb610b11 1-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f3cb288debc5bba511567377a0de827d0bdc7078",
+  "prompts": {},
+  "sessions": {
+    "s_e4d5f89ffa49bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6962dc0d-5e29-4038-ad5c-58637a435e65",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}
