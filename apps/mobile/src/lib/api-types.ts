@@ -133,6 +133,7 @@ export type SandboxEvent =
       reasoningEffort?: string;
     }
   | { type: "token"; content: string; messageId: string; partId?: string; timestamp: number }
+  | { type: "reasoning"; content: string; messageId: string; partId: string; timestamp: number }
   | {
       type: "tool_call";
       tool: string;

@@ -24,6 +24,7 @@ from claude_agent_sdk import (
     SystemMessage,
     TaskStartedMessage,
     TextBlock,
+    ThinkingBlock,
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
@@ -45,7 +46,12 @@ from sandbox_runtime.harness.claude import (
 )
 from sandbox_runtime.harness.claude_env import ClaudeAuthMode
 from sandbox_runtime.harness.claude_mcp import mcp_server_options
-from sandbox_runtime.harness.claude_translate import AUTHENTICATION_FAILED_MESSAGE
+from sandbox_runtime.harness.claude_translate import (
+    AUTHENTICATION_FAILED_MESSAGE,
+    REASONING_MIN_INTERVAL_SECONDS,
+    ClaudeTranslator,
+    ClaudeTurnState,
+)
 from tests.claude_fakes import (
     FakeCredentialClient,
     Harness,
@@ -205,7 +211,10 @@ class TestOptions:
         # can read, never into the CLI's argv where any process sees them.
         assert options["mcp_servers"] == {}
         config_path = tmp_path / "claude" / "mcp-servers.json"
-        assert options["extra_args"] == {"mcp-config": str(config_path)}
+        assert options["extra_args"] == {
+            "thinking-display": "summarized",
+            "mcp-config": str(config_path),
+        }
         assert stat.S_IMODE(config_path.stat().st_mode) == 0o600
         assert json.loads(config_path.read_text()) == {
             "mcpServers": {
@@ -381,7 +390,9 @@ class TestTranslation:
         }
         assert events[4]["status"] == "completed" and events[4]["output"] == "a.txt\nb.txt"
         assert events[4]["tool"] == "Bash" and events[4]["args"] == {"command": "ls"}
-        assert events[5]["content"] == "Hello\n\nDone."
+        # Each assistant message is its own part, so the timeline can place it.
+        assert events[5]["content"] == "Done."
+        assert events[1]["partId"] == events[2]["partId"] != events[5]["partId"]
         assert events[6]["messageCostUsd"] == 0.25
         assert events[6]["tokens"] == {"input": 10, "output": 5, "cache": {"read": 2}}
         assert all(e["messageId"] == "m1" for e in events)
@@ -393,6 +404,53 @@ class TestTranslation:
         assert sent["type"] == "user"
         assert sent["message"]["content"] == [{"type": "text", "text": "hi"}]
         assert sent["session_id"] == h.harness.session_id
+
+    def test_thinking_is_reported_per_block_and_throttled(self) -> None:
+        now = 100.0
+        translator = ClaudeTranslator(clock=lambda: now)
+        state = ClaudeTurnState(message_id="m1", cost_baseline=0.0)
+
+        def translate(message) -> list[dict]:
+            events = translator.translate(state, message, interrupted=False).events
+            return [event for event in events if event["type"] == "reasoning"]
+
+        def thinking_delta(text: str):
+            return _stream(
+                "content_block_delta", delta={"type": "thinking_delta", "thinking": text}
+            )
+
+        def block_start():
+            return _stream("content_block_start", content_block={"type": "thinking"})
+
+        def finished(text: str, **extra) -> AssistantMessage:
+            block = ThinkingBlock(thinking=text, signature="sig")
+            return AssistantMessage(content=[block], model="m", message_id="msg_1", **extra)
+
+        translate(_stream("message_start", message={"id": "msg_1"}))
+        translate(block_start())
+        (first,) = translate(thinking_delta("I'm reading"))
+        assert first == {
+            "type": "reasoning",
+            "content": "I'm reading",
+            "messageId": "m1",
+            "partId": first["partId"],
+        }
+        assert translate(thinking_delta(" the")) == []
+        now += REASONING_MIN_INTERVAL_SECONDS
+        (later,) = translate(thinking_delta(" config"))
+        assert later == {**first, "content": "I'm reading the config"}
+        assert translate(thinking_delta(".")) == []
+        # The finished block always reports its full text, once.
+        (last,) = translate(finished("I'm reading the config."))
+        assert last == {**first, "content": "I'm reading the config."}
+        assert translate(finished("I'm reading the config.")) == []
+
+        translate(block_start())
+        (second,) = translate(finished("Now the tests."))
+        assert second["partId"] != first["partId"]
+        # Nothing to show for a blank block, or for a subagent's thinking.
+        assert translate(finished("")) == []
+        assert translate(finished("Child", parent_tool_use_id="tu_1")) == []
 
     @pytest.mark.asyncio
     async def test_attachments_become_image_blocks(self, tmp_path: Path) -> None:

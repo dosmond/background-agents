@@ -79,7 +79,10 @@ export class SessionSandboxEventProcessor {
     const now = Date.now();
     const eventMessageId = "messageId" in event ? event.messageId : null;
     let fields = eventLogContext(event, eventMessageId ?? null);
-    const level = event.type === "heartbeat" || event.type === "token" ? "debug" : "info";
+    const level =
+      event.type === "heartbeat" || event.type === "token" || event.type === "reasoning"
+        ? "debug"
+        : "info";
     this.log[level]("sandbox.event.received", fields);
     const startedAt = performance.now();
     try {
@@ -144,6 +147,9 @@ export class SessionSandboxEventProcessor {
         return;
       case "token":
         this.streaming.handleToken(event, context);
+        return;
+      case "reasoning":
+        this.streaming.handleReasoning(event, context);
         return;
       case "context_compacted":
         this.streaming.handleContextCompacted(event, context);

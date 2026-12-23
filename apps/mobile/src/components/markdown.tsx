@@ -109,13 +109,14 @@ function TableView({ block }: { block: TableBlock }) {
   );
 }
 
-function BlockView({ block }: { block: Block }) {
+function BlockView({ block, muted }: { block: Block; muted: boolean }) {
   const colors = useColors();
   const styles = useStyles();
+  const body = muted ? styles.mutedBody : styles.body;
   switch (block.kind) {
     case "paragraph":
       return (
-        <Text style={styles.body} selectable>
+        <Text style={body} selectable>
           <Inlines inlines={block.inlines} />
         </Text>
       );
@@ -130,10 +131,10 @@ function BlockView({ block }: { block: Block }) {
         <View style={styles.list}>
           {block.items.map((item, index) => (
             <View key={index} style={styles.listItem}>
-              <Text style={[styles.body, styles.marker]}>
+              <Text style={[body, styles.marker]}>
                 {block.ordered ? `${block.start + index}.` : "•"}
               </Text>
-              <Text style={[styles.body, { flex: 1 }]} selectable>
+              <Text style={[body, { flex: 1 }]} selectable>
                 <Inlines inlines={item} />
               </Text>
             </View>
@@ -154,7 +155,7 @@ function BlockView({ block }: { block: Block }) {
     case "quote":
       return (
         <View style={styles.quote}>
-          <Text style={[styles.body, { color: colors.textMuted }]} selectable>
+          <Text style={[body, { color: colors.textMuted }]} selectable>
             <Inlines inlines={block.inlines} />
           </Text>
         </View>
@@ -166,14 +167,20 @@ function BlockView({ block }: { block: Block }) {
   }
 }
 
-/** An agent's reply, rendered from Markdown. */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+/** An agent's reply, rendered from Markdown. `muted` sets its thinking back from what it says. */
+export const Markdown = memo(function Markdown({
+  text,
+  muted = false,
+}: {
+  text: string;
+  muted?: boolean;
+}) {
   const styles = useStyles();
   const blocks = useMemo(() => parseMarkdown(text.trim()), [text]);
   return (
     <View style={styles.container}>
       {blocks.map((block, index) => (
-        <BlockView key={index} block={block} />
+        <BlockView key={index} block={block} muted={muted} />
       ))}
     </View>
   );
@@ -183,6 +190,7 @@ const useStyles = makeStyles((colors) =>
   StyleSheet.create({
     container: { gap: 10 },
     body: { ...type.body, color: colors.text },
+    mutedBody: { ...type.subhead, color: colors.textMuted },
     heading: { ...type.headline, fontSize: 17, color: colors.text, marginTop: spacing.xs },
     subheading: { ...type.headline, color: colors.text, marginTop: spacing.xs },
     bold: { fontWeight: "700" },

@@ -21,6 +21,7 @@ from claude_agent_sdk import (
     TaskStartedMessage,
     TaskUpdatedMessage,
     TextBlock,
+    ThinkingBlock,
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
@@ -44,6 +45,8 @@ MAX_TRACKED_TASKS: Final = 128
 # Subagent progress reports are state snapshots, so dropping some loses nothing.
 SUBAGENT_PROGRESS_MIN_INTERVAL_SECONDS: Final = 5.0
 SUBAGENT_DESCRIPTION_MAX_CHARS: Final = 200
+# Some models stream thinking in hundreds of small deltas, and each event repeats the text so far.
+REASONING_MIN_INTERVAL_SECONDS: Final = 1.0
 # Claude task types that are subagents rather than background shells or monitors.
 SUBAGENT_TASK_TYPES: Final = frozenset({"local_agent", "remote_agent"})
 # The SDK's terminal task statuses in the subagent event's vocabulary.
@@ -85,10 +88,28 @@ class ClaudeTranslation:
     result: SdkTurnResult | None = None
 
 
+def _new_part_id() -> str:
+    return str(uuid.uuid4())
+
+
 @dataclass
 class _MessageText:
+    """One assistant message's reply text: its own part of the turn's timeline."""
+
     message_id: str | None
     text: str = ""
+    sent_text: str = ""
+    part_id: str = field(default_factory=_new_part_id)
+
+
+@dataclass
+class _Thought:
+    """One thinking block, reported as ``reasoning`` events carrying its text so far."""
+
+    text: str = ""
+    sent_text: str = ""
+    sent_at: float | None = None
+    part_id: str = field(default_factory=_new_part_id)
 
 
 @dataclass
@@ -214,7 +235,7 @@ class ClaudeTurnState:
     # earlier turns. Injected results advance it.
     cost_baseline: float | None
     texts: list[_MessageText] = field(default_factory=list)
-    last_token_content: str = ""
+    thoughts: list[_Thought] = field(default_factory=list)
     tool_names: dict[str, str] = field(default_factory=dict)
     tool_args: dict[str, dict[str, Any]] = field(default_factory=dict)
     assistant_messages: set[tuple[str | None, int]] = field(default_factory=set)
@@ -229,9 +250,6 @@ class ClaudeTurnState:
     # The running token total the next result's usage is counted from, like
     # cost_baseline. None: unknown, so that result falls back to its own usage.
     usage_baseline: ClaudeUsage | None = ClaudeUsage()
-
-    def turn_text(self) -> str:
-        return "\n\n".join(entry.text for entry in self.texts if entry.text)
 
     def entry_for(self, message_id: str | None) -> _MessageText:
         for entry in self.texts:
@@ -568,7 +586,16 @@ class ClaudeTranslator:
                 if delta.get("type") == "text_delta" and delta.get("text"):
                     entry = state.texts[-1] if state.texts else state.entry_for(None)
                     entry.text += str(delta["text"])
-                    events.extend(self._token_event(state))
+                    events.extend(self._token_event(state, entry))
+                elif delta.get("type") == "thinking_delta" and delta.get("thinking"):
+                    if not state.thoughts:
+                        state.thoughts.append(_Thought())
+                    thought = state.thoughts[-1]
+                    thought.text += str(delta["thinking"])
+                    events.extend(self._reasoning_event(state, thought))
+            elif kind == "content_block_start":
+                if (raw.get("content_block") or {}).get("type") == "thinking":
+                    state.thoughts.append(_Thought())
             return translation
 
         if isinstance(message, AssistantMessage):
@@ -583,6 +610,9 @@ class ClaudeTranslator:
                             "stepId": state.step_id,
                         }
                     )
+                for block in message.content:
+                    if isinstance(block, ThinkingBlock) and block.thinking:
+                        events.extend(self._finish_thought(state, block.thinking))
                 final_text = "".join(
                     block.text for block in message.content if isinstance(block, TextBlock)
                 )
@@ -590,7 +620,7 @@ class ClaudeTranslator:
                     entry = state.entry_for(message.message_id)
                     if len(final_text) > len(entry.text):
                         entry.text = final_text
-                        events.extend(self._token_event(state))
+                        events.extend(self._token_event(state, entry))
             for block in message.content:
                 if isinstance(block, ToolUseBlock):
                     state.tool_names[block.id] = _canonical_tool_name(block.name)
@@ -781,12 +811,53 @@ class ClaudeTranslator:
             return injected
         return state.injected
 
-    def _token_event(self, state: ClaudeTurnState) -> list[BridgeEvent]:
-        content = state.turn_text()
-        if not content or content == state.last_token_content:
+    @staticmethod
+    def _token_event(state: ClaudeTurnState, entry: _MessageText) -> list[BridgeEvent]:
+        if not entry.text or entry.text == entry.sent_text:
             return []
-        state.last_token_content = content
-        return [{"type": "token", "content": content, "messageId": state.message_id}]
+        entry.sent_text = entry.text
+        return [
+            {
+                "type": "token",
+                "content": entry.text,
+                "messageId": state.message_id,
+                "partId": entry.part_id,
+            }
+        ]
+
+    def _reasoning_event(
+        self, state: ClaudeTurnState, thought: _Thought, *, final: bool = False
+    ) -> list[BridgeEvent]:
+        if not thought.text.strip() or thought.text == thought.sent_text:
+            return []
+        now = self._clock()
+        if (
+            not final
+            and thought.sent_at is not None
+            and now - thought.sent_at < REASONING_MIN_INTERVAL_SECONDS
+        ):
+            return []
+        thought.sent_text = thought.text
+        thought.sent_at = now
+        return [
+            {
+                "type": "reasoning",
+                "content": thought.text,
+                "messageId": state.message_id,
+                "partId": thought.part_id,
+            }
+        ]
+
+    def _finish_thought(self, state: ClaudeTurnState, text: str) -> list[BridgeEvent]:
+        """Report a completed thinking block, whether or not its deltas were streamed."""
+        thought = next(
+            (entry for entry in reversed(state.thoughts) if text.startswith(entry.text)), None
+        )
+        if thought is None:
+            thought = _Thought()
+            state.thoughts.append(thought)
+        thought.text = text
+        return self._reasoning_event(state, thought, final=True)
 
     def _tool_event(
         self,

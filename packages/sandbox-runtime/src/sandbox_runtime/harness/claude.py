@@ -369,9 +369,13 @@ class ClaudeHarness:
         }
         if self.config.add_dirs:
             kwargs["add_dirs"] = [str(directory) for directory in self.config.add_dirs]
+        # Recent models leave their thinking blank unless a summary is asked for. A bare flag,
+        # because the SDK's `thinking` option would also choose how the model thinks.
+        extra_args = {"thinking-display": "summarized"}
         if session_servers:
             config_path = write_mcp_config(self.config.config_dir, session_servers)
-            kwargs["extra_args"] = {"mcp-config": str(config_path)}
+            extra_args["mcp-config"] = str(config_path)
+        kwargs["extra_args"] = extra_args
         if self._resume_on_connect:
             kwargs["resume"] = self.session_id
         else:

@@ -749,6 +749,21 @@ function AssistantMessageEvent({ event, animateIn, copied, onCopyContent }: Even
   );
 }
 
+/** What the agent was thinking, set back from what it says. */
+function ReasoningEvent({ event }: EventRendererProps) {
+  if (event.type !== "reasoning") return null;
+
+  return (
+    <div {...FIND_CONTENT} className="py-1">
+      <SafeMarkdown
+        content={event.content}
+        className="text-sm leading-6 text-muted-foreground"
+        linkMode="repositoryFiles"
+      />
+    </div>
+  );
+}
+
 function ToolResultEvent({ event }: EventRendererProps) {
   if (event.type !== "tool_result") return null;
 
@@ -874,6 +889,7 @@ function formatEventTime(event: SandboxEvent): string {
 const eventRenderers = {
   user_message: UserMessageEvent,
   token: AssistantMessageEvent,
+  reasoning: ReasoningEvent,
   tool_result: ToolResultEvent,
   git_sync: GitSyncEvent,
   artifact: ArtifactEvent,

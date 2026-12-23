@@ -6,7 +6,8 @@ import type { SandboxEvent } from "@/types/session";
  * Token events carry the full accumulated text for one assistant segment (not
  * incremental deltas), so the log keeps one final token per segment. Context
  * compaction ends the current segment before another starts for the same
- * message.
+ * message. A token with a `partId` is one part of the reply, already stored
+ * where that part began, so it keeps its own place among the agent's work.
  */
 
 export type AssistantTokenEvent = Extract<SandboxEvent, { type: "token" }>;
@@ -18,7 +19,7 @@ export type AssistantTokenEvent = Extract<SandboxEvent, { type: "token" }>;
  */
 export type PendingAssistantText = Pick<
   AssistantTokenEvent,
-  "content" | "messageId" | "sandboxId" | "timestamp"
+  "content" | "messageId" | "partId" | "sandboxId" | "timestamp"
 >;
 
 export function toUiSandboxEvent(event: SandboxEvent): SandboxEvent {
@@ -28,8 +29,11 @@ export function toUiSandboxEvent(event: SandboxEvent): SandboxEvent {
   };
 }
 
-function isRenderableTokenEvent(event: SandboxEvent): event is AssistantTokenEvent {
-  return event.type === "token" && Boolean(event.content) && Boolean(event.messageId);
+/** A token carrying the whole segment's text, rather than one part of it. */
+function isSegmentTokenEvent(event: SandboxEvent): event is AssistantTokenEvent {
+  return (
+    event.type === "token" && Boolean(event.content) && Boolean(event.messageId) && !event.partId
+  );
 }
 
 /**
@@ -43,7 +47,7 @@ export function collapseReplayTokenEvents(events: SandboxEvent[]): SandboxEvent[
     JSON.stringify([messageId, segmentByMessageId.get(messageId) ?? 0]);
 
   for (const event of events) {
-    if (isRenderableTokenEvent(event)) {
+    if (isSegmentTokenEvent(event)) {
       tokenBySegment.set(segmentKey(event.messageId), event);
     } else if (event.type === "context_compacted") {
       segmentByMessageId.set(event.messageId, (segmentByMessageId.get(event.messageId) ?? 0) + 1);
@@ -68,7 +72,7 @@ export function collapseReplayTokenEvents(events: SandboxEvent[]): SandboxEvent[
   };
 
   for (const evt of events) {
-    if (isRenderableTokenEvent(evt)) {
+    if (isSegmentTokenEvent(evt)) {
       continue;
     }
 
@@ -105,8 +109,10 @@ export interface LiveEventIngestion {
 /**
  * Step function for live sandbox events. Streamed token text is buffered
  * (not displayed) until its execution completes, at which point the final
- * text is emitted once with the token's original timestamp. All other
- * events pass through unchanged.
+ * text is emitted once with the token's original timestamp. Text with a
+ * `partId` is emitted sooner, as soon as the agent moves on to anything else,
+ * so what it says between tool calls shows while it works. All other events
+ * pass through unchanged.
  */
 export function ingestLiveSandboxEvent(
   pending: PendingAssistantText | null,
@@ -117,10 +123,12 @@ export function ingestLiveSandboxEvent(
       pending: {
         content: event.content,
         messageId: event.messageId,
+        ...(event.partId ? { partId: event.partId } : {}),
         sandboxId: event.sandboxId,
         timestamp: event.timestamp,
       },
-      append: [],
+      append:
+        pending?.partId && pending.partId !== event.partId ? [pendingToTokenEvent(pending)] : [],
     };
   }
 
@@ -136,6 +144,10 @@ export function ingestLiveSandboxEvent(
       pending: null,
       append: [pendingToTokenEvent(pending), event],
     };
+  }
+
+  if (pending?.partId) {
+    return { pending: null, append: [pendingToTokenEvent(pending), event] };
   }
 
   return { pending, append: [event] };

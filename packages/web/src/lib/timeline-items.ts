@@ -28,6 +28,7 @@ const directTimelineEventEligibility = {
   user_message: (event: SandboxEvent) =>
     event.type === "user_message" && Boolean(event.content || event.attachments?.length),
   token: (event: SandboxEvent) => event.type === "token" && Boolean(event.content),
+  reasoning: (event: SandboxEvent) => event.type === "reasoning" && Boolean(event.content.trim()),
   tool_result: (event: SandboxEvent) => event.type === "tool_result" && Boolean(event.error),
   git_sync: () => true,
   artifact: (event: SandboxEvent) =>
@@ -108,6 +109,9 @@ export function taskGroupId(messageId: string, callId: string): string {
 
 export function eventKey(event: SandboxEvent): string {
   if (event.type === "tool_call") return `tool:${toolCallKey(event)}`;
+  if ((event.type === "token" || event.type === "reasoning") && event.partId) {
+    return `${event.type}:${event.messageId}:${event.partId}`;
+  }
   const messageId = "messageId" in event ? event.messageId : undefined;
   const sandboxId = "sandboxId" in event ? event.sandboxId : undefined;
   return `${event.type}:${messageId || sandboxId || "session"}:${event.timestamp}`;
@@ -157,6 +161,7 @@ function dedupeEvents(events: SandboxEvent[]): SandboxEvent[] {
   const toolIndexes = new Map<string, number>();
   const completionMessageIds = new Set<string>();
   const tokenIndexes = new Map<string, number>();
+  const partIndexes = new Map<string, number>();
 
   for (const event of events) {
     if (event.type === "tool_call" && event.callId) {
@@ -172,6 +177,16 @@ function dedupeEvents(events: SandboxEvent[]): SandboxEvent[] {
       if (!completionMessageIds.has(event.messageId)) {
         completionMessageIds.add(event.messageId);
         result.push(event);
+      }
+    } else if ((event.type === "token" || event.type === "reasoning") && event.partId) {
+      // Each report of a part carries its whole text so far; the latest shows where it began.
+      const key = eventKey(event);
+      const index = partIndexes.get(key);
+      if (index === undefined) {
+        partIndexes.set(key, result.length);
+        result.push(event);
+      } else {
+        result[index] = event;
       }
     } else if (event.type === "token" && event.messageId) {
       const index = tokenIndexes.get(event.messageId);
