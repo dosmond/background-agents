@@ -36,8 +36,10 @@ fi
 # ---------------------------------------------------------------------------
 # 2. Install npm dependencies (also triggers husky via prepare script)
 # ---------------------------------------------------------------------------
+# `npm ci`, not `npm install`: npm 10 rewrites the lockfile npm 11 wrote, which would leave every
+# session with an uncommitted package-lock.json.
 info "Installing npm dependencies…"
-npm install
+npm ci
 
 # ---------------------------------------------------------------------------
 # 3. Build shared package (other packages depend on it)
