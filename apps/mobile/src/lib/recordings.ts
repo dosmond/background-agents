@@ -2,8 +2,25 @@ import { Directory, File, Paths } from "expo-file-system";
 
 import type { Palette } from "./theme";
 
-/** What the player page posts to the app when the phone can't play the file. */
-export const PLAYBACK_FAILED_MESSAGE = "playback-failed";
+/** What the player page posts to the app. */
+export const PLAYER_MESSAGES = {
+  /** The phone can't play the file. */
+  failed: "playback-failed",
+  /**
+   * Fullscreen was entered on an upright screen with a video wider than it is tall, so the screen
+   * should turn for it.
+   */
+  fullscreenTurned: "fullscreen-turned",
+  /**
+   * Fullscreen was entered and the screen fits it already. Android enters by itself when the phone
+   * is turned sideways and leaves when it is turned back, which a locked screen would prevent.
+   */
+  fullscreenAsIs: "fullscreen-as-is",
+  fullscreenExited: "fullscreen-exited",
+} as const;
+
+/** Run in the player page to leave fullscreen. */
+export const EXIT_FULLSCREEN_SCRIPT = "document.exitFullscreen(); true;";
 
 const VIDEO_FILE_NAME = "video.mp4";
 const PLAYER_FILE_NAME = "player.html";
@@ -34,8 +51,20 @@ export function playerDocument(colors: Pick<Palette, "background" | "scheme">): 
 </head>
 <body>
 <video src="${VIDEO_FILE_NAME}" controls autoplay playsinline
-  controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture
-  onerror="window.ReactNativeWebView.postMessage('${PLAYBACK_FAILED_MESSAGE}')"></video>
+  controlslist="nodownload noremoteplayback" disablepictureinpicture
+  onerror="window.ReactNativeWebView.postMessage('${PLAYER_MESSAGES.failed}')"></video>
+<script>
+  document.addEventListener("fullscreenchange", () => {
+    const video = document.querySelector("video");
+    window.ReactNativeWebView.postMessage(
+      !document.fullscreenElement
+        ? "${PLAYER_MESSAGES.fullscreenExited}"
+        : video.videoWidth > video.videoHeight && screen.width < screen.height
+          ? "${PLAYER_MESSAGES.fullscreenTurned}"
+          : "${PLAYER_MESSAGES.fullscreenAsIs}"
+    );
+  });
+</script>
 </body>
 </html>
 `;

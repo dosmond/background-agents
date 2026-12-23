@@ -1,11 +1,18 @@
-import { useEffect, useState } from "react";
-import { Modal, StyleSheet, Text, View } from "react-native";
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
+import { useEffect, useRef, useState } from "react";
+import { BackHandler, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
 import { Button, IconButton, InlineSpinner } from "@/components/ui";
 import { useApi } from "@/lib/auth";
-import { openRecording, PLAYBACK_FAILED_MESSAGE, type LocalRecording } from "@/lib/recordings";
+import {
+  EXIT_FULLSCREEN_SCRIPT,
+  openRecording,
+  PLAYER_MESSAGES,
+  type LocalRecording,
+} from "@/lib/recordings";
 import { spacing } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-context";
 
@@ -19,43 +26,64 @@ type State =
 
 const LOADING: State = { status: "loading", fraction: null };
 
-/** A recording the agent made, full screen, with the system's playback controls. */
-export function VideoViewer({
-  sessionId,
-  artifactId,
-  caption,
-  onOpenInBrowser,
-  onClose,
-}: {
-  sessionId: string;
-  artifactId: string;
-  caption: string;
-  /** Offered when the video can't be played here. */
-  onOpenInBrowser(): void;
-  onClose(): void;
-}) {
+/** Whether the video is in fullscreen, and whether the screen is turned sideways for it. */
+type Fullscreen = "turned" | "as-is" | null;
+
+/**
+ * A recording the agent made, with the system's playback controls. The rest of the app stays
+ * upright; this screen turns with the phone, and the fullscreen button turns it for a wide video.
+ *
+ * A screen and not a modal, because Android can neither rotate a modal on its own nor show a
+ * WebView's fullscreen video above one.
+ */
+export default function VideoScreen() {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const { connection } = useApi();
+  const { id, artifactId, caption } = useLocalSearchParams<{
+    id: string;
+    artifactId: string;
+    caption: string;
+  }>();
   const [attempt, setAttempt] = useState(0);
+  const [fullscreen, setFullscreen] = useState<Fullscreen>(null);
 
   return (
-    <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <View style={[styles.viewer, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <View style={styles.header}>
-          <Text style={styles.caption} numberOfLines={2}>
-            {caption}
-          </Text>
-          <IconButton icon="close" label="Close" onPress={onClose} />
-        </View>
-        <Player
-          key={attempt}
-          sessionId={sessionId}
-          artifactId={artifactId}
-          onRetry={() => setAttempt((count) => count + 1)}
-          onOpenInBrowser={onOpenInBrowser}
-        />
+    <View
+      style={[
+        styles.viewer,
+        {
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
+      ]}
+    >
+      {/* iPhone builds only support portrait (app.json), so there is nothing to unlock there. */}
+      {Platform.OS === "android" ? (
+        <Stack.Screen options={{ orientation: fullscreen === "turned" ? "landscape" : "all" }} />
+      ) : null}
+      <View style={styles.header}>
+        <Text style={styles.caption} numberOfLines={2}>
+          {caption}
+        </Text>
+        <IconButton icon="close" label="Close" onPress={() => router.back()} />
       </View>
-    </Modal>
+      <Player
+        key={attempt}
+        sessionId={id}
+        artifactId={artifactId}
+        fullscreen={fullscreen !== null}
+        onFullscreenChange={setFullscreen}
+        onRetry={() => setAttempt((count) => count + 1)}
+        onOpenInBrowser={() =>
+          void WebBrowser.openBrowserAsync(
+            `${connection.webOrigin}/session/${encodeURIComponent(id)}`
+          )
+        }
+      />
+    </View>
   );
 }
 
@@ -63,11 +91,15 @@ export function VideoViewer({
 function Player({
   sessionId,
   artifactId,
+  fullscreen,
+  onFullscreenChange,
   onRetry,
   onOpenInBrowser,
 }: {
   sessionId: string;
   artifactId: string;
+  fullscreen: boolean;
+  onFullscreenChange(fullscreen: Fullscreen): void;
   onRetry(): void;
   onOpenInBrowser(): void;
 }) {
@@ -75,6 +107,7 @@ function Player({
   const styles = useStyles();
   const { api } = useApi();
   const [state, setState] = useState<State>(LOADING);
+  const webView = useRef<WebView<object>>(null);
   const { background, scheme } = colors;
 
   useEffect(() => {
@@ -97,6 +130,16 @@ function Player({
     };
   }, [api, sessionId, artifactId, background, scheme]);
 
+  // Android's back leaves fullscreen first, and the video after that.
+  useEffect(() => {
+    if (!fullscreen) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      webView.current?.injectJavaScript(EXIT_FULLSCREEN_SCRIPT);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [fullscreen]);
+
   if (state.status === "loading") {
     return (
       <View style={styles.message}>
@@ -118,9 +161,19 @@ function Player({
       </View>
     );
   }
-  const fail = () => setState({ status: "failed" });
+  const fail = () => {
+    onFullscreenChange(null);
+    setState({ status: "failed" });
+  };
+  const onMessage = (message: string) => {
+    if (message === PLAYER_MESSAGES.failed) fail();
+    else if (message === PLAYER_MESSAGES.fullscreenTurned) onFullscreenChange("turned");
+    else if (message === PLAYER_MESSAGES.fullscreenAsIs) onFullscreenChange("as-is");
+    else if (message === PLAYER_MESSAGES.fullscreenExited) onFullscreenChange(null);
+  };
   return (
     <WebView
+      ref={webView}
       style={styles.player}
       source={{ uri: state.recording.playerUri }}
       originWhitelist={LOCAL_FILES}
@@ -130,11 +183,10 @@ function Player({
       // The tap that opened the viewer asked for it to play.
       mediaPlaybackRequiresUserAction={false}
       allowsInlineMediaPlayback
+      allowsFullscreenVideo
       setBuiltInZoomControls
       setDisplayZoomControls={false}
-      onMessage={({ nativeEvent }) => {
-        if (nativeEvent.data === PLAYBACK_FAILED_MESSAGE) fail();
-      }}
+      onMessage={({ nativeEvent }) => onMessage(nativeEvent.data)}
       onError={fail}
       onContentProcessDidTerminate={fail}
       onRenderProcessGone={fail}
@@ -149,7 +201,8 @@ const useStyles = makeStyles((colors) =>
       flexDirection: "row",
       alignItems: "center",
       gap: spacing.md,
-      padding: spacing.lg,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
     },
     caption: { flex: 1, color: colors.text, fontSize: 14 },
     player: { flex: 1, backgroundColor: colors.background },

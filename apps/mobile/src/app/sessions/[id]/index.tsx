@@ -867,6 +867,15 @@ export default function SessionScreen() {
     );
   }
 
+  const openMedia = (item: MediaItem) => {
+    if (item.mediaType === "screenshot") setViewing(item);
+    else
+      router.push({
+        pathname: "/sessions/[id]/video",
+        params: { id: session.id, artifactId: item.artifactId, caption: item.caption },
+      });
+  };
+
   const queued = data?.promptQueue.filter((item) => item.status === "pending") ?? [];
   const showComposer = !archived && canPrompt;
   const fileCount = diffTotals.rows.length;
@@ -904,7 +913,7 @@ export default function SessionScreen() {
             <TimelineRow
               item={item}
               sessionId={session.id}
-              onOpenMedia={setViewing}
+              onOpenMedia={openMedia}
               onOpenAttachment={setViewingAttachment}
               latestMessageId={latestMessageId}
               onAnswer={showComposer ? answerQuestion : null}
@@ -1178,16 +1187,7 @@ export default function SessionScreen() {
       </PickerSheet>
 
       {viewing ? (
-        <MediaViewer
-          sessionId={session.id}
-          item={viewing}
-          onOpenInBrowser={() =>
-            void WebBrowser.openBrowserAsync(
-              `${connection.webOrigin}/session/${encodeURIComponent(session.id)}`
-            )
-          }
-          onClose={() => setViewing(null)}
-        />
+        <MediaViewer sessionId={session.id} item={viewing} onClose={() => setViewing(null)} />
       ) : null}
 
       {viewingAttachment ? (
