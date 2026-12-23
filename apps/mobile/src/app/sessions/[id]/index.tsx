@@ -867,15 +867,6 @@ export default function SessionScreen() {
     );
   }
 
-  // The app has no video player yet, so a recording opens in the web app.
-  const openMedia = (item: MediaItem) => {
-    if (item.mediaType === "screenshot") setViewing(item);
-    else
-      void WebBrowser.openBrowserAsync(
-        `${connection.webOrigin}/session/${encodeURIComponent(session.id)}`
-      );
-  };
-
   const queued = data?.promptQueue.filter((item) => item.status === "pending") ?? [];
   const showComposer = !archived && canPrompt;
   const fileCount = diffTotals.rows.length;
@@ -913,7 +904,7 @@ export default function SessionScreen() {
             <TimelineRow
               item={item}
               sessionId={session.id}
-              onOpenMedia={openMedia}
+              onOpenMedia={setViewing}
               onOpenAttachment={setViewingAttachment}
               latestMessageId={latestMessageId}
               onAnswer={showComposer ? answerQuestion : null}
@@ -1187,7 +1178,16 @@ export default function SessionScreen() {
       </PickerSheet>
 
       {viewing ? (
-        <MediaViewer sessionId={session.id} item={viewing} onClose={() => setViewing(null)} />
+        <MediaViewer
+          sessionId={session.id}
+          item={viewing}
+          onOpenInBrowser={() =>
+            void WebBrowser.openBrowserAsync(
+              `${connection.webOrigin}/session/${encodeURIComponent(session.id)}`
+            )
+          }
+          onClose={() => setViewing(null)}
+        />
       ) : null}
 
       {viewingAttachment ? (
