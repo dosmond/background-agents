@@ -3,6 +3,7 @@ import * as SplashScreen from "expo-splash-screen";
 import Stack from "expo-router/stack";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo } from "react";
+import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { ActionSheetProvider } from "@/components/action-sheet";
@@ -85,6 +86,9 @@ function RootStack() {
               headerLargeTitleStyle: { color: colors.text },
               headerShadowVisible: false,
               contentStyle: { backgroundColor: colors.background },
+              // Said for every screen, because Android otherwise lets the whole app turn once one
+              // screen (the video) has. iPhone builds are portrait already (app.json).
+              orientation: Platform.OS === "android" ? "portrait_up" : undefined,
             }}
           >
             <Stack.Screen name="index" options={{ headerShown: false }} />
@@ -97,6 +101,10 @@ function RootStack() {
               <Stack.Screen name="sessions/[id]/index" options={{ title: "" }} />
               <Stack.Screen name="sessions/[id]/agents/[taskId]" options={{ title: "Subagent" }} />
               <Stack.Screen name="sessions/[id]/canvas" options={{ title: "Canvas" }} />
+              <Stack.Screen
+                name="sessions/[id]/video"
+                options={{ headerShown: false, animation: "fade" }}
+              />
               <Stack.Screen
                 name="sessions/[id]/diff"
                 options={{ title: "Changes", presentation: "modal" }}

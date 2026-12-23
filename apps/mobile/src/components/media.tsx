@@ -4,7 +4,6 @@ import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { VideoViewer } from "@/components/video-viewer";
 import { ZoomableImage } from "@/components/zoomable-image";
 import { useApi } from "@/lib/auth";
 import { radius, spacing } from "@/lib/theme";
@@ -62,31 +61,17 @@ export function MediaCard({
   );
 }
 
-/** A screenshot full screen, to pinch, drag, or double-tap into, or a video, playing. */
+/** A screenshot full screen, to pinch, drag, or double-tap into. */
 export function MediaViewer({
   sessionId,
   item,
-  onOpenInBrowser,
   onClose,
 }: {
   sessionId: string;
   item: MediaItem;
-  /** Offered when a video can't be played in the app. */
-  onOpenInBrowser(): void;
   onClose(): void;
 }) {
   const { api } = useApi();
-  if (item.mediaType === "video") {
-    return (
-      <VideoViewer
-        sessionId={sessionId}
-        artifactId={item.artifactId}
-        caption={item.caption}
-        onOpenInBrowser={onOpenInBrowser}
-        onClose={onClose}
-      />
-    );
-  }
   return (
     <ImageViewer
       source={api.mediaSource(sessionId, item.artifactId)}
