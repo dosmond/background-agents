@@ -1,0 +1,33 @@
+packages/budget-advisor/src/deps.ts
+  s_593b6662c1599f::t_ef9fe68ff12a61 14-18
+packages/budget-advisor/src/api/webhooks.ts
+  s_593b6662c1599f::t_ef9fe68ff12a61 41-49
+packages/control-plane/src/budget-advisor/sync-job.ts
+  s_593b6662c1599f::t_ef9fe68ff12a61 14
+packages/budget-advisor/src/jobs/sync.ts
+  s_593b6662c1599f::t_ef9fe68ff12a61 100-102,106,154
+packages/budget-advisor/test/integration/jobs/sync.test.ts
+  s_593b6662c1599f::t_ef9fe68ff12a61 453-466
+packages/budget-advisor/test/integration/api/webhooks.test.ts
+  s_593b6662c1599f::t_b10b5a64abcacc 156
+  s_593b6662c1599f::t_ef9fe68ff12a61 153-155,157-160
+  s_593b6662c1599f::t_51f17ac4b9f79d 152
+packages/control-plane/src/budget-advisor/sync-job.test.ts
+  s_593b6662c1599f::t_7b2a8e6229a32e 37-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bda509ee8b032b99624c835b6a9cbac12e7318df",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

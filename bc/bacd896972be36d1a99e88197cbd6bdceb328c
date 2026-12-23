@@ -1,0 +1,31 @@
+apps/desktop/src/cli/api.ts
+  s_ea076a8bc51c4f::t_0270ba3edad6c1 70-105,196-212
+apps/desktop/src/cli/automations.test.ts
+  s_ea076a8bc51c4f::t_11264c00c905bd 1-105
+packages/web/src/lib/native-auth.ts
+  s_ea076a8bc51c4f::t_8f63113df0c612 42,53-65,138,152
+packages/web/src/lib/native-auth.test.ts
+  s_ea076a8bc51c4f::t_ed42944cba1fc6 44-54,97-98
+apps/desktop/src/cli/automations.ts
+  s_ea076a8bc51c4f::t_ddfffd9d034801 99
+  s_ea076a8bc51c4f::t_a5bad276a9ada3 1-98,100-121
+apps/desktop/src/cli/main.ts
+  s_ea076a8bc51c4f::t_a647563e8fa0ec 13-17,73-81,88,248-319,349-352,431-435
+  s_ea076a8bc51c4f::t_bf21c0ffaf99fe 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bcbacd896972be36d1a99e88197cbd6bdceb328c",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

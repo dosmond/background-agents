@@ -1,0 +1,21 @@
+docs/AUTH.md
+  s_593b6662c1599f::t_1e4fab4174b5ff 563-566
+AGENTS.md
+  s_593b6662c1599f::t_1e4fab4174b5ff 135-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2355c64408acc2ab26cca466cdff721495ae9ad7",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

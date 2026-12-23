@@ -1,0 +1,23 @@
+apps/desktop/scripts/install-mac.mjs
+  s_3e245be56df099::t_19648e40729f13 1-71
+apps/desktop/README.md
+  s_3e245be56df099::t_042911f962be66 144
+apps/desktop/package.json
+  s_3e245be56df099::t_938cb2c924abae 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "49a32ce7ec797da0131da02a71fa9dfd6b0dad2a",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "unknown"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
