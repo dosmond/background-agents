@@ -16,6 +16,7 @@ import { Hono } from "hono";
 import {
   checkSessionMessageBody,
   oneLineSessionTitle,
+  PARENT_SESSION_TARGET,
   personSessionMessageRequestSchema,
   SESSION_MESSAGE_ERROR_CODES,
   sendSessionMessageRequestSchema,
@@ -24,7 +25,6 @@ import {
   type SessionMessageSender,
 } from "@open-inspect/shared/types/session-messages";
 import { DEFAULT_CHILD_SESSION_KIND } from "@open-inspect/shared/types/child-results";
-import type { MessageSource } from "@open-inspect/shared/types/sessions";
 import { generateId } from "../auth/crypto";
 import { SessionIndexStore, type SessionEntry } from "../db/session-index";
 import { SessionMessagePreferenceStore } from "../db/session-message-preferences";
@@ -36,6 +36,7 @@ import type { SessionMessageDeliveryRequest } from "../session/session-message-i
 import type { Env } from "../types";
 import { parseBody } from "./body";
 import {
+  actingUserId,
   readActivePromptAuthor,
   userViewer,
   viewerMayAccessSession,
@@ -52,15 +53,6 @@ import {
 import { dispatchSession, type SessionRouteContext } from "./session-route";
 
 const logger = createLogger("router:session-messages");
-
-/**
- * Prompt sources the control plane mints itself and queues under the session's owner without an
- * admitted account. A sandbox running one acts with its owner's access.
- */
-const OWNER_AUTHORED_SOURCES: ReadonlySet<MessageSource> = new Set([
-  "session_message",
-  "child_result",
-]);
 
 /** Statuses a session takes no more messages in. */
 const CLOSED_STATUSES = new Set(["archived", "cancelled"]);
@@ -140,12 +132,17 @@ export async function handleSandboxSendMessage(
     return refuse(body.code === "session_message_too_large" ? 413 : 400, body.code, body.error);
 
   const store = new SessionIndexStore(ctx.db);
-  const [sender, target] = await Promise.all([
-    store.get(senderId),
-    store.get(parsed.targetSessionId),
-  ]);
+  const sender = await store.get(senderId);
   if (!sender) return refuse(404, "session_not_found", "This session is not indexed");
-  if (!target) return notFound(parsed.targetSessionId);
+  const targetId =
+    parsed.targetSessionId === PARENT_SESSION_TARGET
+      ? sender.parentSessionId
+      : parsed.targetSessionId;
+  if (!targetId) {
+    return refuse(404, "session_not_found", "No session spawned this one, so it has no parent.");
+  }
+  const target = await store.get(targetId);
+  if (!target) return notFound(targetId);
 
   // The access is the person's whose prompt is running; a message queued by the control plane
   // itself runs under the session's owner.
@@ -157,10 +154,8 @@ export async function handleSandboxSendMessage(
       "send-message works only while this session is running a prompt."
     );
   }
-  const actingUserId =
-    author.canonicalUserId ??
-    (author.source && OWNER_AUTHORED_SOURCES.has(author.source) ? sender.userId : null);
-  const viewer = actingUserId ? await userViewer(ctx, actingUserId) : null;
+  const actingId = actingUserId(author, sender);
+  const viewer = actingId ? await userViewer(ctx, actingId) : null;
   if (!viewer || !(await viewerMayAccessSession(ctx, viewer, target, "collaborate"))) {
     return notFound(target.id);
   }
@@ -180,7 +175,7 @@ export async function handleSandboxSendMessage(
     );
   }
   if (!targetIsParent && !targetIsChild) {
-    const owners = [sender.userId, target.userId, actingUserId].filter(
+    const owners = [sender.userId, target.userId, actingId].filter(
       (userId): userId is string => typeof userId === "string" && userId.length > 0
     );
     if (await new SessionMessagePreferenceStore(ctx.db).anyOff(owners)) {

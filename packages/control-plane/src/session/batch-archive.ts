@@ -14,11 +14,15 @@ const ARCHIVE_BATCH_TIMEOUT_MS = 10_000;
 async function archiveTarget(
   sessionId: string,
   runtime: SessionRuntimeClient,
-  signal: AbortSignal
+  signal: AbortSignal,
+  force: boolean
 ): Promise<SessionBatchArchiveResult["outcome"]> {
   const response = await runtime.fetch(sessionId, SessionInternalPaths.archive, {
     method: "POST",
     signal,
+    ...(force
+      ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force }) }
+      : {}),
   });
   if (response.status === 404) return "not_found";
   if (response.status !== 200 && response.status !== 409) {
@@ -31,14 +35,21 @@ async function archiveTarget(
   return parsed.outcome;
 }
 
-/** A bounded batch of independent mutations; callers retry only failed IDs. */
+/**
+ * A bounded batch of independent mutations; callers retry only failed IDs. `force` archives
+ * sessions that still have work, ending it.
+ */
 export async function archiveSessionBatch(
   sessionIds: readonly string[],
   runtime: SessionRuntimeClient,
-  log: Logger
+  log: Logger,
+  {
+    force = false,
+    timeoutMs = ARCHIVE_BATCH_TIMEOUT_MS,
+  }: { force?: boolean; timeoutMs?: number } = {}
 ): Promise<SessionBatchArchiveResult[]> {
   const results = new Array<SessionBatchArchiveResult>(sessionIds.length);
-  const signal = AbortSignal.timeout(ARCHIVE_BATCH_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(timeoutMs);
   let nextIndex = 0;
   async function worker(): Promise<void> {
     while (nextIndex < sessionIds.length) {
@@ -54,7 +65,7 @@ export async function archiveSessionBatch(
         });
         // Some runtime transports cannot cancel dispatched mutations. Bound the
         // response wait (including its body) independently of transport cancellation.
-        outcome = await Promise.race([aborted, archiveTarget(sessionId, runtime, signal)]);
+        outcome = await Promise.race([aborted, archiveTarget(sessionId, runtime, signal, force)]);
       } catch (error) {
         log.warn("Session batch archive target failed", {
           event: "session.batch_archive_target_failed",

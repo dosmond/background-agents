@@ -2190,6 +2190,24 @@ export class SandboxLifecycleManager
    * preserved one.
    */
   async cancelSandbox(): Promise<void> {
+    await this.stopClosedSandbox("session_cancelled");
+  }
+
+  /**
+   * An archived session's sandbox is saved and stopped now: its runtime may
+   * hold work no save covers yet, and archive refuses its reconnects. One that
+   * cannot be saved (on its owner's computer) is just stopped, rather than left
+   * running until it idles out; its checkout stays there for an unarchive.
+   */
+  async preserveForArchive(): Promise<void> {
+    const ownership = await this.shutdown.requestShutdown("session_archived");
+    const { supportsSnapshots, supportsPersistentResume } = this.provider.capabilities;
+    if (ownership !== "unmanaged" || supportsSnapshots || supportsPersistentResume) return;
+    await this.stopClosedSandbox("session_archived");
+  }
+
+  /** Stop the sandbox of a session that takes no more work, without saving it. */
+  private async stopClosedSandbox(reason: "session_cancelled" | "session_archived"): Promise<void> {
     const sandbox = this.storage.getSandbox();
     if (!shouldStopSandboxOnSessionCancel(sandbox?.status)) return;
     if (this.wsManager.getSandboxWebSocket()) {
@@ -2198,20 +2216,12 @@ export class SandboxLifecycleManager
     this.storage.updateSandboxStatus("stopped");
     if (sandbox?.modal_object_id && this.canStopProviderSandbox()) {
       await this.stopProviderSandboxSafely({
-        reason: "session_cancelled",
+        reason,
         intent: "destroy",
         providerObjectId: sandbox.modal_object_id,
-        failureMessage: "Provider stop failed after session cancel",
+        failureMessage: `Provider stop failed after ${reason}`,
       });
     }
-  }
-
-  /**
-   * An archived session's sandbox is saved and stopped now: its runtime may
-   * hold work no save covers yet, and archive refuses its reconnects.
-   */
-  async preserveForArchive(): Promise<void> {
-    await this.shutdown.requestShutdown("session_archived");
   }
 
   onRefusedReconnect(): "retry" | "exit" {

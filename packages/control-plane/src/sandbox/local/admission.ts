@@ -37,9 +37,10 @@ export interface LocalSandboxRefusal {
 }
 
 /**
- * Why a session may not run on its owner's computer, or null when it may. Only a person's own
- * interactive session qualifies: bots, automations and child sessions have no one at the computer
- * to watch them, and an unresolved owner has no computer to run on.
+ * Why a session may not be started on its owner's computer, or null when it may. Only a person's
+ * own interactive session qualifies: bots and automations have no one at the computer to watch
+ * them, and an unresolved owner has no computer to run on. A child session is not started this
+ * way; see `localChildRefusal`.
  */
 export function localSandboxRefusal(request: LocalSandboxRequest): LocalSandboxRefusal | null {
   if (!LOCAL_START_PERMISSIONS.some((permission) => request.permissions.includes(permission))) {
@@ -60,6 +61,27 @@ export function localSandboxRefusal(request: LocalSandboxRequest): LocalSandboxR
       status: 400,
       message: `The ${request.harness} agent cannot run on your computer yet`,
     };
+  }
+  return null;
+}
+
+/**
+ * Why a session on its owner's computer may not spawn a child there, or null when it may. The
+ * child runs where its parent does, under the start the owner was already admitted for, so only
+ * the parent's own agent may ask, and only for the same owner: anyone else would be choosing what
+ * runs on that person's computer.
+ */
+export function localChildRefusal(request: {
+  /** Whether the caller is the parent session's own sandbox. */
+  fromParentSandbox: boolean;
+  parentOwnerUserId: string | null;
+  childOwnerUserId: string | null;
+}): string | null {
+  if (!request.fromParentSandbox) {
+    return "Only the session's own agent can start child sessions on its owner's computer";
+  }
+  if (!request.parentOwnerUserId || request.childOwnerUserId !== request.parentOwnerUserId) {
+    return "Only the owner of a session on their computer can start child sessions from it";
   }
   return null;
 }

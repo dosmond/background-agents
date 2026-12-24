@@ -625,6 +625,27 @@ describe("final graceful shutdown lifecycle integration", () => {
     expect(f.shutdown.requestShutdown).toHaveBeenCalledExactlyOnceWith("session_archived");
   });
 
+  it("stops an archived session's sandbox when nothing can save it", async () => {
+    const sandbox = createMockSandbox({ status: "ready" });
+    const f = fixture(
+      createMockProvider({
+        stopSandbox: vi.fn(async () => ({ success: true })),
+        capabilities: {
+          supportsSnapshots: false,
+          supportsPersistentResume: false,
+          supportsExplicitStop: true,
+        },
+      }),
+      sandbox
+    );
+    f.shutdown.requestShutdown.mockResolvedValue("unmanaged");
+
+    await f.manager.preserveForArchive();
+
+    expect(f.provider.stopSandbox).toHaveBeenCalledOnce();
+    expect(sandbox.status).toBe("stopped");
+  });
+
   it("keeps a sandbox whose snapshots stop it running after a finished turn", async () => {
     const sandbox = createMockSandbox({ status: "ready" });
     const f = fixture(

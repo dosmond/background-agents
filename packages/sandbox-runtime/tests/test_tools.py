@@ -118,6 +118,21 @@ async def test_spawn_child_explains_a_depth_limit(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("interrupted", [True, False])
+async def test_send_child_prompt_can_interrupt_the_child(tmp_path: Path, interrupted: bool) -> None:
+    tools, seen = _tools(
+        tmp_path,
+        lambda _r: httpx.Response(200, json={"messageId": "m-1", "interrupted": interrupted}),
+    )
+    result = await tools.send_child_prompt({"childId": "c", "prompt": "Stop", "interrupt": True})
+    assert json.loads(seen[0].content) == {"content": "Stop", "interrupt": True}
+    assert ("current work was stopped" in _text(result)) is interrupted
+
+    await tools.send_child_prompt({"childId": "c", "prompt": "Next"})
+    assert json.loads(seen[1].content) == {"content": "Next"}
+
+
+@pytest.mark.asyncio
 async def test_release_child_posts_to_the_release_route(tmp_path: Path) -> None:
     tools, seen = _tools(
         tmp_path,

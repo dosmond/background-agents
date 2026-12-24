@@ -3,6 +3,7 @@ import {
   MIN_FINAL_SNAPSHOT_BUFFER_MS,
 } from "@open-inspect/shared/types/integrations";
 import { harnessIdSchema } from "@open-inspect/shared/harnesses";
+import { sandboxBackendSchema } from "@open-inspect/shared/types/session-api";
 import { z } from "zod";
 
 const sandboxTimeoutMsSchema = z.number().refine(isValidSandboxTimeoutMs);
@@ -37,6 +38,8 @@ export const spawnContextSchema = z.object({
   repoId: z.number().nullable(),
   /** Children inherit the parent's harness; a child cannot change it. */
   harness: harnessIdSchema,
+  /** Children run where the parent runs. */
+  sandboxBackend: sandboxBackendSchema,
   model: z.string(),
   reasoningEffort: z.string().nullable(),
   baseBranch: z.string().nullable(),

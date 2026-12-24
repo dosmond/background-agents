@@ -6,6 +6,7 @@ import {
   CLOSED_SESSIONS_SWEEP_INTERVAL_MS,
 } from "./local-protocol";
 import {
+  LAUNCH_SLOT_WAIT_MS,
   LocalHost,
   MAX_LOCAL_SESSIONS,
   type LocalHostDeps,
@@ -104,6 +105,12 @@ function setup(
     onChange: () => {},
   };
   return { host: new LocalHost(deps), deps, runtimes, requests, closedQueries };
+}
+
+/** One more launch than may run at once. */
+function overCapacity() {
+  const sessions = Array.from({ length: MAX_LOCAL_SESSIONS + 1 }, (_, index) => `s${index}`);
+  return setup({ checkIns: [{ commands: sessions.map((id) => launch(id)) }] });
 }
 
 beforeEach(() => {
@@ -304,15 +311,39 @@ describe("LocalHost", () => {
   });
 
   it(`runs at most ${MAX_LOCAL_SESSIONS} sessions at once`, async () => {
-    const sessions = Array.from({ length: MAX_LOCAL_SESSIONS + 1 }, (_, index) => `s${index}`);
-    const { host, deps } = setup({ checkIns: [{ commands: sessions.map((id) => launch(id)) }] });
+    const { host, deps } = overCapacity();
 
     host.setEnabled(true);
-    await vi.waitFor(() => expect(host.status.kind).toBe("online"));
+    await vi.waitFor(() => expect(host.sessionIds).toHaveLength(MAX_LOCAL_SESSIONS));
+    await vi.advanceTimersByTimeAsync(LAUNCH_SLOT_WAIT_MS);
     await host.idle();
 
     expect(deps.start).toHaveBeenCalledTimes(MAX_LOCAL_SESSIONS);
     await host.shutdown();
+  });
+
+  it("starts a launch over the cap once another session stops", async () => {
+    const { host, deps, runtimes } = overCapacity();
+
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.sessionIds).toHaveLength(MAX_LOCAL_SESSIONS));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(deps.start).toHaveBeenCalledTimes(MAX_LOCAL_SESSIONS);
+
+    runtimes[0].exit();
+    await vi.waitFor(() => expect(host.sessionIds).toContain(`s${MAX_LOCAL_SESSIONS}`));
+    expect(host.sessionIds).toHaveLength(MAX_LOCAL_SESSIONS);
+    await host.shutdown();
+  });
+
+  it("does not hold up quitting the app for a launch waiting for its turn", async () => {
+    const { host, deps } = overCapacity();
+
+    host.setEnabled(true);
+    await vi.waitFor(() => expect(host.sessionIds).toHaveLength(MAX_LOCAL_SESSIONS));
+    await host.detach();
+
+    expect(deps.start).toHaveBeenCalledTimes(MAX_LOCAL_SESSIONS);
   });
 
   it("keeps checking in while a launch waits on the runtime install", async () => {

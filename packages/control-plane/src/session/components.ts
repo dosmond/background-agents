@@ -925,8 +925,8 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     titleService,
     lifecycleManager,
     durableObjectId,
-    async () => {
-      await statusService.cancel(() => messageQueue.cancelExecution());
+    async (status) => {
+      await statusService.close(status, () => messageQueue.cancelExecution());
     }
   );
   const sessionBudgetHandler = new SessionBudgetHandler(sessionCoreRepository, budgetService, () =>
@@ -1119,7 +1119,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     wsToken: (request, _url, requestLog) => wsTokenHandler.generateWsToken(request, requestLog),
     updateTitle: (request) => sessionLifecycleHandler.updateTitle(request),
     budget: (request) => sessionBudgetHandler.update(request),
-    archive: () => sessionLifecycleHandler.archive(),
+    archive: (request) => sessionLifecycleHandler.archive(request),
     unarchive: () => sessionLifecycleHandler.unarchive(),
     expireDraft: () => sessionLifecycleHandler.expireDraft(),
     mcpContext: (request) => mcpContext.handle(request),

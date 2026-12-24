@@ -12,6 +12,7 @@ import { archiveSessionBatch } from "../session/batch-archive";
 import { evaluateSessionAdmission, teamsEnforcementMode } from "../authorization/session-admission";
 import { parseBody } from "./body";
 import type { SessionRuntimeClient } from "../session/runtime-client";
+import { archiveOwnedDescendants } from "./session-close-guard";
 import { dispatchSession } from "./session-route";
 import {
   json,
@@ -94,6 +95,22 @@ sessionBatchArchiveRoutes.post(
           user_id: ctx.principal.userId,
           results,
         });
+        // Their settled children go with them, after the response: a full batch of parents could
+        // outlast the caller's deadline.
+        const archivedIds = results.flatMap(({ sessionId, outcome }) =>
+          outcome === "archived" || outcome === "already_archived" ? [sessionId] : []
+        );
+        if (archivedIds.length > 0) {
+          ctx.executionCtx.submit(
+            async () => {
+              for (const id of archivedIds) await archiveOwnedDescendants(ctx, env, id);
+            },
+            {
+              name: "session.batch_archive_children",
+              context: { trace_id: ctx.trace_id, request_id: ctx.request_id },
+            }
+          );
+        }
         return json({ results, skipped } satisfies SessionBatchArchiveResponse);
       }
     )

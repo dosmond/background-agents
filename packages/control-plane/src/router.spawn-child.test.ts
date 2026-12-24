@@ -91,6 +91,7 @@ describe("handleSpawnChild prompt enqueue handling", () => {
     baseBranch?: string | null;
     model: string;
     harness: HarnessId;
+    sandboxBackend: "cloud" | "local";
     reasoningEffort: string | null;
     sandboxTimeoutMs?: number;
     promptAuthor: {
@@ -125,6 +126,7 @@ describe("handleSpawnChild prompt enqueue handling", () => {
     repoName: "web-app",
     repoId: 12345,
     harness: "opencode",
+    sandboxBackend: "cloud",
     model: TEST_MODELS.default,
     reasoningEffort: null,
     sandboxTimeoutMs: 14_400_000,

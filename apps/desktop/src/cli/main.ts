@@ -68,7 +68,7 @@ Usage:
   danstack show <id>                               Status and transcript
   danstack wait <id> [--timeout <minutes>]         Wait until the agent finishes, print its reply
   danstack stop <id>                               Stop the agent's current work
-  danstack archive <id>                            Archive a session
+  danstack archive <id> [--force]                  Archive a session and its child sessions
   danstack open <id>                               Open the session in the browser
   danstack automations [list]                      List automations
   danstack automations show <id>                   An automation's schedule and instructions
@@ -356,6 +356,7 @@ async function run(argv: string[]): Promise<void> {
         tz: { type: "string" },
         webhook: { type: "boolean" },
         local: { type: "boolean" },
+        force: { type: "boolean" },
         message: { type: "string", short: "m" },
         file: { type: "string", short: "f" },
         wait: { type: "boolean" },
@@ -520,7 +521,7 @@ async function run(argv: string[]): Promise<void> {
       out("Stopped.");
       return;
     case "archive":
-      await api.archive(sessionArg());
+      await api.archive(sessionArg(), { force: values.force });
       out("Archived.");
       return;
     case "open": {

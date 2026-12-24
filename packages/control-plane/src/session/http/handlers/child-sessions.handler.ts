@@ -19,6 +19,7 @@ import { activePromptAuthorSchema, type ActivePromptAuthor } from "../../active-
 import type { ParticipantRow } from "../../types";
 import { childRunReportSchema } from "../../child-result";
 import type { ChildResultForwarder } from "../../child-result-forwarder";
+import { promptErrorResponse } from "./messages.handler";
 
 const parentPromptRequestSchema = childFollowUpPromptRequestSchema.extend({
   parentSessionId: z.string().min(1),
@@ -111,6 +112,7 @@ export class ChildSessionsHandler {
       repoName: session.repo_name,
       repoId: session.repo_id,
       harness: getValidHarnessOrDefault(session.harness),
+      sandboxBackend: session.sandbox_backend ?? "cloud",
       model: session.model,
       reasoningEffort: session.reasoning_effort ?? null,
       baseBranch: session.base_branch,
@@ -204,6 +206,8 @@ export class ChildSessionsHandler {
       if (error instanceof PromptQueueFullError) {
         return Response.json({ error: "Child prompt queue is full" }, { status: 429 });
       }
+      const refusal = promptErrorResponse(error);
+      if (refusal) return refusal;
       throw error;
     }
   }

@@ -331,9 +331,11 @@ describe("sandbox graceful shutdown wiring", () => {
          BEGIN SELECT RAISE(ABORT, 'injected archive status write failure'); END`
       );
       try {
-        await expect(componentsOf(instance).sessionLifecycleHandler.archive()).rejects.toThrow(
-          "injected archive status write failure"
-        );
+        await expect(
+          componentsOf(instance).sessionLifecycleHandler.archive(
+            new Request("http://internal/internal/archive", { method: "POST" })
+          )
+        ).rejects.toThrow("injected archive status write failure");
       } finally {
         state.storage.sql.exec("DROP TRIGGER fail_archive_status");
       }

@@ -10,10 +10,10 @@ differs.
 1. **Choosing it.** `POST /sessions` accepts `sandboxBackend: "local"` (default `"cloud"`). The
    session's Durable Object records it in `session.sandbox_backend`; it never changes afterward.
 2. **Who may.** The caller needs `sessions.local_start` or `sessions.sandbox_access`. Only sessions
-   a person starts themselves qualify (not automations or bots), the session must have an owner, and
-   the agent must be Claude or OpenCode. See
-   `packages/control-plane/src/sandbox/local/admission.ts`. A client can ask whether the computer is
-   ready with `GET /local-host/status`.
+   a person starts themselves qualify (not automations or bots), and the
+   [child sessions](#child-sessions) those spawn; the session must have an owner, and the agent must
+   be Claude or OpenCode. See `packages/control-plane/src/sandbox/local/admission.ts`. A client can
+   ask whether the computer is ready with `GET /local-host/status`.
 3. **Launching.** When the session needs a sandbox, `LocalSandboxProvider` checks that the owner's
    computer checked in within `LOCAL_HOST_ONLINE_WINDOW_MS`. If it did not, the launch fails at once
    with a message asking the owner to open the desktop app. Otherwise it stores the sandbox
@@ -33,10 +33,23 @@ differs.
    agent state stay, so a relaunch picks up where the session left off. Every
    `CLOSED_SESSIONS_SWEEP_INTERVAL_MS` the desktop app sends the ids of the session folders it keeps
    (except running ones) to `POST /local-host/closed-sessions`, and removes the folders of those the
-   control plane reports archived or cancelled. Archiving a session that is not running sends the
-   computer nothing, so this sweep is what frees its disk space, including for sessions archived
-   while the app was closed. Sessions that are missing or another person's are never reported, so
-   their folders stay.
+   control plane reports archived or cancelled. Archiving a session that is running here queues a
+   stop for it; archiving one that is not sends the computer nothing, so this sweep is what frees
+   its disk space, including for sessions archived while the app was closed. Sessions that are
+   missing or another person's are never reported, so their folders stay.
+
+## Child sessions
+
+A session on your computer can work as an orchestrator: the child sessions its agent spawns run on
+the same computer, each in its own checkout, and report back to it. Only the session's own agent can
+start them (`localChildRefusal`); a request from anyone else is refused.
+
+The desktop app runs at most `MAX_LOCAL_SESSIONS` sessions at once, the orchestrator included. A
+launch over that waits up to `LAUNCH_SLOT_WAIT_MS` for another session to stop, which finished
+children do on their own shortly after they go idle, and then fails.
+
+Archiving the orchestrator archives its children and stops their agents. Their checkouts go at the
+next sweep, so push work worth keeping first.
 
 ## What differs from a cloud sandbox
 

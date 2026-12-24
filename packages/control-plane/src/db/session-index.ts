@@ -1036,6 +1036,29 @@ export class SessionIndexStore {
   }
 
   /**
+   * Owned descendants neither archived nor cancelled yet, whatever they are doing. Like
+   * `listRunningOwnedDescendants`, the walk leaves out handoff children and their subtrees.
+   */
+  async listOpenOwnedDescendantIds(sessionId: string): Promise<string[]> {
+    const result = await this.db
+      .prepare(
+        `WITH RECURSIVE owned(id, status, depth) AS (
+           SELECT id, status, 1 FROM sessions
+           WHERE parent_session_id = ? AND child_kind IS NOT 'handoff'
+           UNION ALL
+           SELECT sessions.id, sessions.status, owned.depth + 1
+           FROM sessions
+           JOIN owned ON sessions.parent_session_id = owned.id
+           WHERE sessions.child_kind IS NOT 'handoff' AND owned.depth < ${MAX_DESCENDANT_DEPTH}
+         )
+         SELECT id FROM owned WHERE status NOT IN ('archived', 'cancelled') ORDER BY depth DESC, id`
+      )
+      .bind(sessionId)
+      .all<{ id: string }>();
+    return (result.results ?? []).map(({ id }) => id);
+  }
+
+  /**
    * Hand an owned child to the person: it stops reporting to its parent and lists as their own
    * session. One write; false when the session is not a child or already belongs to the person.
    */

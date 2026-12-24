@@ -24,8 +24,16 @@ import {
   type UserEnvironment,
 } from "./local-protocol";
 
-/** More launches than this at once are refused; each runtime is an agent plus its tools. */
-export const MAX_LOCAL_SESSIONS = 4;
+/**
+ * Most sessions running here at once; each runtime is an agent plus its tools. Leaves room for a
+ * session, the child sessions it may run at once by default, and a couple of others.
+ */
+export const MAX_LOCAL_SESSIONS = 8;
+/**
+ * How long a launch over the cap waits for another session to stop. Longer than the control plane
+ * keeps a finished child session's idle runtime, and short of when it gives up on a launch.
+ */
+export const LAUNCH_SLOT_WAIT_MS = 3 * 60_000;
 /** A runtime asked to stop gets this long to exit before it is killed. */
 export const STOP_GRACE_MS = 10_000;
 
@@ -110,6 +118,8 @@ export class LocalHost {
   private readonly queues = new Map<string, Promise<void>>();
   /** Launches between collection and start, which count toward the cap. */
   private launching = 0;
+  /** Launches over the cap, each woken to look again when a slot may have opened. */
+  private readonly slotWaiters = new Set<() => void>();
   /** When closed sessions' folders were last looked for, and whether a look is under way. */
   private lastSweepAt = Number.NEGATIVE_INFINITY;
   private sweeping = false;
@@ -139,6 +149,7 @@ export class LocalHost {
       void this.checkIn();
     } else {
       this.status = { kind: "off" };
+      this.wakeSlotWaiters();
       this.deps.onChange();
     }
   }
@@ -273,12 +284,11 @@ export class LocalHost {
     }
     // A new sandbox for a session replaces the one running for it.
     if (this.running.has(command.sessionId)) await this.stop(command.sessionId);
-    if (this.running.size + this.launching >= MAX_LOCAL_SESSIONS) {
+    if (!(await this.reserveSlot(command.sessionId))) {
       // Left unredeemed, the launch times out and the session reports it.
       this.deps.log(`refused a launch for ${command.sessionId}: ${MAX_LOCAL_SESSIONS} running`);
       return;
     }
-    this.launching += 1;
     try {
       await this.launch(command);
     } catch (error) {
@@ -287,7 +297,42 @@ export class LocalHost {
       );
     } finally {
       this.launching -= 1;
+      this.wakeSlotWaiters();
     }
+  }
+
+  /**
+   * Count a launch toward the cap, once there is room: true when it may start, false when no
+   * session stopped within LAUNCH_SLOT_WAIT_MS or this computer stopped taking them. Finished child sessions keep
+   * their runtime for a short while, so a new batch often only has to wait for the last one.
+   */
+  private async reserveSlot(sessionId: string): Promise<boolean> {
+    const giveUpAt = Date.now() + LAUNCH_SLOT_WAIT_MS;
+    let waited = false;
+    while (this.running.size + this.launching >= MAX_LOCAL_SESSIONS) {
+      const remainingMs = giveUpAt - Date.now();
+      if (!this.enabled || remainingMs <= 0) return false;
+      if (!waited) {
+        this.deps.log(`${sessionId} is waiting: ${MAX_LOCAL_SESSIONS} sessions running`);
+      }
+      waited = true;
+      await new Promise<void>((resolve) => {
+        const wake = () => {
+          clearTimeout(timer);
+          this.slotWaiters.delete(wake);
+          resolve();
+        };
+        const timer = setTimeout(wake, remainingMs);
+        this.slotWaiters.add(wake);
+      });
+    }
+    // In the same turn as the check, so launches woken together can't share one slot.
+    this.launching += 1;
+    return true;
+  }
+
+  private wakeSlotWaiters(): void {
+    for (const wake of [...this.slotWaiters]) wake();
   }
 
   private async launch(command: Extract<HostCommand, { kind: "launch" }>): Promise<void> {
@@ -353,6 +398,7 @@ export class LocalHost {
     void session.runtime.exited.then(async () => {
       if (entry.lifetimeTimer) clearTimeout(entry.lifetimeTimer);
       if (this.running.get(sessionId) === entry) this.running.delete(sessionId);
+      this.wakeSlotWaiters();
       await this.deps.cleanUp(session.folders).catch(() => {});
       this.deps.log(`${sessionId} exited`);
       this.deps.onChange();
@@ -380,6 +426,7 @@ export class LocalHost {
    */
   async detach(): Promise<void> {
     this.enabled = false;
+    this.wakeSlotWaiters();
     if (this.timer) clearTimeout(this.timer);
     await this.idle();
     for (const entry of this.running.values()) {
@@ -391,6 +438,7 @@ export class LocalHost {
   /** Stop checking in and stop every runtime. */
   async shutdown(): Promise<void> {
     this.enabled = false;
+    this.wakeSlotWaiters();
     if (this.timer) clearTimeout(this.timer);
     await this.idle();
     await Promise.all(this.sessionIds.map((id) => this.stop(id)));

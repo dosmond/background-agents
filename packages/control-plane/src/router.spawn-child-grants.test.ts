@@ -64,6 +64,7 @@ describe("handleSpawnChild repository grants", () => {
       repoName: hasRepository ? "web-app" : null,
       repoId: hasRepository ? repoId : null,
       harness: "opencode",
+      sandboxBackend: "cloud",
       model: TEST_MODELS.default,
       reasoningEffort: null,
       sandboxTimeoutMs: 14_400_000,

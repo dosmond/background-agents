@@ -6,7 +6,7 @@ import { controlPlaneUserFetch } from "@/lib/control-plane";
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  // An empty body archives without options; `force` confirms cancelling running owned children.
+  // An empty body archives without options; `force` confirms closing running owned children.
   const raw = await request.text();
   let force = false;
   if (raw.trim()) {

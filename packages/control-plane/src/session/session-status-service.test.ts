@@ -134,7 +134,7 @@ describe("SessionStatusService transition observer", () => {
   it("stays quiet when the status does not change or the person cancels", async () => {
     const { service, onTransition } = observed("completed");
     await service.transition("completed");
-    await service.cancel(() => {});
+    await service.close("cancelled", () => {});
     expect(onTransition).not.toHaveBeenCalled();
   });
 });
@@ -200,7 +200,7 @@ describe("SessionStatusService child results", () => {
     expect(topLevel.describeRun).not.toHaveBeenCalled();
 
     const cancelled = child("parent-1");
-    await cancelled.service.cancel(() => {});
+    await cancelled.service.close("cancelled", () => {});
     const [body] = await cancelled.sentBodies();
     expect(body.status).toBe("cancelled");
     expect(body).not.toHaveProperty("result");
