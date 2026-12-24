@@ -1,0 +1,136 @@
+packages/control-plane/test/integration/model-providers.test.ts
+  s_3e245be56df099::t_77a3fd538c67b2 5,137
+packages/control-plane/src/scheduler/scheduler.test.ts
+  s_3e245be56df099::t_19329b0a2ad4aa 9,44
+  s_3e245be56df099::t_9a99b79f05f7fe 42-43,45-59
+packages/control-plane/test/integration/provider-api-keys.test.ts
+  s_3e245be56df099::t_83332d274038a1 5,8,13,15,790-830,834-897
+  s_3e245be56df099::t_6a427255c1480f 831-833
+  s_3e245be56df099::t_a693169c9ef456 898
+packages/web/src/hooks/use-launch-preferences.ts
+  s_3e245be56df099::t_7a5b3e3859353b 83-86,213,254,261
+terraform/d1/migrations/0120_model_preferences_enabled_harnesses.sql
+  s_3e245be56df099::t_019cded5e21359 1-3
+packages/control-plane/src/model-providers/migrate-secrets.ts
+  s_3e245be56df099::t_1795b8f27f8ef3 319-321,324,358
+packages/web/src/lib/provider-credentials.ts
+  s_3e245be56df099::t_d5c9f17fcbac3c 49-50,54
+packages/web/src/lib/provider-selection.ts
+  s_3e245be56df099::t_5a1b692a83772f 91-92
+apps/mobile/src/app/new.tsx
+  s_3e245be56df099::t_4039aef9b6fd04 58-59,64-72,91-93,106,111,128,131,280-290
+apps/mobile/src/lib/api-types.ts
+  s_3e245be56df099::t_4039aef9b6fd04 234-235
+packages/web/src/components/provider-auth-controls.tsx
+  s_3e245be56df099::t_d5c9f17fcbac3c 142-143
+packages/docs/content/docs/models/agent-harnesses.mdx
+  s_3e245be56df099::t_0e89db7dc93371 7
+  s_3e245be56df099::t_d7838332d176f0 67-70,74
+packages/shared/src/model-providers.ts
+  s_3e245be56df099::t_782a65c7b5828b 407-411,430-439,464
+packages/control-plane/src/model-providers/connection-status.ts
+  s_3e245be56df099::t_2ab43cc3ee12aa 91-92,97-98,100,103-104
+  s_3e245be56df099::t_c8ba186ad20c64 13,30-31,37-44,53,57-60,63,73,205,213,219-222,227,231,233
+packages/control-plane/src/routes/model-preferences.ts
+  s_3e245be56df099::t_6bd8cf225a311b 20-23,62,76,127-136,142-146,148-158,180,193-195,198,203-204,208-211
+  s_3e245be56df099::t_a72d33217b24a6 137-141,147
+  s_3e245be56df099::t_7343dfc0c2782e 19,163,212
+packages/web/src/components/settings/provider-accounts-settings.tsx
+  s_3e245be56df099::t_19c1802f7035d8 11,37,62,716,721-725,732-757,762,775
+packages/docs/content/docs/models/provider-accounts.mdx
+  s_3e245be56df099::t_0e89db7dc93371 7
+  s_3e245be56df099::t_d7838332d176f0 53-56
+packages/control-plane/src/harness-admission.ts
+  s_3e245be56df099::t_23e5a9110ee53b 8,41-42,63-64,75-77,83-96,251-254,260-261,263-270,273
+packages/web/src/components/settings/models-settings.tsx
+  s_3e245be56df099::t_3244de5aefae57 6,21,26,66-77,92-127
+terraform/d1/migrations/0121_provider_api_key_titles_only.sql
+  s_3e245be56df099::t_019cded5e21359 1-3
+packages/control-plane/src/db/provider-api-keys.ts
+  s_3e245be56df099::t_010de18a895051 27-30,56,67-74,80,90-94,117,125-126,129,186,204,215,221-222,226,229,232,243-266,270-271,277,285-287,297,313-329,332-334,336-340,457,525-563
+packages/web/src/lib/provider-credentials.test.ts
+  s_3e245be56df099::t_b99dcf9b8c104b 100-134
+packages/control-plane/src/harness-admission.test.ts
+  s_3e245be56df099::t_1148e6406f8983 8,367-417
+  s_3e245be56df099::t_ac3e80b0f9cb49 5,17-20,24-28,39-45
+  s_3e245be56df099::t_0fde84f0c24ca9 418
+packages/shared/src/harnesses.test.ts
+  s_3e245be56df099::t_ba0acb0e338afa 276-297,301-315
+  s_3e245be56df099::t_0e89db7dc93371 298-300
+  s_3e245be56df099::t_50104312afa101 20-23
+packages/control-plane/test/integration/integration-provider-selections.test.ts
+  s_3e245be56df099::t_23519a13a15380 171-198,206-218
+  s_3e245be56df099::t_8f8cd0aefcfa7e 7,199-205
+packages/web/src/hooks/use-model-providers.ts
+  s_3e245be56df099::t_19c1802f7035d8 146-159
+packages/web/src/components/settings/models-settings.test.tsx
+  s_3e245be56df099::t_739194e6c7a6b1 82-138
+packages/control-plane/src/session/components.ts
+  s_3e245be56df099::t_2ab43cc3ee12aa 638-640,657
+  s_3e245be56df099::t_1b6c869a698816 67
+  s_3e245be56df099::t_1795b8f27f8ef3 186-187,520,522
+packages/control-plane/src/routes/model-provider-accounts.ts
+  s_3e245be56df099::t_408f586e3461ca 814,868-869,871-876,880-882,887-889,900-901,963-965
+  s_3e245be56df099::t_cd5ffff2625bd0 44,54
+  s_3e245be56df099::t_f811e080827311 4
+packages/control-plane/src/router.create-session.test.ts
+  s_3e245be56df099::t_6255b6ccf3938e 2
+  s_3e245be56df099::t_d1dbe60bd4b410 263-267
+packages/control-plane/src/routes/session-create.ts
+  s_3e245be56df099::t_e3c1de29b7ea86 13,31,310-313,316-327
+packages/control-plane/src/db/model-preferences.ts
+  s_3e245be56df099::t_84d32528622f82 10-17,38-39,45-46,50-52,58,66-74,77,83-89,96-97,100,104-106,109,115,124-128,132-142,159,178,188-196
+  s_3e245be56df099::t_672b6aacdd7aa5 197
+packages/web/src/hooks/use-enabled-models.tsx
+  s_3e245be56df099::t_cb2eec8cb8a59d 21-27,39-40,61-65,70,98-110,117-123,132-134,145,171-189,196,201
+packages/github-bot/src/session-startup.ts
+  s_3e245be56df099::t_6db538ec7e8fa9 308-310
+packages/control-plane/src/model-providers/connection-status.test.ts
+  s_3e245be56df099::t_8b981187090ef2 14-15,28-34,87-91
+  s_3e245be56df099::t_7d0c07d5adc89b 92-93
+packages/control-plane/test/integration/model-preferences.test.ts
+  s_3e245be56df099::t_c1016077ee9f4c 4,23-36,75,90,106,121,135,150,167-171,267-336,338-342
+  s_3e245be56df099::t_6a427255c1480f 337
+packages/web/src/hooks/use-launch-preferences.test.tsx
+  s_3e245be56df099::t_6342b2009865e3 5-9,450-497
+  s_3e245be56df099::t_cf13d57784712a 498
+packages/web/src/app/(app)/(sidebar)/page.tsx
+  s_3e245be56df099::t_19c1802f7035d8 197-199
+  s_3e245be56df099::t_0bf46dafd28193 24-28
+  s_3e245be56df099::t_8cf33d632da854 192-196,200
+  s_3e245be56df099::t_42762783c4616a 729-732
+packages/control-plane/src/session/prompt-model-check.ts
+  s_3e245be56df099::t_4f9834e73e4db0 96-97
+  s_3e245be56df099::t_2ab43cc3ee12aa 1-5,41-42,57-59,75-84,90-91
+packages/control-plane/src/router.spawn-child.test.ts
+  s_3e245be56df099::t_6255b6ccf3938e 36-39
+  s_3e245be56df099::t_d1dbe60bd4b410 63-67
+packages/control-plane/src/session/prompt-model-check.test.ts
+  s_3e245be56df099::t_5a20584e67de7a 18,60-80
+  s_3e245be56df099::t_f56a91359c39f3 81
+packages/linear-bot/src/launch-admission.ts
+  s_3e245be56df099::t_6db538ec7e8fa9 147-148
+packages/control-plane/src/routes/session-child-spawn.ts
+  s_3e245be56df099::t_6d437a594e4c33 4,27,225,227,250
+  s_3e245be56df099::t_d3391836bf6208 8
+packages/shared/src/harnesses.ts
+  s_3e245be56df099::t_2ff2d6a565440f 116-165
+packages/slack-bot/src/sessions/session-launcher.ts
+  s_3e245be56df099::t_6db538ec7e8fa9 317-318
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ce5b64ec04c78376672e4802ee6b9af9be8f1e54",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

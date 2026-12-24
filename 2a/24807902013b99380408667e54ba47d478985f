@@ -1,0 +1,34 @@
+packages/sandbox-runtime/tests/test_claude_tools.py
+  s_ea076a8bc51c4f::t_aea73a363044ac 18
+  s_ea076a8bc51c4f::t_df987acb22cc1f 16
+packages/sandbox-runtime/tests/test_git_excludes.py
+  s_ea076a8bc51c4f::t_df987acb22cc1f 77,80,86,94
+packages/sandbox-runtime/tests/test_codex_tools.py
+  s_ea076a8bc51c4f::t_aea73a363044ac 53,99
+packages/sandbox-runtime/src/sandbox_runtime/harness/tools.py
+  s_ea076a8bc51c4f::t_67d4145d59e7c7 4
+packages/sandbox-runtime/tests/codex_native/test_codex_native_subagents.py
+  s_ea076a8bc51c4f::t_aea73a363044ac 34
+packages/sandbox-runtime/tests/test_tools.py
+  s_ea076a8bc51c4f::t_df987acb22cc1f 517,527-528,615
+packages/sandbox-runtime/tests/test_codex_lifecycle.py
+  s_ea076a8bc51c4f::t_df987acb22cc1f 569,593
+packages/sandbox-runtime/tests/test_memories.py
+  s_ea076a8bc51c4f::t_aea73a363044ac 42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2a24807902013b99380408667e54ba47d478985f",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

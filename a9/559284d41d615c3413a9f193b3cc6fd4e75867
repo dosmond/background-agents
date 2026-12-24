@@ -1,0 +1,32 @@
+scripts/terraform-workflow-contract.test.mjs
+  s_ea076a8bc51c4f::t_9e9e42017e93a2 5,67
+.env.example
+  s_ea076a8bc51c4f::t_74fe9c11ee5e57 75-76
+scripts/cloudflare-deploy/changes.test.mjs
+  s_ea076a8bc51c4f::t_3af4c829965724 4
+.github/workflows/terraform-cloudflare.yml
+  s_ea076a8bc51c4f::t_74fe9c11ee5e57 6
+terraform/environments/production/main.tf
+  s_ea076a8bc51c4f::t_74fe9c11ee5e57 5
+terraform/README.md
+  s_ea076a8bc51c4f::t_478e8f5f1ba9b5 35,39,41-43,47
+  s_ea076a8bc51c4f::t_ccc531173fab58 142,214,246,258-259,261
+.claude/skills/onboarding/SKILL.md
+  s_ea076a8bc51c4f::t_74fe9c11ee5e57 72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a9559284d41d615c3413a9f193b3cc6fd4e75867",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+packages/web/src/components/usage-rings.tsx
+  s_3e245be56df099::t_b8c82b36524216 261
+packages/web/src/components/usage-rings.test.tsx
+  s_3e245be56df099::t_ede914c3a8d1a3 127-134
+packages/web/src/lib/native-auth.test.ts
+  s_3e245be56df099::t_470e080362de6c 84-85
+packages/web/src/lib/native-auth.ts
+  s_3e245be56df099::t_eac0bacd0aaf53 37-40,51-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e68f512b7adcb13b88defcefb96710b8481ce8f5",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

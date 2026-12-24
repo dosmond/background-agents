@@ -1,0 +1,23 @@
+docs/superpowers/specs/2026-12-14-budget-in-monorepo-design.md
+  s_593b6662c1599f::t_1a6023f023d60f 3,17,42,46-59,75,80,85-101,111-112,123-126,128,136-143,150-151,162-164,182-187,191-192,201,216-223,225,232,236-246,264-284
+  s_593b6662c1599f::t_5a0e33c028bd91 40-41,43,233-235,247-252
+docs/superpowers/plans/2026-12-14-budget-in-monorepo.md
+  s_593b6662c1599f::t_a7cf1e85d3bc4f 1-13,20-23,27-29,38-112,115-121,129-180,189-222,226-234,237-279,282-427,430-481,484-494
+  s_593b6662c1599f::t_aca44534ec99df 14-19,24-26,30-37,113-114,122-128,181-188,223-225,235-236,280-281,428-429,482-483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e70b3529dc673e5c84450e5082ba41bb171422d9",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}
