@@ -4,6 +4,7 @@
  * session is checked against that person's current permissions and memberships.
  */
 import { checkSessionAccess, type SessionAction, type SessionViewer } from "@open-inspect/shared";
+import type { MessageSource } from "@open-inspect/shared/types/sessions";
 import { AuthorizationError, AuthorizationService } from "../authorization/service";
 import type { SessionEntry } from "../db/session-index";
 import { SessionCollaboratorStore } from "../db/session-collaborators";
@@ -24,6 +25,26 @@ export async function readActivePromptAuthor(
   if (!response.ok) return null;
   const parsed = activePromptAuthorSchema.safeParse(await response.json());
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Prompt sources the control plane mints itself and queues under the session's owner without an
+ * admitted account. A sandbox running one acts with its owner's access.
+ */
+const OWNER_AUTHORED_SOURCES: ReadonlySet<MessageSource> = new Set([
+  "session_message",
+  "child_result",
+]);
+
+/** The account whose access `session`'s sandbox has while it runs `author`'s prompt. */
+export function actingUserId(
+  author: ActivePromptAuthor | null,
+  session: Pick<SessionEntry, "userId">
+): string | null {
+  if (author?.canonicalUserId) return author.canonicalUserId;
+  return author?.source && OWNER_AUTHORED_SOURCES.has(author.source)
+    ? (session.userId ?? null)
+    : null;
 }
 
 /** The workspace user `userId` as a session viewer, or null when they have no authorization. */

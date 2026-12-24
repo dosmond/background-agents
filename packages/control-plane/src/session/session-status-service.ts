@@ -179,22 +179,25 @@ export class SessionStatusService {
   }
 
   /**
-   * Atomically close the local aggregate before publishing cancellation.
-   * The callback must be synchronous: no request may observe cancelled status
+   * Atomically close the local aggregate before publishing that it is closed.
+   * The callback must be synchronous: no request may observe a closed status
    * with unfinished messages, or accept work between those two mutations.
    */
-  async cancel(terminalizeUnfinishedMessages: () => void): Promise<boolean> {
+  async close(
+    status: "cancelled" | "archived",
+    terminalizeUnfinishedMessages: () => void
+  ): Promise<boolean> {
     const session = this.repository.getSession();
     if (!session) return false;
 
     const publicSessionId = this.getPublicSessionId(session);
     const updatedAt = Math.max(Date.now(), session.updated_at + 1);
-    this.repository.updateSessionStatus(session.id, "cancelled", updatedAt);
+    this.repository.updateSessionStatus(session.id, status, updatedAt);
     terminalizeUnfinishedMessages();
     await this.projectTransition(
       session,
       publicSessionId,
-      "cancelled",
+      status,
       updatedAt,
       session.status_revision + 1
     );

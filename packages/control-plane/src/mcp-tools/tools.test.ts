@@ -488,6 +488,12 @@ describe("session lifecycle", () => {
     expect(result).toEqual(answer);
   });
 
+  it("archives running child sessions too only when forced", async () => {
+    const { client, post } = fakeClient({ post: () => ({ status: "archived" }) });
+    await tool("archive_session").run(client, { session_id: "s1", force: true });
+    expect(post).toHaveBeenCalledWith("/sessions/s1/archive", { force: true });
+  });
+
   it("renames with the title trimmed, as the control plane stores it", async () => {
     const { client, patch } = fakeClient({ patch: () => ({ title: "Fix the flaky test" }) });
 

@@ -178,8 +178,13 @@ export function createApi(connection: ApiConnection, fetcher: typeof fetch = fet
     stop(sessionId: string) {
       return json<unknown>("POST", `/sessions/${id(sessionId)}/stop`, {});
     },
-    archive(sessionId: string) {
-      return json<unknown>("POST", `/sessions/${id(sessionId)}/archive`, {});
+    /** `force` also stops and archives child sessions that are still running for this one. */
+    archive(sessionId: string, options: { force?: boolean } = {}) {
+      return json<unknown>(
+        "POST",
+        `/sessions/${id(sessionId)}/archive`,
+        options.force ? { force: true } : {}
+      );
     },
     getIntegrationSettings(integrationId: string) {
       return json<{ integrationId: string; settings: IntegrationSettings | null }>(

@@ -192,6 +192,8 @@ export const childFollowUpPromptRequestSchema = z.strictObject({
     .min(1)
     .max(MAX_CHILD_FOLLOW_UP_PROMPT_CHARS)
     .refine((content) => content.trim().length > 0, { message: "content must not be blank" }),
+  /** Stop the child's current turn and run this next, instead of waiting for it to finish. */
+  interrupt: z.boolean().optional(),
 });
 
 export type ChildFollowUpPromptRequest = z.infer<typeof childFollowUpPromptRequestSchema>;
@@ -457,10 +459,13 @@ export const cancelChildSessionRequestSchema = z.object({
 
 /** Request body for POST /sessions/:id/archive; an empty body means no options. */
 export const archiveSessionRequestSchema = z.object({
-  /** Archive even though an owned child is still running; running owned children are cancelled. */
+  /** Archive even though owned children are still running; they are stopped and archived too. */
   force: z.boolean().optional(),
 });
 export type ArchiveSessionRequest = z.infer<typeof archiveSessionRequestSchema>;
+
+/** Error code of the 502 returned when a session was archived but some of its owned children were not. */
+export const OWNED_CHILDREN_NOT_ARCHIVED_CODE = "owned_children_not_archived";
 
 /** Error code of the 409 returned when closing a session would strand its running owned children. */
 export const OWNED_CHILDREN_RUNNING_CODE = "owned_children_running";

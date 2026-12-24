@@ -502,11 +502,22 @@ export const TOOLS: ToolDefinition[] = [
       "Archive a session, moving it out of the active list and shutting down its sandbox with " +
       "its state preserved. Refused with 409 while a prompt is processing or queued, and for a " +
       "cancelled session. stop_session ends only the current prompt and the queue then runs, so " +
-      "wait until get_session shows nothing processing or queued before archiving. Returns the " +
-      "outcome: archived, or already_archived. Undo with unarchive_session.",
-    inputSchema: { session_id: sessionId },
+      "wait until get_session shows nothing processing or queued before archiving. Child sessions " +
+      "working for it are archived with it; while any is still running, that is refused with 409 " +
+      "unless force is set. Returns the outcome: archived, or already_archived. Undo with " +
+      "unarchive_session, which restores only the one session.",
+    inputSchema: {
+      session_id: sessionId,
+      force: z
+        .boolean()
+        .optional()
+        .describe("Also stop and archive child sessions that are still running for this one."),
+    },
     run: (client, args) =>
-      client.post(`/sessions/${encodeURIComponent(args.session_id)}/archive`, {}),
+      client.post(
+        `/sessions/${encodeURIComponent(args.session_id)}/archive`,
+        args.force ? { force: true } : {}
+      ),
   }),
   defineTool({
     name: "unarchive_session",

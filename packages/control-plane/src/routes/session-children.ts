@@ -20,6 +20,7 @@ import {
 } from "../db/session-index";
 import type { SessionAction, SessionViewer } from "@open-inspect/shared";
 import {
+  actingUserId,
   readActivePromptAuthor,
   userViewer,
   viewerMayAccessSession,
@@ -70,7 +71,7 @@ function sandboxChildAccess(
 
     viewerPromise ??= (async () => {
       const author = activeAuthor ?? (await readActivePromptAuthor(ctx, parent.id));
-      const userId = author?.canonicalUserId;
+      const userId = actingUserId(author, parent);
       return userId ? userViewer(ctx, userId) : null;
     })();
     const viewer = await viewerPromise;
@@ -152,6 +153,33 @@ export async function handleGetChild(
   });
 }
 
+/**
+ * Stop the child's current turn so its queued prompt runs next. False when there was nothing to
+ * stop: an idle child has already started the prompt. The prompt is queued either way, so a
+ * failure here only means it waits its turn.
+ */
+async function runQueuedPromptNow(
+  ctx: SessionRouteContext,
+  childId: string,
+  messageId: string
+): Promise<boolean> {
+  try {
+    const response = await ctx.sessionRuntime.fetch(childId, SessionInternalPaths.sendPromptNow, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messageId }),
+    });
+    return response.ok;
+  } catch (cause) {
+    logger.error("session.child_prompt_interrupt.failed", {
+      child_id: childId,
+      message_id: messageId,
+      error: cause,
+    });
+    return false;
+  }
+}
+
 export async function handlePromptChild(
   request: Request,
   _env: Env,
@@ -183,7 +211,12 @@ export async function handlePromptChild(
   if (!authorResponse.ok) return authorResponse;
   const author = activePromptAuthorSchema.safeParse(await authorResponse.json());
   if (!author.success) return error("Failed to get active prompt author", 500);
-  if (!(await sandboxChildAccess(ctx, parentSession, author.data)(childSession, "collaborate")))
+  const canAccess = sandboxChildAccess(ctx, parentSession, author.data);
+  if (
+    !(await canAccess(childSession, "collaborate")) ||
+    // Interrupting stops the child's turn, which takes what Stop takes.
+    (parsed.interrupt && !(await canAccess(childSession, "lifecycle")))
+  )
     return error("Child session not found", 404);
 
   let admissionLease: ChildAdmissionLease | null = null;
@@ -211,7 +244,7 @@ export async function handlePromptChild(
   const { promptAccountUserId = null, ...promptAuthor } = author.data;
   // A transport error is ambiguous: the child may have accepted the prompt before the response
   // was lost. Keep the lease until active-state finalization or its expiry rather than undercounting.
-  const response = await ctx.sessionRuntime.fetch(childId, SessionInternalPaths.parentPrompt, {
+  let response = await ctx.sessionRuntime.fetch(childId, SessionInternalPaths.parentPrompt, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -224,10 +257,17 @@ export async function handlePromptChild(
   if (response.ok) {
     let messageId: string | undefined;
     try {
-      const parsed = sendPromptResponseSchema.safeParse(await response.clone().json());
-      if (parsed.success) messageId = parsed.data.messageId;
+      const queued = sendPromptResponseSchema.safeParse(await response.clone().json());
+      if (queued.success) messageId = queued.data.messageId;
     } catch {
       // The child response remains authoritative; logging is best-effort.
+    }
+    if (parsed.interrupt && messageId) {
+      response = json({
+        messageId,
+        status: "queued",
+        interrupted: await runQueuedPromptNow(ctx, childId, messageId),
+      });
     }
     logger.info("session.child_prompt", {
       event: "session.child_prompt",

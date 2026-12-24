@@ -522,6 +522,28 @@ This lets you send follow-up thoughts while the agent works. Prompts are process
 
 You can also stop the current execution if the agent is going down the wrong path.
 
+### Orchestrating Child Sessions
+
+Ask a session to delegate work to other sessions (child sessions, subsessions, background or
+worktree sessions, or "act as an orchestrator") and its agent starts each one with `spawn-child`.
+Every child has its own checkout and agent, so the parent's turn ends as soon as they are started
+and it can answer you while they work.
+
+- **Where they run.** Where the parent runs: in the cloud, or on
+  [your computer](LOCAL_SANDBOXES.md#child-sessions).
+- **Child to parent.** An owned child's final reply is queued into the parent as its next message
+  each time a run ends. Before that it can ask something with an `urgent` `send-message` addressed
+  to `parent`.
+- **Parent to child.** `send-child-prompt`, described below, waits for the child's current work or
+  interrupts it.
+- **Archiving the parent** archives all of its owned children, and theirs. If any is still running
+  you confirm first, and it is stopped. Nothing is closed when the parent itself is mid-turn and
+  refuses. Children handed to you, by `release-child` or by taking them over, are left alone.
+  Unarchiving the parent restores only the parent.
+- **Limits.** How many children may run at once, and how many a session may start in all, are set
+  under Settings › Sandbox (`DEFAULT_MAX_CONCURRENT_CHILD_SESSIONS` and
+  `DEFAULT_MAX_TOTAL_CHILD_SESSIONS`).
+
 ### Parent-to-Child Follow-Ups
 
 An agent that created a child with `spawn-child` can continue that same child session with
@@ -531,17 +553,18 @@ An agent that created a child with `spawn-child` can continue that same child se
 Child prompt 1 (processing) ──▶ Parent follow-up (queued) ──▶ Child continues
 ```
 
-The follow-up does not interrupt active work. Completed and failed children can resume, restoring
-their compatible sandbox snapshot when available. Cancelled children remain terminal, and archived
-children must be explicitly unarchived before they can accept prompts.
+The follow-up does not interrupt active work unless the parent sets `interrupt`, which stops the
+child's current turn and runs the follow-up next. Completed and failed children can resume,
+restoring their compatible sandbox snapshot when available. Cancelled children remain terminal, and
+archived children must be explicitly unarchived before they can accept prompts.
 
 The parent token is never exchanged for the child's sandbox token. The control plane authenticates
 the parent session, verifies the direct parent-child relationship in D1, verifies it again in the
 child Durable Object, and attributes the queued prompt to the child owner with source `agent`.
 
-`send-child-prompt` returns after the prompt is durably queued. The parent calls `get-child-status`
-when it needs the follow-up result. An earlier completed response is labeled as such while newer
-child work is still running.
+`send-child-prompt` returns after the prompt is durably queued. An owned child's result arrives on
+its own when the run ends; the parent calls `get-child-status` for a handoff child's. An earlier
+completed response is labeled as such while newer child work is still running.
 
 The runtime tool is installed when a sandbox starts from a runtime image that includes it. A parent
 restored from a snapshot created before this capability shipped keeps the older captured runtime and

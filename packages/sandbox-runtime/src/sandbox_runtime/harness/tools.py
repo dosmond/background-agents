@@ -586,9 +586,12 @@ class OpenInspectTools:
     async def send_child_prompt(self, args: Mapping[str, Any]) -> ToolResult:
         child_id = str(args.get("childId") or "")
         encoded = quote(child_id, safe="")
+        body: dict[str, Any] = {"content": args.get("prompt")}
+        if args.get("interrupt"):
+            body["interrupt"] = True
         try:
             response = await self.client.request(
-                "POST", f"/children/{encoded}/prompt", json_body={"content": args.get("prompt")}
+                "POST", f"/children/{encoded}/prompt", json_body=body
             )
         except httpx.HTTPError as error:
             return error_result(f"Failed to prompt child: {error}")
@@ -606,13 +609,18 @@ class OpenInspectTools:
                 )
             return error_result(f"Failed to prompt child: {message} (HTTP {response.status_code})")
         result = response.json()
+        when = (
+            "The child's current work was stopped and this prompt runs next."
+            if result.get("interrupted")
+            else "The prompt runs after any current child work."
+        )
         return text_result(
             "\n".join(
                 [
                     f'Follow-up durably queued for child "{child_id}".',
                     f"Message ID: {result.get('messageId')}",
-                    "The prompt runs after any current child work. An owned child's result arrives "
-                    "on its own when that run ends; do not poll.",
+                    f"{when} An owned child's result arrives on its own when that run ends; "
+                    "do not poll.",
                 ]
             )
         )
@@ -1271,13 +1279,20 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
     tools.append(
         ToolDefinition(
             "spawn-child",
-            "Use this tool ONLY when the user's current request explicitly and affirmatively asks to "
-            "create a 'child session' or 'child sessions' in a separate sandbox. DO NOT use it for "
-            "'sub-agent', 'subagent', 'sub agent', 'sub-task', 'subtask', or Agent tool requests; use "
-            "the Agent tool for those in-process delegations instead. Merely mentioning, comparing, or "
-            "rejecting child sessions does not authorize this tool. Never infer permission or suggest "
-            "creating a child session. The child inherits the repository, not conversation context, "
-            "and continues running after the parent responds. Choose its kind: 'owned' when the "
+            "Start a child session: a separate agent session that works in the background in its own "
+            "checkout of the repository, so it never touches your files and you never wait for it. "
+            "Use it when the user asks for work to be delegated to other sessions, whatever they call "
+            "them: child sessions, subsessions, background, delegate or worktree sessions, or asking "
+            "you to be an orchestrator. That request covers the whole task: spawn, follow up and "
+            "replace children as the work needs without asking again. Never start one the user has "
+            "not asked for, and merely mentioning, comparing, or rejecting child sessions is not "
+            "asking. DO NOT use it for 'sub-agent', 'subagent' or 'subtask' requests; use the Agent "
+            "tool for those in-process delegations instead. The child inherits the repository's base "
+            "branch and where you run (on the user's computer if you do), not your uncommitted work "
+            "or conversation context. After spawning, tell the user what you started and end your "
+            "turn: do not sleep, wait, or run anything long, so you can answer the user at any time "
+            "while the children work. Archiving this session archives its owned children. Choose the "
+            "child's kind: 'owned' when the "
             "child does work for you (its final reply arrives as your next message when it finishes "
             "a run, and it is listed under this session), or 'handoff' when the user asked for "
             "separate work of their own (it appears in their session list and nothing comes back). "
@@ -1315,9 +1330,9 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
     tools.append(
         ToolDefinition(
             "send-child-prompt",
-            "Queue a follow-up prompt for a direct child session you spawned earlier. Use it only when "
-            "the child's work needs a correction or a next step; the prompt runs after any current "
-            "child work. An owned child's result arrives on its own when that run ends.",
+            "Send a prompt to a direct child session you spawned earlier: a correction, an answer, or "
+            "its next step. It runs after the child's current work; set interrupt to stop that work "
+            "and take over now. An owned child's result arrives on its own when that run ends.",
             {
                 "type": "object",
                 "properties": {
@@ -1328,6 +1343,10 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
                     "prompt": {
                         "type": "string",
                         "description": "The follow-up instructions for the child.",
+                    },
+                    "interrupt": {
+                        "type": "boolean",
+                        "description": "Stop what the child is doing and run this prompt next. Its checkout and conversation are kept. Use it when the child is going the wrong way; omit it to let the current work finish.",
                     },
                 },
                 "required": ["childId", "prompt"],
@@ -1496,14 +1515,15 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
             "share information another session needs, not to hand out new work. If you are an "
             "owned child session, do not message your parent: your final reply reaches it "
             "automatically at the end of each run (set urgent only if it must know something "
-            "before you finish). Messages between the same two sessions are capped per hour; if a "
+            "before you finish, such as a question that blocks you; address it as 'parent'). "
+            "Messages between the same two sessions are capped per hour; if a "
             "send is refused for that, stop and ask the user.",
             {
                 "type": "object",
                 "properties": {
                     "sessionId": {
                         "type": "string",
-                        "description": "The id of the session to message, as a received message or the user gave it.",
+                        "description": "The id of the session to message, as a received message or the user gave it, or 'parent' for the session that spawned this one.",
                     },
                     "text": {
                         "type": "string",

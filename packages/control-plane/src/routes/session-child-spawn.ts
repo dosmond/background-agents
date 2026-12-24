@@ -51,6 +51,7 @@ import {
 import { type SessionRouteContext, dispatchSession } from "./session-route";
 import { DEFAULT_BASE_BRANCH } from "../repos/default-branch";
 import { inheritedPin } from "../session/pinned";
+import { localChildRefusal } from "../sandbox/local/admission";
 import { authorizeEnvironmentTarget, authorizeSessionTarget } from "./session-target-authorization";
 
 const logger = createLogger("router:session-child-spawn");
@@ -205,6 +206,14 @@ export async function handleSpawnChild(
   ) {
     return json({ error: "Not a team member", code: "not_member" }, 403);
   }
+  if (spawnContext.sandboxBackend === "local") {
+    const refusal = localChildRefusal({
+      fromParentSandbox: ctx.principal?.kind === "sandbox" && ctx.principal.sessionId === parentId,
+      parentOwnerUserId: parentSession?.userId ?? null,
+      childOwnerUserId,
+    });
+    if (refusal) return error(refusal, 403);
+  }
 
   let childRepoId = spawnContext.repoId;
   if (teamId && parentRepoOwner && parentRepoName) {
@@ -340,6 +349,7 @@ export async function handleSpawnChild(
     codeServerEnabled: childCodeServerEnabled,
     vncEnabled: childVncEnabled,
     sandboxSettings: childSandboxSettings,
+    sandboxBackend: spawnContext.sandboxBackend,
     parentSessionId: parentId,
     spawnSource: "agent",
     childKind,

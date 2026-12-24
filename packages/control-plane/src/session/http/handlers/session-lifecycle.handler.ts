@@ -4,6 +4,7 @@ import {
   SESSION_ARCHIVE_HTTP_STATUS,
   type SessionArchiveOutcome,
 } from "@open-inspect/shared/types/session-archive";
+import { archiveSessionRequestSchema } from "@open-inspect/shared/types/session-api";
 import type { SessionCoreRepository } from "../../session-core-repository";
 import type { SandboxStateReader } from "../../sandbox-ports";
 import type { MessageRepository } from "../../message-repository";
@@ -68,7 +69,8 @@ export class SessionLifecycleHandler {
     private readonly titleService: SessionTitleService,
     private readonly sandboxLifecycle: SandboxCancellation,
     private readonly durableObjectId: string,
-    private readonly cancelSession: () => Promise<void>
+    /** Close the session, ending its unfinished messages in the same turn. */
+    private readonly closeSession: (status: "cancelled" | "archived") => Promise<void>
   ) {}
 
   getState(): Response {
@@ -143,8 +145,14 @@ export class SessionLifecycleHandler {
     return Response.json({ title: result.title });
   }
 
-  /** Archive the session after route-level lifecycle authorization has succeeded. */
-  async archive(): Promise<Response> {
+  /**
+   * Archive the session after route-level lifecycle authorization has succeeded. Work in progress
+   * refuses it unless `force` is set, which the archive of a parent uses to close its children.
+   */
+  async archive(request: Request): Promise<Response> {
+    const options = archiveSessionRequestSchema.safeParse(await request.json().catch(() => ({})));
+    const force = options.success && options.data.force === true;
+
     const session = this.sessionCoreRepository.getSession();
     if (!session) {
       return Response.json({ error: "Session not found" }, { status: 404 });
@@ -156,7 +164,8 @@ export class SessionLifecycleHandler {
       });
     }
 
-    if (this.messageRepository.getPendingOrProcessingCount() > 0) {
+    const hasWork = this.messageRepository.getPendingOrProcessingCount() > 0;
+    if (hasWork && !force) {
       return archiveResponse("skipped_queued_work", {
         error: "Cannot archive a session with queued work",
       });
@@ -165,7 +174,7 @@ export class SessionLifecycleHandler {
     // Commit archived before starting preservation, but do not await its index
     // projection: reconnects must see draining in the same turn.
     await Promise.all([
-      this.statusService.beginTransition("archived"),
+      hasWork ? this.closeSession("archived") : this.statusService.beginTransition("archived"),
       this.sandboxLifecycle.preserveForArchive(),
     ]);
     try {
@@ -262,7 +271,7 @@ export class SessionLifecycleHandler {
       return Response.json({ error: `Session already ${session.status}` }, { status: 409 });
     }
 
-    await this.cancelSession();
+    await this.closeSession("cancelled");
 
     await this.sandboxLifecycle.cancelSandbox();
 

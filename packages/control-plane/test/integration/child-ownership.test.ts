@@ -9,11 +9,14 @@ import type { SessionStatus } from "@open-inspect/shared/types/sessions";
 import { SELF, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionIndexStore } from "../../src/db/session-index";
+import { LocalSandboxHostStore } from "../../src/sandbox/local/host-store";
 import { cleanD1Tables } from "./cleanup";
 import {
   initNamedSessionDO,
   initSession,
   queryDO,
+  seedActiveUser,
+  seedMessage,
   seedSandboxAuth,
   serviceFetch,
   waitForSandboxStatus,
@@ -35,7 +38,12 @@ async function parentSession() {
 
 async function childSession(
   parentId: string,
-  options: { kind?: ChildSessionKind; status?: SessionStatus; depth?: number } = {}
+  options: {
+    kind?: ChildSessionKind;
+    status?: SessionStatus;
+    depth?: number;
+    backend?: "cloud" | "local";
+  } = {}
 ) {
   const id = `child-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const now = Date.now();
@@ -65,9 +73,36 @@ async function childSession(
     parentSessionId: parentId,
     spawnSource: "agent",
     spawnDepth: options.depth ?? 1,
+    sandboxBackend: options.backend ?? "cloud",
   });
   return { id, stub };
 }
+
+/** Put a session mid-turn. */
+async function runTurn(stub: DurableObjectStub) {
+  const [owner] = await queryDO<{ id: string }>(
+    stub,
+    "SELECT id FROM participants WHERE role = 'owner'"
+  );
+  await seedMessage(stub, {
+    id: `turn-${crypto.randomUUID()}`,
+    authorId: owner!.id,
+    content: "Working on it",
+    source: "agent",
+    status: "processing",
+    createdAt: Date.now() - 1000,
+    startedAt: Date.now() - 900,
+  });
+  await queryDO(stub, "UPDATE session SET status = 'active'");
+}
+
+const unfinishedMessages = async (stub: DurableObjectStub) =>
+  (
+    await queryDO<{ count: number }>(
+      stub,
+      "SELECT COUNT(*) AS count FROM messages WHERE status IN ('pending', 'processing')"
+    )
+  )[0]!.count;
 
 const post = (path: string, body: unknown = {}) =>
   serviceFetch(`https://cp.test${path}`, { method: "POST", body: JSON.stringify(body) });
@@ -130,11 +165,13 @@ describe("closing a parent while owned children run", () => {
   const sessionStatus = async (stub: DurableObjectStub) =>
     (await queryDO<{ status: string }>(stub, "SELECT status FROM session"))[0]?.status;
 
-  it("refuses to archive until confirmed, then cancels the running children deepest first", async () => {
+  it("refuses to archive until confirmed, then archives every owned child", async () => {
     const parent = await parentSession();
     const child = await childSession(parent.sessionName);
     const grandchild = await childSession(child.id, { depth: 2 });
-    await childSession(parent.sessionName, { status: "completed" });
+    const finished = await childSession(parent.sessionName, { status: "completed" });
+    const cancelled = await childSession(parent.sessionName, { status: "cancelled" });
+    await runTurn(child.stub);
     // A handoff child is the person's own work and does not hold the parent open.
     const handoff = await childSession(parent.sessionName, { kind: "handoff" });
 
@@ -154,22 +191,76 @@ describe("closing a parent while owned children run", () => {
     expect(forced.status).toBe(200);
     await expect(forced.json()).resolves.toMatchObject({ outcome: "archived" });
     expect(await sessionStatus(parent.stub)).toBe("archived");
-    expect(await sessionStatus(child.stub)).toBe("cancelled");
-    expect(await sessionStatus(grandchild.stub)).toBe("cancelled");
-    expect(await sessionStatus(handoff.stub)).not.toBe("cancelled");
-    await vi.waitFor(async () =>
-      expect((await store().get(grandchild.id))?.status).toBe("cancelled")
+    for (const { id, stub } of [child, grandchild, finished]) {
+      expect(await sessionStatus(stub)).toBe("archived");
+      expect((await store().get(id))?.status).toBe("archived");
+    }
+    expect(await unfinishedMessages(child.stub)).toBe(0);
+    expect(await sessionStatus(handoff.stub)).not.toBe("archived");
+    expect((await store().get(cancelled.id))?.status).toBe("cancelled");
+    // A child closed with its parent reports nothing back to it.
+    expect(
+      await queryDO(parent.stub, "SELECT id FROM messages WHERE source = 'child_result'")
+    ).toEqual([]);
+  });
+
+  it("closes no children when the parent itself refuses to be archived", async () => {
+    const parent = await parentSession();
+    const child = await childSession(parent.sessionName);
+    await runTurn(child.stub);
+    await runTurn(parent.stub);
+
+    const refused = await post(`/sessions/${parent.sessionName}/archive`, { force: true });
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toMatchObject({ outcome: "skipped_queued_work" });
+    expect(await sessionStatus(child.stub)).toBe("active");
+    expect(await unfinishedMessages(child.stub)).toBe(1);
+  });
+
+  it("stops the agents of archived children on their owner's computer", async () => {
+    await seedActiveUser(PERSON);
+    await new LocalSandboxHostStore(env.DB).checkIn(PERSON, { name: "Studio", runnerVersion: "1" });
+    const parent = await parentSession();
+    const child = await childSession(parent.sessionName, { backend: "local" });
+    await waitForSandboxStatus(child.stub, "connecting");
+    await runTurn(child.stub);
+    const [sandbox] = await queryDO<{ modal_sandbox_id: string }>(
+      child.stub,
+      "SELECT modal_sandbox_id FROM sandbox"
     );
+
+    const forced = await post(`/sessions/${parent.sessionName}/archive`, { force: true });
+    expect(forced.status).toBe(200);
+    const { results } = await env.DB.prepare(
+      "SELECT kind, session_id, sandbox_id FROM local_sandbox_commands WHERE kind = 'stop'"
+    ).all();
+    expect(results).toEqual([
+      { kind: "stop", session_id: child.id, sandbox_id: sandbox!.modal_sandbox_id },
+    ]);
   });
 
   it("archives at once when no owned child is running", async () => {
     const parent = await parentSession();
-    await childSession(parent.sessionName, { status: "completed" });
+    const finished = await childSession(parent.sessionName, { status: "completed" });
     await childSession(parent.sessionName, { kind: "handoff" });
 
     const archived = await post(`/sessions/${parent.sessionName}/archive`);
     expect(archived.status).toBe(200);
     expect(await sessionStatus(parent.stub)).toBe("archived");
+    expect(await sessionStatus(finished.stub)).toBe("archived");
+  });
+
+  it("takes the settled children along in a bulk archive", async () => {
+    const parent = await parentSession();
+    const finished = await childSession(parent.sessionName, { status: "completed" });
+
+    const response = await serviceFetch("https://cp.test/sessions/batch-archive", {
+      method: "POST",
+      body: JSON.stringify({ sessionIds: [parent.sessionName] }),
+      initialUserRole: "administrator",
+    });
+    expect(response.status).toBe(200);
+    await vi.waitFor(async () => expect(await sessionStatus(finished.stub)).toBe("archived"));
   });
 
   it("leaves a parent with running owned children out of a bulk archive", async () => {

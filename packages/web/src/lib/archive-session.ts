@@ -22,7 +22,7 @@ export function strandedChildrenConfirmation(
     `${runningChildren.length} child session(s) working for this session are still running:`,
     ...names,
     "",
-    "Archive anyway? They will be cancelled first.",
+    "Archive anyway? They will be stopped and archived too.",
   ].join("\n");
 }
 
@@ -50,7 +50,7 @@ function postArchive(sessionId: string, force: boolean) {
 
 /**
  * Archives a session via the API. When child sessions working for it are still running, the
- * person confirms before they are cancelled and the session is archived.
+ * person confirms before they are stopped and archived along with it.
  *
  * Returns `true` when the request succeeds. Callers are responsible for
  * updating any client-side caches or navigation state.

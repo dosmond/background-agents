@@ -57,7 +57,8 @@ back up on its next start, including its time limit. Each build of the runtime g
 virtualenv under `~/.danstack-ai/runtime/`, so an app update never replaces the one a running
 session uses; older ones are removed once no session runs from them.
 
-At most four sessions run at once. Agents run as your user account: see the caveats in
+A session here can start child sessions, which run here too. At most eight sessions run at once; one
+more waits a few minutes for another to stop. Agents run as your user account: see the caveats in
 docs/LOCAL_SANDBOXES.md.
 
 ### Full access
@@ -101,6 +102,7 @@ danstack automations create --webhook --name "Triage" --repo owner/name -f triag
 danstack list
 danstack show <id>                  # status and transcript
 danstack send <id> -m "Also update the docs" --wait
+danstack archive <id> --force       # and its child sessions, even ones still running
 danstack help
 ```
 

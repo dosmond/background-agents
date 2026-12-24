@@ -451,6 +451,7 @@ describe("ChildSessionsHandler", () => {
     expect(await response.json()).toEqual({
       repoOwner: "acme",
       harness: "opencode",
+      sandboxBackend: "cloud",
       repoName: "repo",
       repoId: 123,
       model: TEST_MODELS.default,

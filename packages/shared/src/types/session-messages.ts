@@ -71,8 +71,12 @@ export const sessionMessageIdSchema = z
   .max(128)
   .regex(/^[A-Za-z0-9_-]+$/, "messageId may hold only letters, digits, '-' and '_'");
 
+/** Names the session that spawned the sender, which a child is never told the id of. */
+export const PARENT_SESSION_TARGET = "parent";
+
 /** Body of `POST /sessions/:id/send-message`, where `:id` is the sending session. */
 export const sendSessionMessageRequestSchema = z.object({
+  /** The recipient's session id, or PARENT_SESSION_TARGET. */
   targetSessionId: z.string().min(1),
   content: z.string(),
   /** Retries with the same id deliver once. A missing id gets a fresh one. */

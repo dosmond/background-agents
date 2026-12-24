@@ -882,6 +882,13 @@ granted to Owner and Administrator by default and available to custom roles. Adm
 authorization auditing use the ordinary RBAC pipeline. Single-session `/sessions/:id/archive`
 continues to use workspace `sessions.lifecycle`; it is not participant-scoped.
 
+Archiving a session also archives the children it owns, and theirs. While any of them is running,
+the single endpoint answers 409 `owned_children_running` until retried with `{ "force": true }`,
+which stops them; a batch skips that session. The session itself is archived first, so one that
+refuses keeps its children. A 502 `owned_children_not_archived` means it was archived but the
+children in `failedChildIds` were not; archiving again retries them. A batch archives the children
+after it responds.
+
 A valid batch returns HTTP 200 with one result per ID, in request order:
 
 ```json
