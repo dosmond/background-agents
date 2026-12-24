@@ -1,0 +1,109 @@
+packages/control-plane/src/session/http/handlers/session-lifecycle.handler.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 72-73,148-155,167-168,177,274
+  s_e9f0f30a78dea9::t_8bee77dc18c0ca 7
+packages/control-plane/src/routes/session-batch-archive.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 15,98-113
+packages/control-plane/src/session/components.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 928-929,1122
+packages/shared/src/types/session-api.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 195-196,462,467-468
+  s_e9f0f30a78dea9::t_993e5f0b821551 469
+packages/control-plane/src/session/batch-archive.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 17-18,23-25,38-41,45-49,52,68
+apps/desktop/src/cli/main.ts
+  s_e9f0f30a78dea9::t_8bee77dc18c0ca 71,359,524
+packages/control-plane/src/mcp-tools/tools.ts
+  s_e9f0f30a78dea9::t_8bee77dc18c0ca 505-515,517-520
+packages/control-plane/src/sandbox/local/admission.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 40-43,67-85
+  s_e9f0f30a78dea9::t_1b12f6c2074e9b 86-87
+apps/desktop/src/local-host.ts
+  s_e9f0f30a78dea9::t_a02b5643746bc3 287,305-306,309,329-330
+  s_e9f0f30a78dea9::t_8bee77dc18c0ca 27-36,121-122,152,300,304,307-308,310-328,331-337,401,429,441
+packages/control-plane/src/routes/session-children.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 23,74,156-182,214-219,247,260-261,265-270
+  s_e9f0f30a78dea9::t_abc27511c7297a 271
+packages/control-plane/src/routes/sandbox-acting-viewer.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 7,30-47
+  s_e9f0f30a78dea9::t_5620f0f9a78a61 48-49
+packages/control-plane/src/routes/session-messages.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 19,39,135,137-145,157-158,178
+packages/control-plane/src/session/session-status-service.test.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 137,203
+packages/control-plane/src/session/session-status-service.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 182-183,186-189,195,200
+packages/web/src/app/api/sessions/[id]/archive/route.ts
+  s_e9f0f30a78dea9::t_8bee77dc18c0ca 9
+packages/control-plane/src/session/http/handlers/child-sessions.handler.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 22,115,209-210
+docs/HOW_IT_WORKS.md
+  s_e9f0f30a78dea9::t_7f39845e79ec35 525-546,556-559,565-567
+packages/control-plane/README.md
+  s_e9f0f30a78dea9::t_7f39845e79ec35 885-891
+packages/control-plane/src/session/http/handlers/session-lifecycle.handler.test.ts
+  s_e9f0f30a78dea9::t_7f30e4b0918123 36,53
+  s_e9f0f30a78dea9::t_8821e69fc263e4 10-14,21,26,28,58-74
+apps/desktop/README.md
+  s_e9f0f30a78dea9::t_7f39845e79ec35 60-61,105
+packages/control-plane/src/session/spawn-context.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 6,41-42
+packages/shared/src/types/session-messages.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 74-76,79
+README.md
+  s_e9f0f30a78dea9::t_7f39845e79ec35 285-286,288
+docs/LOCAL_SANDBOXES.md
+  s_e9f0f30a78dea9::t_7f39845e79ec35 13-16,36-52
+packages/control-plane/src/db/session-index.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 1039-1060
+  s_e9f0f30a78dea9::t_ff212728376594 1038
+packages/control-plane/test/integration/sandbox-shutdown.test.ts
+  s_e9f0f30a78dea9::t_baa84899b2b17a 334-338
+packages/control-plane/test/integration/local-orchestrator.test.ts
+  s_e9f0f30a78dea9::t_baa84899b2b17a 29-111,179
+  s_e9f0f30a78dea9::t_6868a578e9ef25 1-28,112-178,180-222
+packages/control-plane/src/sandbox/lifecycle/manager.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 2193-2210,2219,2222
+packages/sandbox-runtime/src/sandbox_runtime/harness/tools.py
+  s_e9f0f30a78dea9::t_8bee77dc18c0ca 589-591,594,612-616,622-623,1282-1295,1333-1335,1347-1350,1518-1519,1526
+packages/control-plane/src/routes/session-child-spawn.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 54,209-216,352
+packages/web/src/lib/archive-session.ts
+  s_e9f0f30a78dea9::t_8bee77dc18c0ca 25,53
+packages/control-plane/test/integration/child-ownership.test.ts
+  s_e9f0f30a78dea9::t_baa84899b2b17a 18-19,41-46,76,81-106,168,172-174,194-221
+  s_e9f0f30a78dea9::t_200e5bb305e91d 12,222-229,231-239,244,250-263
+packages/control-plane/src/routes/session-close-guard.ts
+  s_e9f0f30a78dea9::t_048b2a46c74bc3 4-5,9,17,25-28,37-40,81-133,146,159-160,165-180
+apps/desktop/src/cli/api.ts
+  s_e9f0f30a78dea9::t_8bee77dc18c0ca 181-187
+apps/desktop/src/local-host.test.ts
+  s_e9f0f30a78dea9::t_08140204114115 9,110-115,314,317-318,325-348
+packages/control-plane/src/mcp-tools/tools.test.ts
+  s_e9f0f30a78dea9::t_43afb85acaaef5 491-496
+packages/control-plane/src/router.spawn-child-grants.test.ts
+  s_e9f0f30a78dea9::t_c137ee5174bcf3 67
+packages/control-plane/src/router.spawn-child.test.ts
+  s_e9f0f30a78dea9::t_f50f759cc0e870 94,129
+packages/control-plane/src/sandbox/lifecycle/manager-shutdown.test.ts
+  s_e9f0f30a78dea9::t_3df80e1d8cb6d6 628-648
+packages/control-plane/src/session/http/handlers/child-sessions.handler.test.ts
+  s_e9f0f30a78dea9::t_534bb70b0beb63 454
+packages/sandbox-runtime/tests/test_tools.py
+  s_e9f0f30a78dea9::t_87b1cac9ef54f1 120-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dce70c04b0162403d77e500863dc5c4220321681",
+  "prompts": {},
+  "sessions": {
+    "s_e9f0f30a78dea9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5c9433f0-8f65-40df-b93d-ad4661217745",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}
