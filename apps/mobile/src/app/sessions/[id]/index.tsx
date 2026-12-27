@@ -555,9 +555,11 @@ export default function SessionScreen() {
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   // Whether the keyboard was up when the model picker opened, so it comes back after.
   const refocus = useRef(false);
-  const listRef = useRef<FlatList<ThreadRow>>(null);
+  const threadRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const atBottom = useRef(true);
   const scrolledOnce = useRef(false);
+  // How the reader is moving the thread, if they are: with a finger down, or by a fling.
+  const readerScroll = useRef<"drag" | "fling" | null>(null);
 
   const session = data?.session;
   const working = isWorking(data);
@@ -843,11 +845,26 @@ export default function SessionScreen() {
   /** Scroll to the newest activity if the reader is at the end, once layout has settled. */
   const followEnd = (animated: boolean) => {
     if (!atBottom.current) return;
-    requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated }));
+    requestAnimationFrame(() => {
+      // The reader may have started scrolling since.
+      if (atBottom.current) threadRef.current?.scrollToEnd({ animated });
+    });
     scrolledOnce.current = true;
   };
 
-  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+  /** Following stops while the reader is scrolling, so new activity never fights their finger. */
+  const onReaderScrollStart = (kind: "drag" | "fling") => {
+    readerScroll.current = kind;
+    atBottom.current = false;
+  };
+
+  const onReaderScrollEnd = (
+    kind: "drag" | "fling",
+    event: NativeSyntheticEvent<NativeScrollEvent>
+  ) => {
+    // iOS also reports our own animated scrolls ending as a fling's end, even with a finger down.
+    if (readerScroll.current !== kind) return;
+    readerScroll.current = null;
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     atBottom.current =
       contentOffset.y + layoutMeasurement.height >= contentSize.height - STICK_TO_BOTTOM_THRESHOLD;
@@ -907,32 +924,22 @@ export default function SessionScreen() {
       </View>
 
       {tab === "chat" ? (
-        <FlatList
-          ref={listRef}
-          data={timeline}
-          keyExtractor={(item) => item.key}
-          renderItem={({ item }) => (
-            <TimelineRow
-              item={item}
-              sessionId={session.id}
-              onOpenMedia={openMedia}
-              onOpenAttachment={setViewingAttachment}
-              latestMessageId={latestMessageId}
-              onAnswer={showComposer ? answerQuestion : null}
-              boardIds={boardIds}
-              onOpenBoard={setViewingBoardId}
-            />
-          )}
+        // Not a FlatList: that estimates the height of rows it hasn't rendered, so its end moves as
+        // rows render and following it makes the thread jump. A snapshot's timeline is capped by
+        // the control plane, so rendering every row is affordable.
+        <ScrollView
+          ref={threadRef}
           contentContainerStyle={styles.timeline}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-          // Only the reader's own scrolling moves the "at the bottom" mark, never a programmatic one.
-          onScrollEndDrag={onScroll}
-          onMomentumScrollEnd={onScroll}
+          onScrollBeginDrag={() => onReaderScrollStart("drag")}
+          onScrollEndDrag={(event) => onReaderScrollEnd("drag", event)}
+          onMomentumScrollBegin={() => onReaderScrollStart("fling")}
+          onMomentumScrollEnd={(event) => onReaderScrollEnd("fling", event)}
           // Follow new activity only while the reader is at the end, so polling never yanks
           // someone who scrolled up to read.
           onContentSizeChange={() => followEnd(scrolledOnce.current)}
-          // The list also shrinks under it (the keyboard, quick actions appearing): stay at the end.
+          // The thread also shrinks (the keyboard, quick actions appearing): stay at the end.
           onLayout={() => followEnd(false)}
           refreshControl={
             <RefreshControl
@@ -943,79 +950,83 @@ export default function SessionScreen() {
               progressBackgroundColor={colors.surfaceRaised}
             />
           }
-          ListHeaderComponent={
-            <>
-              {data?.timeline.hasMore ? (
-                <Text style={styles.olderHint}>Earlier activity is in the web app.</Text>
-              ) : null}
-              {data?.spawnError ? (
-                <ErrorBanner message={data.spawnError} style={{ margin: 0 }} />
-              ) : null}
-            </>
-          }
-          ListEmptyComponent={
-            working ? undefined : (
-              <EmptyState
-                icon="arrowUp"
-                title="No activity yet"
-                detail="Send a prompt to get the agent started."
-              />
-            )
-          }
-          ListFooterComponent={
-            <>
-              {queued.map((item) => (
-                <View key={item.messageId} style={styles.userTurn}>
-                  <View style={styles.queuedHeader}>
-                    <Text style={[styles.author, styles.queuedFaded]}>Queued</Text>
-                    {canSendNow ? (
-                      <Pressable
-                        onPress={() => void sendNow(item.messageId)}
-                        disabled={sendingNowId !== null}
-                        hitSlop={10}
-                        style={({ pressed }) => [
-                          styles.sendNow,
-                          sendingNowId !== null &&
-                            sendingNowId !== item.messageId && {
-                              opacity: 0.4,
-                            },
-                          pressed && { opacity: 0.7 },
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityLabel="Send now"
-                        accessibilityHint="Stops the current turn and runs this message next"
-                        accessibilityState={{
-                          disabled: sendingNowId !== null,
-                          busy: sendingNowId === item.messageId,
-                        }}
-                      >
-                        {sendingNowId === item.messageId ? (
-                          <InlineSpinner color={colors.accent} />
-                        ) : (
-                          <Icon name="arrowUp" size={12} color={colors.accent} />
-                        )}
-                        <Text style={styles.sendNowLabel}>Send now</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                  <View style={[styles.userBubble, styles.queuedBubble, styles.queuedFaded]}>
-                    <Text style={styles.userText}>{item.content}</Text>
-                  </View>
-                </View>
-              ))}
-              {working && !showsLiveWork ? (
-                <View style={styles.working}>
-                  <InlineSpinner />
-                  <Text style={styles.workingText}>
-                    {SANDBOX_STARTING.includes(session.sandboxStatus)
-                      ? "Starting the sandbox…"
-                      : "Working…"}
-                  </Text>
-                </View>
-              ) : null}
-            </>
-          }
-        />
+        >
+          {data?.timeline.hasMore ? (
+            <Text style={styles.olderHint}>Earlier activity is in the web app.</Text>
+          ) : null}
+          {data?.spawnError ? (
+            <ErrorBanner message={data.spawnError} style={{ margin: 0 }} />
+          ) : null}
+          {timeline.map((item) => (
+            <TimelineRow
+              key={item.key}
+              item={item}
+              sessionId={session.id}
+              onOpenMedia={openMedia}
+              onOpenAttachment={setViewingAttachment}
+              latestMessageId={latestMessageId}
+              onAnswer={showComposer ? answerQuestion : null}
+              boardIds={boardIds}
+              onOpenBoard={setViewingBoardId}
+            />
+          ))}
+          {timeline.length === 0 && !working ? (
+            <EmptyState
+              icon="arrowUp"
+              title="No activity yet"
+              detail="Send a prompt to get the agent started."
+            />
+          ) : null}
+          {queued.map((item) => (
+            <View key={item.messageId} style={styles.userTurn}>
+              <View style={styles.queuedHeader}>
+                <Text style={[styles.author, styles.queuedFaded]}>Queued</Text>
+                {canSendNow ? (
+                  <Pressable
+                    onPress={() => void sendNow(item.messageId)}
+                    disabled={sendingNowId !== null}
+                    hitSlop={10}
+                    style={({ pressed }) => [
+                      styles.sendNow,
+                      sendingNowId !== null &&
+                        sendingNowId !== item.messageId && {
+                          opacity: 0.4,
+                        },
+                      pressed && { opacity: 0.7 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Send now"
+                    accessibilityHint="Stops the current turn and runs this message next"
+                    accessibilityState={{
+                      disabled: sendingNowId !== null,
+                      busy: sendingNowId === item.messageId,
+                    }}
+                  >
+                    {sendingNowId === item.messageId ? (
+                      <InlineSpinner color={colors.accent} />
+                    ) : (
+                      <Icon name="arrowUp" size={12} color={colors.accent} />
+                    )}
+                    <Text style={styles.sendNowLabel}>Send now</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              <View style={[styles.userBubble, styles.queuedBubble, styles.queuedFaded]}>
+                <Text style={styles.userText}>{item.content}</Text>
+              </View>
+            </View>
+          ))}
+          {working && !showsLiveWork ? (
+            <View style={styles.working}>
+              <InlineSpinner />
+              <Text style={styles.workingText}>
+                {SANDBOX_STARTING.includes(session.sandboxStatus)
+                  ? "Starting the sandbox…"
+                  : "Working…"}
+              </Text>
+            </View>
+          ) : null}
+        </ScrollView>
       ) : (
         <ChangesTab sessionId={session.id} diff={diff} />
       )}
