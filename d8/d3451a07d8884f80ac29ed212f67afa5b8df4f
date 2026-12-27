@@ -1,0 +1,55 @@
+apps/desktop/src/local-runtime.ts
+  s_3e245be56df099::t_a0c97126534959 15-17,19-22,250-267
+  s_3e245be56df099::t_4b612b93d7a394 18,268
+  s_3e245be56df099::t_e7bcf24afbe65b 269
+packages/sandbox-runtime/src/sandbox_runtime/harness/claude.py
+  s_3e245be56df099::t_014291d74e1ae2 43,148-149,249,264-265,295,310-314,347,352-354
+  s_3e245be56df099::t_e4b411b8298b40 250
+packages/sandbox-runtime/tests/claude_fakes.py
+  s_3e245be56df099::t_e4b411b8298b40 181
+apps/desktop/src/local-protocol.ts
+  s_3e245be56df099::t_a0c97126534959 180-188,194-195,208-216,218-238
+  s_3e245be56df099::t_4b612b93d7a394 189-193,196-207,217
+apps/desktop/src/local-host.html
+  s_3e245be56df099::t_06d01e4e4ec1ce 130-140,148,153,174-175
+  s_3e245be56df099::t_9198862cf0a12e 176
+packages/sandbox-runtime/src/sandbox_runtime/harness/__init__.py
+  s_3e245be56df099::t_014291d74e1ae2 96,100-101,113
+packages/sandbox-runtime/tests/test_claude_full_access.py
+  s_3e245be56df099::t_e4b411b8298b40 1-29,36-47,49-50,55-80,82-140
+  s_3e245be56df099::t_9cff2a9e0b9443 30-35,48,51-54,81
+apps/desktop/src/local-host-app.ts
+  s_3e245be56df099::t_06d01e4e4ec1ce 12,20,31-35,41,151-158,174,186,200-204,211-214,256
+apps/desktop/src/local-host.ts
+  s_3e245be56df099::t_a0c97126534959 11,54-58,211,214,217,221-224
+  s_3e245be56df099::t_06d01e4e4ec1ce 21
+apps/desktop/src/local-host.test.ts
+  s_3e245be56df099::t_e603f8a3f48187 36-39,41
+  s_3e245be56df099::t_a64967017c9789 42-50,81,119-140,142-146
+  s_3e245be56df099::t_37088466d7b802 40
+  s_3e245be56df099::t_4b612b93d7a394 141
+  s_3e245be56df099::t_970ff1ef3f5143 147
+apps/desktop/src/local-protocol.test.ts
+  s_3e245be56df099::t_a64967017c9789 132-135,140-142,147-152,156-158,160,173-174
+  s_3e245be56df099::t_e603f8a3f48187 4-5,136-139,143-146
+  s_3e245be56df099::t_4b612b93d7a394 6,153-155,159,161-172
+packages/sandbox-runtime/src/sandbox_runtime/harness/claude_env.py
+  s_3e245be56df099::t_014291d74e1ae2 116-126,131-144,146-161,207-211,214-220,286-296,298-306
+  s_3e245be56df099::t_9cff2a9e0b9443 25,127-130,145,162-182,297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d8d3451a07d8884f80ac29ed212f67afa5b8df4f",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

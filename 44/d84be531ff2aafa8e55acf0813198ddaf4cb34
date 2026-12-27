@@ -1,0 +1,24 @@
+docs/plans/design-canvas.md
+  s_1e4fb72c51d8af::t_8ae3c7aa33b6bb 232-233,265-271
+  s_1e4fb72c51d8af::t_f0c60bd58f2aca 189-190,192-194,201-204,257-260
+  s_1e4fb72c51d8af::t_6dbf695f535391 261
+docs/plans/design-canvas-implementation.md
+  s_1e4fb72c51d8af::t_129b6701891061 1-362
+  s_1e4fb72c51d8af::t_b4ed543699ad45 363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "44d84be531ff2aafa8e55acf0813198ddaf4cb34",
+  "prompts": {},
+  "sessions": {
+    "s_1e4fb72c51d8af": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2b56b67a-532e-4bdb-8583-cad7e1aac025",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

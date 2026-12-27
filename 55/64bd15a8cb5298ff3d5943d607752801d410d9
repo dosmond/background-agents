@@ -1,0 +1,41 @@
+packages/web/src/hooks/use-timeline-find.ts
+  s_19b35d56045de7::t_0d513d0e9cc851 46-49
+  s_19b35d56045de7::t_c90bdac77170a1 1-45,50-169
+packages/web/src/lib/timeline-find.test.ts
+  s_19b35d56045de7::t_273dccab080db7 1-83,85-88
+  s_19b35d56045de7::t_e11de910cba604 84
+packages/web/src/app/globals.css
+  s_19b35d56045de7::t_0d513d0e9cc851 586-596
+packages/web/src/lib/timeline-find-highlight.ts
+  s_19b35d56045de7::t_d838ba415e7d7c 1-56
+packages/web/src/components/session-timeline-find.test.tsx
+  s_19b35d56045de7::t_273dccab080db7 1-122
+packages/web/src/components/timeline-find-bar.tsx
+  s_19b35d56045de7::t_fcbb84ca228ae6 1-6,8-49,51,53-64,66-69,71-105
+  s_19b35d56045de7::t_78be1cfe596633 50,52
+  s_19b35d56045de7::t_712f1563e78ab0 7,65,70
+packages/web/src/lib/timeline-find.ts
+  s_19b35d56045de7::t_2910be64513e0f 1-100
+packages/web/src/components/session-timeline.tsx
+  s_19b35d56045de7::t_0d513d0e9cc851 55-60,211-230,369,385,706,739-746,757-759,801-808,818,829-836
+  s_19b35d56045de7::t_831d56626881c1 370-373
+  s_19b35d56045de7::t_896dcd0dc2abd9 363-367
+  s_19b35d56045de7::t_2c3c147614cb46 374-384,386
+  s_19b35d56045de7::t_cea62ea9b194b2 231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5564bd15a8cb5298ff3d5943d607752801d410d9",
+  "prompts": {},
+  "sessions": {
+    "s_19b35d56045de7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "78d39793-1714-4c6c-b436-88c5285bed72",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

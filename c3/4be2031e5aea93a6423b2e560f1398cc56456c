@@ -1,0 +1,22 @@
+packages/sandbox-runtime/tests/test_opencode_server.py
+  s_3e245be56df099::t_c10689cb79ad23 7
+  s_3e245be56df099::t_19ec6e1c702c83 92,375-393
+packages/sandbox-runtime/src/sandbox_runtime/opencode_server.py
+  s_3e245be56df099::t_65721238829933 25,98-111,540,542
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c34be2031e5aea93a6423b2e560f1398cc56456c",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

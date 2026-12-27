@@ -1,0 +1,35 @@
+apps/desktop/README.md
+  s_aeff7c4cfafda9::t_6d297b4e036aa0 100
+apps/desktop/src/cli/api.ts
+  s_797a5a309fef55::t_70596130883f53 87,91,94-95,204-210
+apps/desktop/src/cli/automations.test.ts
+  s_797a5a309fef55::t_d049717071bada 45-58,60-61
+apps/desktop/src/cli/automations.ts
+  s_aeff7c4cfafda9::t_935191d4620baf 2,13,21-23,35-42,51-53,65-66
+apps/desktop/src/cli/main.ts
+  s_797a5a309fef55::t_4401bf9f190c8e 75,78-81,289-290,293,297-298,357
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c621bc92ef927e30cb037276481a24b5e1907c25",
+  "prompts": {},
+  "sessions": {
+    "s_797a5a309fef55": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a4809847-c9ec-4cce-8936-38b751450cde",
+        "model": "unknown"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    },
+    "s_aeff7c4cfafda9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d436f73f-49e6-4e4a-aba3-4b9b2a8d3af3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

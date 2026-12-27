@@ -1,0 +1,46 @@
+packages/web/src/app/(app)/(sidebar)/session/[id]/page.tsx
+  s_3e245be56df099::t_8787b5d6fe2895 62,537-545
+  s_3e245be56df099::t_e47c13ea62696c 546
+packages/control-plane/src/sandbox/lifecycle/manager.ts
+  s_3e245be56df099::t_a7f475d48e1b8f 443-448,2149,2151-2155,2165,2167,2169-2170
+  s_3e245be56df099::t_32c711217dc375 2150,2156-2160,2162-2164,2166
+  s_3e245be56df099::t_a51b805593a945 2161,2171-2172,2174-2175
+  s_3e245be56df099::t_32c04b35cb1ae4 2168,2173
+  s_3e245be56df099::t_6febb0438b080b 2176-2177
+packages/control-plane/src/routes/session-runtime-proxy.ts
+  s_3e245be56df099::t_a7f475d48e1b8f 409-422
+packages/control-plane/src/session/http/routes.ts
+  s_3e245be56df099::t_a7f475d48e1b8f 32,96-100
+packages/control-plane/src/router.policy.test.ts
+  s_3e245be56df099::t_9a354485c53d71 66,69-70,1109
+packages/web/src/components/sandbox-start-failed-banner.tsx
+  s_3e245be56df099::t_d55c7a4a0a697f 7,50
+  s_3e245be56df099::t_8787b5d6fe2895 1-6,8-49,51-66
+packages/control-plane/src/session/components.ts
+  s_3e245be56df099::t_a7f475d48e1b8f 1076
+packages/web/src/components/sandbox-start-failed-banner.test.tsx
+  s_3e245be56df099::t_d55c7a4a0a697f 1-47
+packages/control-plane/src/sandbox/lifecycle/manager-retry-start.test.ts
+  s_3e245be56df099::t_7e106a1f35fcdf 1-53,55-59,72-84
+  s_3e245be56df099::t_a51b805593a945 54,60-71
+packages/control-plane/src/session/contracts.ts
+  s_3e245be56df099::t_a7f475d48e1b8f 90
+packages/web/src/app/api/sessions/[id]/sandbox-retry/route.ts
+  s_3e245be56df099::t_8787b5d6fe2895 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5de54619e50719dcb69c93b66222afbe8af83420",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

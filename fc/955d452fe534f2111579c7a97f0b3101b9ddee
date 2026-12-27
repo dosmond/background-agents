@@ -1,0 +1,39 @@
+packages/web/src/components/ui/sonner.tsx
+  s_3e245be56df099::t_e821c841a47f33 5,12
+packages/web/src/lib/color-themes.ts
+  s_3e245be56df099::t_15f06e68465078 1-56
+packages/web/src/lib/color-themes.test.ts
+  s_3e245be56df099::t_1ca68cd19a87d3 1-43
+packages/web/src/app/globals.css
+  s_3e245be56df099::t_61febe04e4c041 6-7,237-248,309-490
+  s_3e245be56df099::t_bfcdb7bcd8478d 491
+packages/web/src/components/syntax-highlight-theme.tsx
+  s_3e245be56df099::t_e821c841a47f33 5,26,28
+packages/web/src/components/settings/appearance-settings.tsx
+  s_3e245be56df099::t_1d66952ae889ea 21-27,35-37,44-49,53-94,137-155,164-166,168,187,202-213
+  s_3e245be56df099::t_325fa16cd160da 38-43,50-52
+packages/web/src/app/providers.tsx
+  s_3e245be56df099::t_e821c841a47f33 9,22-28
+packages/web/src/components/session-changes-panel.tsx
+  s_3e245be56df099::t_e821c841a47f33 5,457
+packages/web/src/components/settings/appearance-settings.test.tsx
+  s_3e245be56df099::t_3f651c7486130a 12-13,15-19,22-26,28-55
+packages/web/src/components/mermaid-code-block.tsx
+  s_3e245be56df099::t_e821c841a47f33 7,46-47,56,64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fc955d452fe534f2111579c7a97f0b3101b9ddee",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

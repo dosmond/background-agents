@@ -1,0 +1,39 @@
+packages/web/src/components/settings/session-messages-settings.tsx
+  s_3e245be56df099::t_bac788b82f7c5b 1-65
+packages/web/src/lib/tool-formatters.ts
+  s_3e245be56df099::t_1f3c29f5b42f8c 381-392
+packages/web/src/components/settings/settings-registry.ts
+  s_3e245be56df099::t_8f9cd90191ff00 11,113-122
+  s_3e245be56df099::t_234697882713c2 123-125
+packages/web/src/lib/tool-formatters.test.ts
+  s_3e245be56df099::t_e30863862a199f 40-53
+packages/web/src/components/session-timeline-session-message.test.tsx
+  s_3e245be56df099::t_db4b76fc542084 1-90
+packages/web/src/components/settings/session-messages-settings.test.tsx
+  s_3e245be56df099::t_a589507462a07c 1-56
+packages/web/src/components/session-timeline.tsx
+  s_3e245be56df099::t_8d3ea40bdabf01 48
+  s_3e245be56df099::t_2836a1513a50bb 556-576
+packages/web/src/hooks/use-session-message-preferences.ts
+  s_3e245be56df099::t_76e2928a6883f8 1-35
+packages/web/src/app/api/session-message-preferences/route.ts
+  s_3e245be56df099::t_6d87ed1e1633dd 1-6
+packages/web/src/components/session-message.tsx
+  s_3e245be56df099::t_e733ed55dc369e 1-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6e9bb4f71323b536da0400ec5d8cdd503ecb7309",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

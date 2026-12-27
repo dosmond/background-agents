@@ -1,0 +1,25 @@
+packages/sandbox-runtime/src/sandbox_runtime/repository_sync.py
+  s_3e245be56df099::t_2a523b841de78f 185-187
+packages/sandbox-runtime/tests/test_local_sandbox.py
+  s_3e245be56df099::t_923422da158743 3,110-113,127-137
+apps/desktop/src/local-host-app.ts
+  s_3e245be56df099::t_2de15a916ea3b3 125-127
+apps/desktop/README.md
+  s_3e245be56df099::t_c52a2c4592c9a1 41-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "608f82fe9cd085c51d7c6e2322dc8863b07c1944",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

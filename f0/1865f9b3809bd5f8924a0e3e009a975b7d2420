@@ -1,0 +1,22 @@
+docs/plans/design-canvas-implementation.md
+  s_e4d5f89ffa49bf::t_e2cd2cb624655a 10-14
+apps/mobile/src/components/board-viewer.tsx
+  s_e4d5f89ffa49bf::t_645a787aa6670a 249-251,317-319,321-322
+  s_e4d5f89ffa49bf::t_8b9e557076081f 320,323-324
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f01865f9b3809bd5f8924a0e3e009a975b7d2420",
+  "prompts": {},
+  "sessions": {
+    "s_e4d5f89ffa49bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6962dc0d-5e29-4038-ad5c-58637a435e65",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

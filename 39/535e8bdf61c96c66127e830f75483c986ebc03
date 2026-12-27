@@ -1,0 +1,51 @@
+packages/web/src/components/canvas/canvas-pins.tsx
+  s_e4d5f89ffa49bf::t_0d841688780229 1-64,69-118
+  s_e4d5f89ffa49bf::t_00a34351327675 65-68
+packages/web/src/components/canvas/canvas.css
+  s_e4d5f89ffa49bf::t_00a34351327675 101-110
+packages/web/src/components/canvas/canvas-comment.tsx
+  s_e4d5f89ffa49bf::t_613f17300e393d 1-35,39-59,67-87,90-101,103-116,118-121,124,130-369
+  s_e4d5f89ffa49bf::t_00a34351327675 60-66,89
+  s_e4d5f89ffa49bf::t_0d841688780229 36-38,88,102,117,122-123,125-129
+packages/web/src/hooks/use-session-canvas.ts
+  s_e4d5f89ffa49bf::t_2eabccbb7be687 11,128-178
+packages/web/src/components/canvas/session-canvas-pane.tsx
+  s_e4d5f89ffa49bf::t_2dcb5776e45419 3,7,16,26-28,43-46,101-103
+packages/web/src/app/api/sessions/[id]/canvas/comments/route.ts
+  s_e4d5f89ffa49bf::t_800e13bf07e8d6 1-36
+packages/web/src/app/api/sessions/[id]/canvas/comments/route.test.ts
+  s_e4d5f89ffa49bf::t_800e13bf07e8d6 1-84
+packages/web/src/components/canvas/canvas-pins.test.ts
+  s_e4d5f89ffa49bf::t_81d181d7e37e0c 1-69
+packages/web/src/components/canvas/canvas-comment.test.tsx
+  s_e4d5f89ffa49bf::t_81d181d7e37e0c 1-110,114-147
+  s_e4d5f89ffa49bf::t_d5311f2b9c7172 111-113
+packages/web/src/app/(app)/(sidebar)/session/[id]/page.tsx
+  s_e4d5f89ffa49bf::t_2dcb5776e45419 51-52,356-392,424-426
+packages/web/src/components/canvas/canvas-view.test.tsx
+  s_e4d5f89ffa49bf::t_7245c845ec7361 272
+  s_e4d5f89ffa49bf::t_20503f69d8b454 3-5,9-27,29,37,47-68,78-80,88-104,107,119,139,144-215,219-271,273-280
+  s_e4d5f89ffa49bf::t_c85a323a988b63 216-218
+  s_e4d5f89ffa49bf::t_72a1d79d4ef58e 281
+packages/web/src/components/canvas/canvas-view.tsx
+  s_e4d5f89ffa49bf::t_00a34351327675 3,17,19,30-40,43,53,72,80-81,113-115,128-136,140-149,159-170,272-273,297-302,335-349,358-365,389-405,423-448,450-470,510-515,546,564,567-571,597-598,602-652,661,672-684,689-773,794-795,806-808,851-863,876,897,905,931
+packages/web/src/hooks/use-session-canvas.test.tsx
+  s_e4d5f89ffa49bf::t_81d181d7e37e0c 6-11,162-220
+  s_e4d5f89ffa49bf::t_bd4790ec907e1f 221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39535e8bdf61c96c66127e830f75483c986ebc03",
+  "prompts": {},
+  "sessions": {
+    "s_e4d5f89ffa49bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6962dc0d-5e29-4038-ad5c-58637a435e65",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

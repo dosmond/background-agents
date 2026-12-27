@@ -1,0 +1,66 @@
+apps/mobile/src/lib/ask-user.ts
+  s_96f50e80391fa6::t_a8bdcfda1367b8 1-111
+packages/sandbox-runtime/src/sandbox_runtime/harness/tools.py
+  s_96f50e80391fa6::t_a5dffe235a76db 49-53,417-429,833-863,1028-1085
+  s_96f50e80391fa6::t_d9a805fcd955d7 1086
+packages/shared/package.json
+  s_96f50e80391fa6::t_c61b3cf60ab912 161-164
+packages/web/src/lib/tool-formatters.ts
+  s_96f50e80391fa6::t_4cbd0e681c267c 350-353
+  s_96f50e80391fa6::t_889a7c92b28ce7 346-349,354-366
+apps/mobile/src/components/question-card.tsx
+  s_96f50e80391fa6::t_5896d7c7da13a2 72-74,86
+  s_96f50e80391fa6::t_641506a2013230 1-71,75-85,87-199
+apps/mobile/src/lib/timeline.test.ts
+  s_96f50e80391fa6::t_5896d7c7da13a2 370-374
+  s_96f50e80391fa6::t_e41320856b700b 4-11,360-369,375-421
+packages/web/src/lib/session-questions.tsx
+  s_96f50e80391fa6::t_6c7dd820cb2a51 1-3,5-35,45
+  s_96f50e80391fa6::t_006bd11ec67594 4,36-44
+packages/sandbox-runtime/tests/test_tools.py
+  s_96f50e80391fa6::t_b16c36fc321640 535,541-587
+packages/web/src/components/tool-call-renderers.tsx
+  s_96f50e80391fa6::t_20af883ff6bf35 6-7
+  s_96f50e80391fa6::t_0f7380d18d4a76 8,15-16,24,28-30
+packages/shared/src/ask-user-tool.test.ts
+  s_96f50e80391fa6::t_42cb3a2589bdb9 44-48
+  s_96f50e80391fa6::t_0710d24f97ed4f 1,9-39,71-106
+  s_96f50e80391fa6::t_34568d0fb55ff5 2-8,40-43,49-70
+packages/shared/src/ask-user-tool.ts
+  s_96f50e80391fa6::t_34568d0fb55ff5 66-93
+  s_96f50e80391fa6::t_5f281b9e1d36c3 1-65
+packages/web/src/components/ask-user-event.test.tsx
+  s_96f50e80391fa6::t_fd0be7583e65a4 1-139,142-245
+  s_96f50e80391fa6::t_4cbd0e681c267c 140-141
+apps/mobile/src/lib/timeline.ts
+  s_96f50e80391fa6::t_5896d7c7da13a2 171-172
+  s_96f50e80391fa6::t_26d6e8cb7b13ec 7,39-49,169-170,173-178,300-306
+  s_96f50e80391fa6::t_0c8038cdb37b93 307-308
+packages/web/src/components/ask-user-event.tsx
+  s_96f50e80391fa6::t_af41a169cef476 1-7,10-65,67-69,71-174
+  s_96f50e80391fa6::t_34568d0fb55ff5 8-9,66,70
+packages/web/src/lib/timeline-items.ts
+  s_96f50e80391fa6::t_20af883ff6bf35 4,64-77,114-119,278-280,286,292,297
+packages/web/src/app/(app)/(sidebar)/session/[id]/page.tsx
+  s_96f50e80391fa6::t_006bd11ec67594 42,194-218,384-400
+apps/mobile/src/app/sessions/[id]/index.tsx
+  s_96f50e80391fa6::t_5896d7c7da13a2 23,55,150-151,156-158,163-170,471-473,615-629,712-718
+apps/mobile/src/lib/ask-user.test.ts
+  s_96f50e80391fa6::t_44b48e08a0adc4 1-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d38a76e7cb59bf28a0e2685aca4af847baeb3e2d",
+  "prompts": {},
+  "sessions": {
+    "s_96f50e80391fa6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "89fec058-1c6d-4edf-87f6-34ac69977a0e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+packages/control-plane/src/db/repository-suggestion-preferences.ts
+  s_324156e742877a::t_57895a1c0d6507 1-44
+terraform/d1/migrations/0122_repository_suggestion_preferences.sql
+  s_324156e742877a::t_774664da682024 1-8
+packages/shared/src/types/repository-suggestions.test.ts
+  s_324156e742877a::t_10f908073014d9 35-37
+  s_324156e742877a::t_415289ba2493a6 1-34,38-70
+packages/control-plane/test/integration/repository-suggestions.test.ts
+  s_324156e742877a::t_ff1aa1b917d1ac 1-9,17-105,107-115,122-128,130-146
+  s_324156e742877a::t_10f908073014d9 10-16,106,116-121,129
+packages/control-plane/src/routes/catalog.ts
+  s_324156e742877a::t_a4f3bafdf92214 36,179-181
+packages/control-plane/test/integration/cleanup.ts
+  s_324156e742877a::t_a4f3bafdf92214 45
+packages/shared/src/types/repository-suggestions.ts
+  s_324156e742877a::t_debd2a88c99450 1-75
+packages/control-plane/src/router.policy.test.ts
+  s_324156e742877a::t_a06c03e8454a4f 66,69-70,1121,1141,1178,1180-1181,1187-1188
+packages/control-plane/src/routes/repository-suggestions.ts
+  s_324156e742877a::t_483a24e8fa493d 1-46,48-76
+  s_324156e742877a::t_a4f3bafdf92214 47
+packages/control-plane/README.md
+  s_324156e742877a::t_10f908073014d9 268-287,957-958
+packages/shared/package.json
+  s_324156e742877a::t_a7601f23c4a481 277-280
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_324156e742877a::t_b7f5b64e551740 50
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_324156e742877a::t_46706621d639ee 312-313
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_324156e742877a::t_b326499ea52e4d 325-326,639-640
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2a17b135ff3b0053806e5fd17879659a2be1284f",
+  "prompts": {},
+  "sessions": {
+    "s_324156e742877a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a4aa0825-994e-4df6-839a-ff716026fd86",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

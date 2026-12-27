@@ -1,0 +1,120 @@
+packages/sandbox-runtime/src/sandbox_runtime/paths.py
+  s_3e245be56df099::t_7ea698626fea01 1-17,19-37,46-50
+  s_3e245be56df099::t_a80208ae208a69 18,38-45
+packages/sandbox-runtime/src/sandbox_runtime/web_terminal.py
+  s_3e245be56df099::t_272fa1f2d0182f 9
+  s_3e245be56df099::t_a80208ae208a69 57
+packages/sandbox-runtime/tests/test_opencode_staging.py
+  s_3e245be56df099::t_c7c2ffa188871c 36-39
+packages/sandbox-runtime/src/sandbox_runtime/supervisor.py
+  s_3e245be56df099::t_588f133fb33a8a 213-230,666,765-772
+  s_3e245be56df099::t_dcfafd8217c8a4 23
+packages/sandbox-runtime/tests/test_local_sandbox.py
+  s_3e245be56df099::t_20a690966812f4 1-73
+packages/control-plane/src/routes/catalog.ts
+  s_3e245be56df099::t_2098feb77410ef 34,168-170
+packages/control-plane/test/integration/local-sandbox-hosts.test.ts
+  s_3e245be56df099::t_011b3fe1a73ec5 13,118-136,150,152-158,164-181,183-188
+  s_3e245be56df099::t_02b1891541a5cd 14-20,146-148,159-163
+  s_3e245be56df099::t_742ccd62e754b9 137-145,149,151,182,189
+  s_3e245be56df099::t_fd5b7c6783dd36 1-12,21-117,190-191
+packages/sandbox-runtime/src/sandbox_runtime/sandbox_bin.py
+  s_3e245be56df099::t_272fa1f2d0182f 11
+  s_3e245be56df099::t_a80208ae208a69 13
+docs/LOCAL_SANDBOXES.md
+  s_3e245be56df099::t_c6e401d21b33ef 1-43
+packages/control-plane/src/sandbox/local/routing-provider.ts
+  s_3e245be56df099::t_08137e1da14554 1-26,30-44,64-72,74-76,78-79
+  s_3e245be56df099::t_94d2d2d85e110c 27-29,45-63,73,77
+packages/sandbox-runtime/src/sandbox_runtime/harness_stager.py
+  s_3e245be56df099::t_272fa1f2d0182f 17
+  s_3e245be56df099::t_a80208ae208a69 27
+packages/shared/src/types/session-api.ts
+  s_3e245be56df099::t_d0596c209acc1b 239-246,255-256
+packages/control-plane/src/session/http/handlers/session-init.handler.ts
+  s_3e245be56df099::t_9c37951ebfee76 2,52,211
+packages/sandbox-runtime/src/sandbox_runtime/managed_skills.py
+  s_3e245be56df099::t_272fa1f2d0182f 19
+  s_3e245be56df099::t_a80208ae208a69 376
+packages/sandbox-runtime/src/sandbox_runtime/bridge.py
+  s_3e245be56df099::t_272fa1f2d0182f 70
+  s_3e245be56df099::t_a80208ae208a69 189
+packages/control-plane/src/routes/session-create.ts
+  s_3e245be56df099::t_1acaa743523df0 2,234-243
+  s_3e245be56df099::t_aa26f5e629c094 244,448
+packages/control-plane/src/sandbox/local/local-provider.test.ts
+  s_3e245be56df099::t_895745752d8af1 1-133,139-193
+  s_3e245be56df099::t_02b1891541a5cd 134-138
+packages/control-plane/src/routes/local-host.ts
+  s_3e245be56df099::t_d605a19b2fef8d 1-32,35-55
+  s_3e245be56df099::t_2098feb77410ef 33-34
+packages/sandbox-runtime/src/sandbox_runtime/vertex_provider.py
+  s_3e245be56df099::t_a80208ae208a69 141-146
+  s_3e245be56df099::t_272fa1f2d0182f 20
+packages/control-plane/src/session/session-core-repository.ts
+  s_3e245be56df099::t_9c37951ebfee76 2,44-45,99-100,119,140
+packages/control-plane/src/session/initialize.ts
+  s_3e245be56df099::t_9c37951ebfee76 2,65-66,250
+packages/sandbox-runtime/src/sandbox_runtime/constants.py
+  s_3e245be56df099::t_272fa1f2d0182f 9
+  s_3e245be56df099::t_a80208ae208a69 55
+  s_3e245be56df099::t_ed829640bfa6ce 10
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_3e245be56df099::t_b34b9c3c82f72b 50
+packages/sandbox-runtime/src/sandbox_runtime/opencode_server.py
+  s_3e245be56df099::t_272fa1f2d0182f 31
+  s_3e245be56df099::t_a80208ae208a69 47
+  s_3e245be56df099::t_c7c2ffa188871c 48,188
+terraform/d1/migrations/0116_local_sandbox_hosts.sql
+  s_3e245be56df099::t_f37184f85d9b3c 1-25
+packages/control-plane/src/router.policy.test.ts
+  s_3e245be56df099::t_e578d059587db6 66,69-70,1039,1053-1062
+  s_3e245be56df099::t_a3cc5b4ecb82ca 1063-1064
+packages/control-plane/src/sandbox/local/admission.ts
+  s_3e245be56df099::t_32ec78fb550c7e 1-50
+packages/control-plane/src/session/types.ts
+  s_3e245be56df099::t_9c37951ebfee76 2,65-66
+packages/control-plane/src/sandbox/local/host-store.ts
+  s_3e245be56df099::t_c7c30012e94d26 1-28,30-107,111-131
+  s_3e245be56df099::t_4d78da1344824a 29,108-110
+apps/desktop/src/main.ts
+  s_3e245be56df099::t_24f45833b7b6c3 361-362,366,370-371,385-388
+  s_3e245be56df099::t_a5947b102877cd 363
+  s_3e245be56df099::t_765bd71c29a02e 389-390
+packages/control-plane/src/session/components.ts
+  s_3e245be56df099::t_e950bb0968654f 2,503-507
+  s_3e245be56df099::t_686e31031b59e2 3,495-502,508-509
+packages/control-plane/test/integration/cleanup.ts
+  s_3e245be56df099::t_71425c5d308777 41-42
+packages/sandbox-runtime/src/sandbox_runtime/runtime_config.py
+  s_3e245be56df099::t_facdac3ba123a0 10,16-18
+  s_3e245be56df099::t_272fa1f2d0182f 15
+  s_3e245be56df099::t_a80208ae208a69 133,135-136
+packages/control-plane/test/integration/helpers.ts
+  s_3e245be56df099::t_011b3fe1a73ec5 217
+packages/control-plane/src/sandbox/local/local-provider.ts
+  s_3e245be56df099::t_74ad1911b775a9 1-35,48-64,79,81-174,193
+  s_3e245be56df099::t_e950bb0968654f 36-47,65-78,80,175-192
+packages/control-plane/src/session/schema.ts
+  s_3e245be56df099::t_3e624bf828f287 124,848-852
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_3e245be56df099::t_4ea650a8e94994 288
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_3e245be56df099::t_91cfd5878bc450 297,586
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a3fe58eb1d7c13096e376a2639c5eda71960790b",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

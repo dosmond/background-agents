@@ -1,0 +1,19 @@
+.github/workflows/vercel-team-state.yml
+  s_43438cade3082d::t_8f9ecc91542949 1,3-4,104-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6bc1dbbeadfa0d48657d5e0501687d28118dbe08",
+  "prompts": {},
+  "sessions": {
+    "s_43438cade3082d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f7a2f253-48a4-48ba-bc7d-bedc5cd66dac",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

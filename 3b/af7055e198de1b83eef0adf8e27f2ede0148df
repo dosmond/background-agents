@@ -1,0 +1,21 @@
+apps/desktop/src/window-chrome.test.ts
+  s_e4d5f89ffa49bf::t_5b454171c96a7c 18-23
+apps/desktop/src/window-chrome.ts
+  s_e4d5f89ffa49bf::t_e575516e3a810c 23-25,35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3baf7055e198de1b83eef0adf8e27f2ede0148df",
+  "prompts": {},
+  "sessions": {
+    "s_e4d5f89ffa49bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6962dc0d-5e29-4038-ad5c-58637a435e65",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

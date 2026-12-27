@@ -1,0 +1,22 @@
+apps/desktop/src/claude-usage.test.ts
+  s_3e245be56df099::t_57cd5266eff367 16,41
+  s_3e245be56df099::t_48dbfefcfbe506 5-7,104-146
+apps/desktop/src/claude-usage.ts
+  s_3e245be56df099::t_48dbfefcfbe506 21-29,203-207,210-211,213-232,236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bc2c6532ef4e83eeae4cd904de0304cc396fe549",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

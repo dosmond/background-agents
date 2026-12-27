@@ -1,0 +1,75 @@
+packages/web/src/lib/native-auth.test.ts
+  s_2acd85589473a1::t_d4507d1a70daa2 40-41,81-83
+apps/mobile/src/components/zoomable-image.tsx
+  s_2acd85589473a1::t_1901331ccd5cb5 1-116
+packages/shared/src/types/personal-access-tokens.ts
+  s_2acd85589473a1::t_d4507d1a70daa2 89,149
+apps/mobile/src/lib/sandbox-backend.ts
+  s_2acd85589473a1::t_1901331ccd5cb5 2,4,8-9,14,19-20,28,38-64,71
+apps/mobile/src/lib/zoom.test.ts
+  s_2acd85589473a1::t_1901331ccd5cb5 1-41
+apps/mobile/src/lib/zoom.ts
+  s_2acd85589473a1::t_1901331ccd5cb5 1-65
+apps/mobile/src/lib/sandbox-backend.test.ts
+  s_2acd85589473a1::t_1901331ccd5cb5 9-13
+apps/mobile/src/lib/api.ts
+  s_2acd85589473a1::t_1901331ccd5cb5 157-160
+packages/control-plane/src/sandbox/local/local-provider.test.ts
+  s_2acd85589473a1::t_768234d2fc0a19 176,184-191
+packages/control-plane/src/routes/session-create.ts
+  s_2acd85589473a1::t_d4507d1a70daa2 240,242-247
+packages/control-plane/src/routes/local-host.ts
+  s_2acd85589473a1::t_d4507d1a70daa2 42-51,54-63
+  s_2acd85589473a1::t_da1d146eabfe1b 64
+packages/shared/src/rbac.test.ts
+  s_2acd85589473a1::t_bb4c55793ff5f5 66
+  s_2acd85589473a1::t_d4507d1a70daa2 142
+packages/control-plane/test/integration/local-sandbox-hosts.test.ts
+  s_2acd85589473a1::t_768234d2fc0a19 77-142
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_2acd85589473a1::t_cc42d2de4cc8dd 50
+packages/shared/src/rbac.ts
+  s_2acd85589473a1::t_d4507d1a70daa2 80,162
+packages/control-plane/src/router.policy.test.ts
+  s_2acd85589473a1::t_3967fa5c2763f6 69
+  s_2acd85589473a1::t_d4507d1a70daa2 1030
+  s_2acd85589473a1::t_a9f81184ffd3de 70
+  s_2acd85589473a1::t_bb4c55793ff5f5 66
+apps/mobile/README.md
+  s_2acd85589473a1::t_1901331ccd5cb5 11-13,46-47
+packages/control-plane/README.md
+  s_2acd85589473a1::t_d4507d1a70daa2 902-903
+docs/LOCAL_SANDBOXES.md
+  s_2acd85589473a1::t_d4507d1a70daa2 15-16,23,54
+  s_2acd85589473a1::t_07b74d0cafc64d 12-14,24-26
+packages/web/src/lib/native-auth.ts
+  s_2acd85589473a1::t_d4507d1a70daa2 46-47
+apps/mobile/src/app/new.tsx
+  s_2acd85589473a1::t_1901331ccd5cb5 19-23,34-44,46-51,67-68,101,185,189-194,238,294
+packages/control-plane/src/sandbox/local/admission.ts
+  s_2acd85589473a1::t_d4507d1a70daa2 2,8-19,26-27,30,36,45,48-49
+apps/mobile/src/components/media.tsx
+  s_2acd85589473a1::t_1901331ccd5cb5 3-4,7,62,77-80,89-90
+packages/web/src/lib/personal-access-token-permissions.ts
+  s_2acd85589473a1::t_d4507d1a70daa2 40-44,48-49
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_2acd85589473a1::t_2f2b5058aa0547 290
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_2acd85589473a1::t_f6517091397fd1 299,591
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "69a23b90db8e116eee6c34abba2c2b41c45a9b42",
+  "prompts": {},
+  "sessions": {
+    "s_2acd85589473a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5d3cde46-0b25-4628-a020-b0464e06bab1",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

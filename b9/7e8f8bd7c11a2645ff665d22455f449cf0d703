@@ -1,0 +1,49 @@
+apps/mobile/src/components/usage-rings.tsx
+  s_3e245be56df099::t_5a7a9b6eab285a 32
+  s_3e245be56df099::t_179a0fd6b673cf 43-44,46
+  s_3e245be56df099::t_20c1313abe6fa5 207-211
+  s_3e245be56df099::t_2e0f59ccdbfe64 1-31,33-42,45,47-206,212-299
+apps/mobile/src/lib/api.ts
+  s_3e245be56df099::t_bbce7af77aece7 187-190
+  s_3e245be56df099::t_3512bd080f7c08 7
+apps/mobile/src/lib/api-types.ts
+  s_3e245be56df099::t_b3a928de38c9b4 27-35,37-49
+  s_3e245be56df099::t_05576f70cbb4d4 36
+apps/mobile/src/lib/usage.test.ts
+  s_3e245be56df099::t_335e781983fc2a 1-96
+apps/mobile/src/app/sessions/index.tsx
+  s_3e245be56df099::t_2adf36c22efead 65,71-76,78
+  s_3e245be56df099::t_9ee628e8a1e282 14
+  s_3e245be56df099::t_0a12dd0c33de04 205
+apps/mobile/src/lib/usage.ts
+  s_3e245be56df099::t_05576f70cbb4d4 87-90
+  s_3e245be56df099::t_b9a8463813284f 1-86,91-93
+apps/mobile/app.json
+  s_3e245be56df099::t_90c553d7044f98 5
+apps/mobile/README.md
+  s_3e245be56df099::t_a7e441d7fbcdf0 47,49
+  s_3e245be56df099::t_7c58b36dfca93c 48
+apps/mobile/package.json
+  s_3e245be56df099::t_90c553d7044f98 3
+  s_3e245be56df099::t_b692ec40836142 32
+apps/mobile/src/lib/theme.ts
+  s_3e245be56df099::t_83e196fa40ee69 16
+apps/mobile/package-lock.json
+  s_3e245be56df099::t_fea312a22fcc78 3,9,37,4006-4011,4414-4463,4542-4596,4624-4635,6254-6259,7232-7243,7833-7846
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b97e8f8bd7c11a2645ff665d22455f449cf0d703",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

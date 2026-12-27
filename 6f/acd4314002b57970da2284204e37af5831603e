@@ -1,0 +1,37 @@
+docs/HOW_IT_WORKS.md
+  s_ea076a8bc51c4f::t_dcdeefe797bc7f 238-242
+  s_ea076a8bc51c4f::t_bf18dd3e3464a9 588-594
+docs/LOCAL_SANDBOXES.md
+  s_ea076a8bc51c4f::t_bf18dd3e3464a9 20-21
+docs/IMAGE_PREBUILD.md
+  s_ea076a8bc51c4f::t_bf18dd3e3464a9 206-209
+  s_ea076a8bc51c4f::t_50d1d4f76fa3fe 36-39,129,200,203-204,248,252
+.claude/skills/onboarding/SKILL.md
+  s_ea076a8bc51c4f::t_cc3d3fbd342371 248-249
+docs/GETTING_STARTED.md
+  s_ea076a8bc51c4f::t_bf18dd3e3464a9 72-76,101-109,1191
+  s_ea076a8bc51c4f::t_b2ba4c06b89c39 217,406,1299-1300
+docs/DEBUGGING_PLAYBOOK.md
+  s_ea076a8bc51c4f::t_bf18dd3e3464a9 278-280
+.env.example
+  s_ea076a8bc51c4f::t_0d1aa06f4ec1b4 194
+provider-accounts.md
+  s_ea076a8bc51c4f::t_8d216fa4160754 1333,1364
+  s_ea076a8bc51c4f::t_bf18dd3e3464a9 786-787
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6facd4314002b57970da2284204e37af5831603e",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

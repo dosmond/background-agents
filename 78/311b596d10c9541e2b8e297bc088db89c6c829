@@ -1,0 +1,24 @@
+packages/shared/package.json
+  s_3e245be56df099::t_2e9c922c242b0e 241-244
+packages/shared/src/types/push-notifications.ts
+  s_3e245be56df099::t_17c46351c79679 1-108
+packages/shared/src/types/push-notifications.test.ts
+  s_3e245be56df099::t_c3bba85c98b11e 1-38,43-52,56-81
+  s_3e245be56df099::t_e3d34d1eb8a1af 39-42,53-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "78311b596d10c9541e2b8e297bc088db89c6c829",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

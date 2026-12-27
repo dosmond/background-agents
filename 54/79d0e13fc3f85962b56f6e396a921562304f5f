@@ -1,0 +1,29 @@
+packages/web/src/components/budget/budget-page.test.tsx
+  s_593b6662c1599f::t_e42d4ea64b4523 4,7-8
+  s_593b6662c1599f::t_3721a6977571d4 1-3,5-6,9-72
+packages/web/src/components/session-sidebar.test.tsx
+  s_593b6662c1599f::t_e6b7d4647c7b87 232-242
+packages/web/src/components/budget/budget-page.tsx
+  s_593b6662c1599f::t_30d17940a7ef24 1-82
+packages/web/src/components/ui/icons.tsx
+  s_593b6662c1599f::t_30d17940a7ef24 936-953
+packages/web/src/components/app-destinations.ts
+  s_593b6662c1599f::t_30d17940a7ef24 3,60-65
+  s_593b6662c1599f::t_32b73a4ab049c6 66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5479d0e13fc3f85962b56f6e396a921562304f5f",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

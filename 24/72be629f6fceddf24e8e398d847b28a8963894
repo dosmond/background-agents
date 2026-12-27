@@ -1,0 +1,55 @@
+packages/web/src/lib/budget-relay.test.ts
+  s_593b6662c1599f::t_1df1d08d915269 35-43,47-48
+  s_593b6662c1599f::t_7e575476c24696 44-46
+packages/web/src/lib/budget-relay.ts
+  s_593b6662c1599f::t_1df1d08d915269 39,67
+packages/web/src/components/budget/accounts/budget-accounts.tsx
+  s_593b6662c1599f::t_7e575476c24696 89-103
+  s_593b6662c1599f::t_bb1edbf07df27a 1-88,104-440
+packages/web/src/components/budget/accounts/budget-accounts.test.tsx
+  s_593b6662c1599f::t_3b63b1585f5426 1-98,101-123,126-151,153-224
+  s_593b6662c1599f::t_7e575476c24696 99-100,124-125,152
+packages/web/src/app/api/budget/institutions/[id]/route.ts
+  s_593b6662c1599f::t_1df1d08d915269 5-6
+packages/web/src/hooks/use-budget.test.tsx
+  s_593b6662c1599f::t_1df1d08d915269 113-121
+packages/web/src/components/budget/accounts/oauth-return.tsx
+  s_593b6662c1599f::t_1970a97433b2b5 1-6,8-14,17-58,60-70
+  s_593b6662c1599f::t_c022e6f1582511 7,15-16,59
+packages/web/src/app/(app)/(sidebar)/budget/accounts/page.tsx
+  s_593b6662c1599f::t_c022e6f1582511 1-7
+packages/web/src/lib/budget-pending-link.ts
+  s_593b6662c1599f::t_a5c5e102fb9715 1-59
+packages/web/src/hooks/use-budget.ts
+  s_593b6662c1599f::t_1df1d08d915269 186-191
+packages/web/src/components/budget/overview/budget-overview.tsx
+  s_593b6662c1599f::t_69820126d17b1a 20
+packages/web/src/app/(app)/(sidebar)/budget/oauth-return/page.tsx
+  s_593b6662c1599f::t_c022e6f1582511 1-18
+packages/web/src/components/budget/accounts/plaid-link-launcher.tsx
+  s_593b6662c1599f::t_cb29208abf66bc 1-30
+packages/web/src/lib/budget-accounts.test.ts
+  s_593b6662c1599f::t_d2db2df2410f84 1-96
+packages/web/src/lib/budget-accounts.ts
+  s_593b6662c1599f::t_bd1f8468b60f0d 1-89
+packages/web/package.json
+  s_593b6662c1599f::t_464c975017b04c 48
+package-lock.json
+  s_593b6662c1599f::t_456551e8f81654 8385,8827-8838,10617-10627,10738,10767-10779,13167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2472be629f6fceddf24e8e398d847b28a8963894",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

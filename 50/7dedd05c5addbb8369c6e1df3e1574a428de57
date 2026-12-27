@@ -1,0 +1,79 @@
+packages/web/src/lib/budget-format.test.ts
+  s_593b6662c1599f::t_90f43a454a938b 1-78
+packages/web/src/app/api/budget/institutions/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-3
+packages/web/package.json
+  s_593b6662c1599f::t_39c0c5522a7f1b 21
+packages/web/src/app/api/budget/categories/[id]/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-6
+packages/web/src/hooks/use-budget.test.tsx
+  s_593b6662c1599f::t_b645bf8b1da7a6 1-122
+packages/web/src/app/api/budget/rules/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-3
+packages/web/src/lib/budget-relay.test.ts
+  s_593b6662c1599f::t_803fd7b1b9a415 1-93
+packages/web/src/lib/budget-overview-data.ts
+  s_593b6662c1599f::t_90f43a454a938b 1-46
+packages/web/src/lib/budget-relay.ts
+  s_593b6662c1599f::t_d6de7851bb8930 1-6,9-35,38-40,46-57,59-80
+  s_593b6662c1599f::t_58381456f7d612 7-8,36-37,41-45,81-94
+  s_593b6662c1599f::t_566bc75111a0be 58
+packages/web/src/app/api/budget/institutions/[id]/sync/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-6
+packages/web/src/app/api/budget/accounts/[id]/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-6
+packages/web/src/app/api/budget/overview/cashflow/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-3
+packages/web/src/app/api/delegated-auth-paths.test.ts
+  s_593b6662c1599f::t_b5fe21d4acba50 36-41,96-101
+packages/web/src/lib/budget-format.ts
+  s_593b6662c1599f::t_90f43a454a938b 1-146
+packages/web/src/app/api/budget/overview/month/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-3
+packages/web/src/app/api/budget/overview/net-worth/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-3
+packages/web/src/app/api/budget/transactions/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-3
+packages/web/src/app/api/budget/plaid/link-token/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-3
+packages/web/src/app/api/budget/plaid/exchange/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-3
+packages/web/src/app/api/budget/rules/[id]/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-6
+packages/web/src/app/api/budget/institutions/[id]/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-6
+packages/web/src/app/api/budget/transactions/[id]/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-6
+packages/web/src/app/api/budget/overview/spending/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-3
+packages/web/src/lib/budget-overview-data.test.ts
+  s_593b6662c1599f::t_90f43a454a938b 1-44
+packages/web/src/app/api/budget/categories/route.ts
+  s_593b6662c1599f::t_58381456f7d612 1-3
+packages/web/src/app/api/delegated-auth-routes.test.ts
+  s_593b6662c1599f::t_b5fe21d4acba50 17-32,371-373,379-460
+  s_593b6662c1599f::t_566bc75111a0be 374-378,572-574
+  s_593b6662c1599f::t_fbf32ad336fe21 461
+packages/web/src/hooks/use-budget.ts
+  s_593b6662c1599f::t_56537829e09f57 190
+  s_593b6662c1599f::t_de4e3a0e213fb9 1-48,52-189,191-194
+  s_593b6662c1599f::t_b645bf8b1da7a6 49-51
+package-lock.json
+  s_593b6662c1599f::t_9cbcad3636f6de 13108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "507dedd05c5addbb8369c6e1df3e1574a428de57",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

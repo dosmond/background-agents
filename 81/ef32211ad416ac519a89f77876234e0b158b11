@@ -1,0 +1,26 @@
+packages/shared/src/rbac.ts
+  s_593b6662c1599f::t_ae8be6f30c458b 170-177,242,254
+packages/shared/src/rbac.test.ts
+  s_593b6662c1599f::t_76ed5e5de65729 15
+  s_593b6662c1599f::t_a479b68aa2ed3c 189-216
+packages/web/src/hooks/use-current-user-authorization.test.tsx
+  s_593b6662c1599f::t_a479b68aa2ed3c 55-66
+docs/superpowers/specs/2026-12-14-budget-in-monorepo-design.md
+  s_593b6662c1599f::t_38b782b157360b 1-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "81ef32211ad416ac519a89f77876234e0b158b11",
+  "prompts": {},
+  "sessions": {
+    "s_593b6662c1599f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "393db7c3-2a6d-4171-879f-62606d6225e1",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

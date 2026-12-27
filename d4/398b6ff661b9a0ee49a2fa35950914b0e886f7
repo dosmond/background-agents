@@ -1,0 +1,20 @@
+packages/sandbox-runtime/tests/test_event_forwarder_retirement.py
+  s_e4d5f89ffa49bf::t_f673ee63daeb54 11-12,27-38
+  s_e4d5f89ffa49bf::t_15fbada3647388 39-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d4398b6ff661b9a0ee49a2fa35950914b0e886f7",
+  "prompts": {},
+  "sessions": {
+    "s_e4d5f89ffa49bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6962dc0d-5e29-4038-ad5c-58637a435e65",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

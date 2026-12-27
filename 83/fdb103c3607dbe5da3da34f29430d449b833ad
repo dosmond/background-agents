@@ -1,0 +1,31 @@
+apps/mobile/src/app/new.tsx
+  s_6b9710cfea3e23::t_cccaeb017103cf 27
+apps/mobile/src/lib/models.ts
+  s_6b9710cfea3e23::t_3ab4456c17fd03 1-28
+apps/mobile/src/components/ui.tsx
+  s_6b9710cfea3e23::t_a960ffd0fdc5ec 198,207-208,215
+apps/mobile/src/app/sessions/[id]/index.tsx
+  s_6b9710cfea3e23::t_3eb57d9030d2ec 4-11,533
+  s_6b9710cfea3e23::t_a8151a893a71cf 531
+  s_6b9710cfea3e23::t_3c103d836d3f83 532
+  s_6b9710cfea3e23::t_c0f11f3f1dad1c 14,18,35,59,86-92,456-465,478,530,534-535,576-613,730-733,751,814,821,951,953-959,1002,1053-1081
+  s_6b9710cfea3e23::t_66a4224baf5077 3,1082
+apps/mobile/src/lib/models.test.ts
+  s_6b9710cfea3e23::t_607a356de9da00 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "83fdb103c3607dbe5da3da34f29430d449b833ad",
+  "prompts": {},
+  "sessions": {
+    "s_6b9710cfea3e23": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0859aad5-c072-4d9e-87c2-b8e566e27b6a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

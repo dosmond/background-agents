@@ -1,0 +1,39 @@
+packages/control-plane/src/routes/session-canvas.ts
+  s_755965affab4a4::t_f30a51b16987a4 190-192,197
+packages/control-plane/README.md
+  s_755965affab4a4::t_91e8bf6e585dd6 189,191
+packages/control-plane/src/router.policy.test.ts
+  s_755965affab4a4::t_c7d57f6ce0ac81 803,806
+docs/plans/design-canvas.md
+  s_755965affab4a4::t_91e8bf6e585dd6 181-194
+packages/control-plane/test/integration/session-canvas.test.ts
+  s_755965affab4a4::t_754b9ed3de3bb1 139,143-153
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_755965affab4a4::t_6c5c26947e27ed 81,83
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_9378ab3cf19956::t_dd2c4c7902664c 12,14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d5e1db68d2d2dac502ee43d0e13758f6cef6ed8d",
+  "prompts": {},
+  "sessions": {
+    "s_755965affab4a4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ee28b756-d0f1-46e5-aa7e-1104dea43bba",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    },
+    "s_9378ab3cf19956": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cefad5ba-dac3-4b6b-bc28-86f15cd5ebe0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

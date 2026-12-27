@@ -1,0 +1,39 @@
+packages/control-plane/src/session/sandbox-events/processor.test.ts
+  s_3e245be56df099::t_f55743a7a9ef73 28,315-350
+  s_3e245be56df099::t_0a2f9a0032bcf8 351
+packages/control-plane/test/integration/websocket-sandbox.test.ts
+  s_3e245be56df099::t_f55743a7a9ef73 841-902,904-908
+  s_3e245be56df099::t_6e7116af0e65b9 903
+packages/shared/src/types/subagent-events.test.ts
+  s_3e245be56df099::t_3c37add5f62f6f 1-55
+packages/control-plane/src/session/sandbox-events/streaming.handler.ts
+  s_3e245be56df099::t_b6f3482454a58e 13,55-61
+  s_3e245be56df099::t_14a25b8d6026ae 62-64
+packages/control-plane/src/session/sandbox-events/processor.ts
+  s_3e245be56df099::t_b6f3482454a58e 32,151-152
+  s_3e245be56df099::t_7de2c5c751cfb6 153
+packages/shared/src/types/sandbox-events.ts
+  s_3e245be56df099::t_e003ed4c469449 369-371,375-376
+  s_3e245be56df099::t_a2b251393e259d 236-241
+  s_3e245be56df099::t_a66656384c1ac9 99-129
+  s_3e245be56df099::t_6e7116af0e65b9 372-374
+packages/control-plane/src/session/event-repository.ts
+  s_3e245be56df099::t_b6f3482454a58e 1-4,17,148-160
+  s_3e245be56df099::t_15ae91b5466228 161-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "04ba0d014093c81f2c72c8136460772a7fb46cf5",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

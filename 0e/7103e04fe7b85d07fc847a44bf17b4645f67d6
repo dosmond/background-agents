@@ -1,0 +1,28 @@
+packages/control-plane/test/integration/child-session-ops.test.ts
+  s_3e245be56df099::t_5d4c5ca0a071e7 358,364,392,436,584
+packages/control-plane/src/routes/session-children.ts
+  s_3e245be56df099::t_5d4c5ca0a071e7 381-386
+  s_3e245be56df099::t_8d7ae45ef51490 550-555
+  s_3e245be56df099::t_b3e6de28d61f79 387-388
+packages/control-plane/src/router.policy.test.ts
+  s_3e245be56df099::t_7a9ff0bc2b3eba 1090
+  s_3e245be56df099::t_168838b298ee01 620-622
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_3e245be56df099::t_4c5b8af61d9479 92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0e7103e04fe7b85d07fc847a44bf17b4645f67d6",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

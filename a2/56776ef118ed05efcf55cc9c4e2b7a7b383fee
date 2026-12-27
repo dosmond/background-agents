@@ -1,0 +1,39 @@
+packages/docs/content/docs/sessions/meta.json
+  s_e4d5f89ffa49bf::t_e0a134226e9dfe 8
+packages/docs/content/docs/sessions/session-page.mdx
+  s_e4d5f89ffa49bf::t_d996ced2dcef84 73
+  s_e4d5f89ffa49bf::t_f846251c81cf7e 65
+  s_e4d5f89ffa49bf::t_e0a134226e9dfe 7,23-24,44,47,71-72
+  s_e4d5f89ffa49bf::t_8662b63bcb3a91 74
+docs/plans/design-canvas.md
+  s_e4d5f89ffa49bf::t_f846251c81cf7e 3-8,152
+docs/plans/design-canvas-implementation.md
+  s_e4d5f89ffa49bf::t_f846251c81cf7e 6-23,75
+docs/CLAUDE_AGENT.md
+  s_e4d5f89ffa49bf::t_d996ced2dcef84 310-311
+packages/docs/content/docs/models/agent-harnesses.mdx
+  s_e4d5f89ffa49bf::t_f846251c81cf7e 104-110
+  s_e4d5f89ffa49bf::t_d996ced2dcef84 111,159
+CHANGELOG.md
+  s_e4d5f89ffa49bf::t_d996ced2dcef84 5-12
+packages/docs/content/docs/sessions/design-canvas.mdx
+  s_e4d5f89ffa49bf::t_2b393d64638d51 1-36,38-40,48-81,83-89,97-102
+  s_e4d5f89ffa49bf::t_f846251c81cf7e 41-47,90-96
+  s_e4d5f89ffa49bf::t_e0a134226e9dfe 37,82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a256776ef118ed05efcf55cc9c4e2b7a7b383fee",
+  "prompts": {},
+  "sessions": {
+    "s_e4d5f89ffa49bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6962dc0d-5e29-4038-ad5c-58637a435e65",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

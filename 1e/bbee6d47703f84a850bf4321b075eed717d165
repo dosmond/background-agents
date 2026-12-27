@@ -1,0 +1,72 @@
+packages/control-plane/src/session/message-repository.test.ts
+  s_19b35d56045de7::t_64935f55e4fb95 115,130,196,739
+packages/web/src/components/queued-prompt-stack.test.tsx
+  s_19b35d56045de7::t_ae6b7d85cf53b2 126-176
+packages/control-plane/src/session/message-router.ts
+  s_19b35d56045de7::t_33fae2a9a33d93 18,165-169,319,327
+  s_19b35d56045de7::t_a10683a1d837dc 44
+packages/web/src/app/(app)/(sidebar)/session/[id]/page.tsx
+  s_19b35d56045de7::t_610ed5eb716f16 129,258-287,546-547,619-620
+packages/web/src/components/queued-prompt-stack.tsx
+  s_19b35d56045de7::t_610ed5eb716f16 3,7-10,15-16,22-24,48-62,67-71
+packages/web/src/hooks/use-session-socket.test.tsx
+  s_19b35d56045de7::t_ae6b7d85cf53b2 857-926
+packages/control-plane/src/session/server.test.ts
+  s_19b35d56045de7::t_83380a05fd4a67 58,297-301,504-508
+packages/shared/src/types/prompts.ts
+  s_19b35d56045de7::t_b0e83846f4a445 8-10
+packages/sandbox-runtime/tests/test_claude_harness.py
+  s_19b35d56045de7::t_b500351251b824 1114-1115,1119-1120,1122-1124,1129-1170
+  s_19b35d56045de7::t_b16a76c2433d32 1171
+packages/control-plane/src/session/client-command-facade.ts
+  s_19b35d56045de7::t_33fae2a9a33d93 14,58-59
+  s_19b35d56045de7::t_69985a5293c177 60-61
+packages/control-plane/src/session/schema.ts
+  s_19b35d56045de7::t_33fae2a9a33d93 205,897-900
+  s_19b35d56045de7::t_b2dcd2d1c98e05 901
+packages/control-plane/src/session/message-repository.ts
+  s_19b35d56045de7::t_83380a05fd4a67 31-32
+  s_19b35d56045de7::t_33fae2a9a33d93 27-30,33,304,407,418,432-442,601
+packages/control-plane/README.md
+  s_19b35d56045de7::t_b239a0a589fab3 606-614,618-638
+packages/control-plane/src/session/message-queue.ts
+  s_19b35d56045de7::t_33fae2a9a33d93 455-491
+packages/web/src/hooks/use-session-socket.ts
+  s_19b35d56045de7::t_610ed5eb716f16 82-83,102,243,470-491,542
+packages/shared/src/types/server-messages.ts
+  s_19b35d56045de7::t_33fae2a9a33d93 174-177
+  s_19b35d56045de7::t_e56442730de020 173
+packages/shared/src/types/websocket.ts
+  s_19b35d56045de7::t_33fae2a9a33d93 40-44
+packages/control-plane/test/integration/send-prompt-now.test.ts
+  s_19b35d56045de7::t_cd3da413e9aeb0 2-75,79-146,149-188
+  s_19b35d56045de7::t_9ce2d06da36259 1,147-148
+  s_19b35d56045de7::t_69a72a73ecce83 76-78
+packages/sandbox-runtime/src/sandbox_runtime/harness/claude.py
+  s_19b35d56045de7::t_d505354e6a4f2a 97-99,224-225,414,417-418,435,512,517,546-548,550,557-558,562,573,580,584-589,631-633,646
+packages/control-plane/src/session/execution-stop-coordinator.ts
+  s_19b35d56045de7::t_b0e83846f4a445 12,14-15
+packages/web/src/components/session-timeline.tsx
+  s_19b35d56045de7::t_b0e83846f4a445 46,827-834
+  s_19b35d56045de7::t_7df376c3901274 835
+packages/web/src/components/session-timeline.test.tsx
+  s_19b35d56045de7::t_c5d894a0cddefd 65-107
+packages/web/src/lib/session-socket/reducer.ts
+  s_19b35d56045de7::t_610ed5eb716f16 346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1ebbee6d47703f84a850bf4321b075eed717d165",
+  "prompts": {},
+  "sessions": {
+    "s_19b35d56045de7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "78d39793-1714-4c6c-b436-88c5285bed72",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

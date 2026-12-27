@@ -1,0 +1,110 @@
+packages/control-plane/src/image-builds/rebuild-policy.test.ts
+  s_ea076a8bc51c4f::t_3e13e1fd4ac2ed 78,88
+  s_ea076a8bc51c4f::t_f2f0bd8eaa1324 57
+packages/control-plane/src/sandbox/sandbox-env.ts
+  s_ea076a8bc51c4f::t_ebadf92e5449a4 262-263
+  s_ea076a8bc51c4f::t_31dd97afa6ea4c 17-19,189-190
+packages/control-plane/src/node/s3-object-storage.ts
+  s_ea076a8bc51c4f::t_18df69baf4259c 7-8
+apps/desktop/src/local-protocol.ts
+  s_ea076a8bc51c4f::t_14d05f06bcbfe5 151-154
+packages/control-plane/test/integration/sandbox-state-retention.test.ts
+  s_ea076a8bc51c4f::t_699a74e3830dc4 714
+packages/control-plane/src/image-builds/provider-policy.ts
+  s_ea076a8bc51c4f::t_5d042f14d1ccd5 56
+  s_ea076a8bc51c4f::t_63b9a46e54047c 30
+packages/control-plane/src/image-builds/session-cleanup.ts
+  s_ea076a8bc51c4f::t_6c0d33283782e0 39
+packages/control-plane/src/sandbox/provider-factory.test.ts
+  s_ea076a8bc51c4f::t_6b3e58569e7a8b 1,11-12,14-15,19-20,22,25,27-29,32
+packages/control-plane/README.md
+  s_ea076a8bc51c4f::t_bf18dd3e3464a9 118-120
+packages/web/src/components/session-header.test.tsx
+  s_ea076a8bc51c4f::t_fc3167c474c4a2 352
+packages/control-plane/src/sandbox/lifecycle/alarm-inactivity-effects.test.ts
+  s_ea076a8bc51c4f::t_a9dfafe12afdb6 271,283
+packages/control-plane/src/image-builds/scheduler.test.ts
+  s_ea076a8bc51c4f::t_3e13e1fd4ac2ed 78
+packages/web/src/lib/urls.test.ts
+  s_ea076a8bc51c4f::t_fc3167c474c4a2 29-31
+packages/control-plane/src/image-builds/reaper.ts
+  s_ea076a8bc51c4f::t_6c0d33283782e0 403
+packages/control-plane/src/image-builds/provider-factory.ts
+  s_ea076a8bc51c4f::t_3de2d8e489c571 1,23-24
+  s_ea076a8bc51c4f::t_db7a3118a9ff99 13
+packages/control-plane/test/integration/image-build-finalization-store.test.ts
+  s_ea076a8bc51c4f::t_699a74e3830dc4 180,185,189,435,438,567,637
+packages/control-plane/test/integration/sandbox-shutdown.test.ts
+  s_ea076a8bc51c4f::t_699a74e3830dc4 816,826,842,850,918
+packages/control-plane/src/node/main.ts
+  s_ea076a8bc51c4f::t_18df69baf4259c 21
+packages/shared/src/types/integrations.test.ts
+  s_ea076a8bc51c4f::t_7f178d32c9d95b 219-226
+packages/control-plane/src/image-builds/model.ts
+  s_ea076a8bc51c4f::t_a9dfafe12afdb6 6-7
+packages/control-plane/src/session/sandbox-repository.ts
+  s_ea076a8bc51c4f::t_a9dfafe12afdb6 498-500
+packages/web/src/components/settings/images-settings.test.tsx
+  s_ea076a8bc51c4f::t_fc3167c474c4a2 134
+packages/control-plane/src/sandbox/provider-factory.ts
+  s_ea076a8bc51c4f::t_ec6f244c159b62 7-10
+packages/control-plane/test/integration/image-build-stale-recovery.test.ts
+  s_ea076a8bc51c4f::t_699a74e3830dc4 85
+packages/control-plane/src/sandbox/provider.ts
+  s_ea076a8bc51c4f::t_5ed2501aff7cdc 336,392
+packages/control-plane/test/integration/team-secrets-routes.test.ts
+  s_ea076a8bc51c4f::t_699a74e3830dc4 245
+packages/control-plane/src/session/components.ts
+  s_ea076a8bc51c4f::t_4d455ac0880dd1 543
+packages/control-plane/src/image-builds/provider-factory.test.ts
+  s_ea076a8bc51c4f::t_0acb9a152ac8e0 4,12,14,17,20,22,25
+packages/control-plane/src/sandbox/local/local-provider.ts
+  s_ea076a8bc51c4f::t_a9dfafe12afdb6 55
+packages/web/src/lib/session-socket/reducer.test.ts
+  s_ea076a8bc51c4f::t_fc3167c474c4a2 280,292,296,302,317,321
+packages/control-plane/src/session/types.ts
+  s_ea076a8bc51c4f::t_a9dfafe12afdb6 191
+packages/web/src/app/api/image-builds/route.test.ts
+  s_ea076a8bc51c4f::t_fc3167c474c4a2 200,210,219,236
+packages/control-plane/src/image-builds/workflow.ts
+  s_ea076a8bc51c4f::t_6c0d33283782e0 187
+packages/control-plane/src/types.ts
+  s_ea076a8bc51c4f::t_5a3ea06695e4aa 71,77
+packages/control-plane/src/session/sandbox-access.test.ts
+  s_ea076a8bc51c4f::t_4d455ac0880dd1 79,88
+packages/control-plane/src/image-builds/finalizer.ts
+  s_ea076a8bc51c4f::t_6c0d33283782e0 140
+packages/control-plane/src/session/sandbox-shutdown.test.ts
+  s_ea076a8bc51c4f::t_45efc191913af0 649,2104,2110,2116,2129
+packages/shared/src/types/image-builds.ts
+  s_ea076a8bc51c4f::t_1aee1afdcdcde8 13
+packages/control-plane/src/session/sandbox-access.ts
+  s_ea076a8bc51c4f::t_4d455ac0880dd1 73,78-82
+  s_ea076a8bc51c4f::t_af45200ca6eced 6,67
+knip.json
+  s_ea076a8bc51c4f::t_046932eaf1e1e1 27
+packages/control-plane/test/integration/image-builds.test.ts
+  s_ea076a8bc51c4f::t_699a74e3830dc4 73,91-93,113,118,295,298-299,314,783,802,808-809,820-821,829-830,842-843,1085,1090,1097,1111,1146,1148-1149,1154
+packages/control-plane/src/routes/image-builds.trigger.test.ts
+  s_ea076a8bc51c4f::t_855e9e3d339f53 24-25
+packages/control-plane/src/sandbox/lifecycle/manager.test.ts
+  s_ea076a8bc51c4f::t_a9dfafe12afdb6 472
+packages/shared/src/types/integrations.ts
+  s_ea076a8bc51c4f::t_a9cf159cfaab7f 303-304,346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b91145b35cc74325e76b2c41ce5933b8fb324294",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

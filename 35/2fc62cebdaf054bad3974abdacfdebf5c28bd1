@@ -1,0 +1,95 @@
+terraform/environments/production/versions.tf
+  s_ea076a8bc51c4f::t_7ad69e861982fb 43
+terraform/modules/cloudflare-environment/outputs.tf
+  s_ea076a8bc51c4f::t_7ad69e861982fb 84-85,109-110,138-139
+.github/workflows/deploy-web.yml
+  s_ea076a8bc51c4f::t_ee1b7edf66c4e3 35
+packages/web/src/app/api/sessions/batch-archive/route.deadline.test.ts
+  s_ea076a8bc51c4f::t_15e8b2eaa88976 16
+terraform/modules/cloudflare-environment/tests/daytona_snapshot_memory.tftest.hcl
+  s_ea076a8bc51c4f::t_dddec96c78b3f4 26-27
+terraform/environments/production/variables.tf
+  s_ea076a8bc51c4f::t_7ad69e861982fb 28,34,362
+packages/web/src/lib/control-plane-transport.ts
+  s_ea076a8bc51c4f::t_4d83442eb535c4 2,5,24-26,53
+terraform/environments/production/outputs.tf
+  s_ea076a8bc51c4f::t_7ad69e861982fb 81
+.github/workflows/terraform-cloudflare.yml
+  s_ea076a8bc51c4f::t_bdb616a48f25e1 190-191,405-406
+terraform/README.md
+  s_ea076a8bc51c4f::t_b83b5c377d9872 9-11,318,435-438,442-445,639
+scripts/cloudflare-deploy/deploy.mjs
+  s_ea076a8bc51c4f::t_ee1b7edf66c4e3 10,17
+  s_ea076a8bc51c4f::t_1176284fcee375 227,230,262
+docs/GETTING_STARTED.md
+  s_ea076a8bc51c4f::t_ba94cf9df51d08 75,82,97-109,200,258-259,388,459-460,586-587,1219-1221,1224,1227-1229,1255,1260,1346-1348,1526-1527,1599-1600
+  s_ea076a8bc51c4f::t_c3e49764a484c4 599,613
+packages/web/package.json
+  s_ea076a8bc51c4f::t_f8870377918c07 74
+scripts/cloudflare-deploy/config.test.mjs
+  s_ea076a8bc51c4f::t_8cf38df64726bc 212-213,215,219,221
+terraform/environments/production/terraform.tfvars.example
+  s_ea076a8bc51c4f::t_bdb616a48f25e1 42,44,48
+terraform/modules/cloudflare-environment/tests/provider_accounts_key.tftest.hcl
+  s_ea076a8bc51c4f::t_dddec96c78b3f4 32-33
+.claude/skills/onboarding/SKILL.md
+  s_ea076a8bc51c4f::t_54d419ee2a2b08 22,102,116,258-259,386
+  s_ea076a8bc51c4f::t_f8870377918c07 50-52,60-61,243-245
+scripts/cloudflare-deploy/child-env.mjs
+  s_ea076a8bc51c4f::t_8cf38df64726bc 4-6
+packages/web/src/app/api/sessions/[id]/export/route.deadline.test.ts
+  s_ea076a8bc51c4f::t_37e6237d7c61c2 80
+terraform/environments/production/moved.tf
+  s_ea076a8bc51c4f::t_7ad69e861982fb 40-43
+  s_ea076a8bc51c4f::t_e188cdf3d57e63 39
+terraform/modules/cloudflare-environment/checks.tf
+  s_ea076a8bc51c4f::t_7ad69e861982fb 10-11
+terraform/modules/cloudflare-environment/locals.tf
+  s_ea076a8bc51c4f::t_7ad69e861982fb 19-20
+terraform/modules/cloudflare-environment/variables.tf
+  s_ea076a8bc51c4f::t_7ad69e861982fb 28,34,362
+terraform/modules/cloudflare-environment/web-vercel.tf
+  s_ea076a8bc51c4f::t_7ad69e861982fb 2
+packages/web/src/lib/browser-auth-proxy.test.ts
+  s_ea076a8bc51c4f::t_15e8b2eaa88976 168,192,204
+terraform/modules/cloudflare-environment/tests/modal_backends.tftest.hcl
+  s_ea076a8bc51c4f::t_dddec96c78b3f4 27-28
+scripts/cloudflare-deploy/deploy.env.example
+  s_ea076a8bc51c4f::t_c0d616b0ac56dd 36,39,41
+AGENTS.md
+  s_ea076a8bc51c4f::t_e4b53e67be4858 11,39-48,159-160,176-179
+packages/web/src/lib/control-plane-service.test.ts
+  s_ea076a8bc51c4f::t_15e8b2eaa88976 61
+terraform/modules/cloudflare-environment/tests/daytona_credentials_pairing.tftest.hcl
+  s_ea076a8bc51c4f::t_dddec96c78b3f4 31-32
+docs/MODAL_DOCKER.md
+  s_ea076a8bc51c4f::t_e4b53e67be4858 136-140
+terraform/modules/cloudflare-environment/tests/colocation.tftest.hcl
+  s_ea076a8bc51c4f::t_dddec96c78b3f4 27,40,54
+packages/web/README.md
+  s_ea076a8bc51c4f::t_4d83442eb535c4 118-121
+packages/web/src/lib/control-plane-transport.test.ts
+  s_ea076a8bc51c4f::t_4d83442eb535c4 71-73,77-78,80-86,88-90
+terraform/modules/cloudflare-environment/tests/boat_backend.tftest.hcl
+  s_ea076a8bc51c4f::t_dddec96c78b3f4 30-31
+scripts/cloudflare-deploy/config.mjs
+  s_ea076a8bc51c4f::t_ee1b7edf66c4e3 292,574
+package-lock.json
+  s_ea076a8bc51c4f::t_52621090cc9520 289-292,295-298,306-309,2257-2262,2264-2266,4601-4605,4607-4611,4614,4617-4621,4623-4633,4635-4637,4640-4644,4646-4648,4651,4654-4658,4660-4661,4664,4667-4671,4673,4676,4679-4683,4685-4687,4690,4693-4697,4699,4702,4705-4709,4711-4712,4715,4718-4727,4729,4731-4734,4737-4740,4743,4750,4752-4753,4757,4764-4767,4770-4771,4778-4781,4784-4785,4792-4795,4798-4799,4806-4809,6403,6835-6837,6839,10334-10344,13586
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "352fc62cebdaf054bad3974abdacfdebf5c28bd1",
+  "prompts": {},
+  "sessions": {
+    "s_ea076a8bc51c4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f78d247f-73d4-44f8-8879-da57a3aec9e6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

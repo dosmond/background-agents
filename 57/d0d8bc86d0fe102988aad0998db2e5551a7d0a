@@ -1,0 +1,91 @@
+packages/control-plane/src/session/contracts.ts
+  s_3e245be56df099::t_52269fce4ac37b 104-105
+packages/control-plane/src/session/pull-request-refresh.ts
+  s_3e245be56df099::t_651a1cc8a7ece2 53
+packages/web/src/components/pull-request-card.tsx
+  s_3e245be56df099::t_225bef663a0249 1-13,15-31,34-54,56-66,77-100,108-147,149-184,186-280,284-299,304-319,322-332
+  s_3e245be56df099::t_a8a5cae8e58c7d 67
+  s_3e245be56df099::t_692bf1fdba3b43 14,32-33,185
+  s_3e245be56df099::t_d1de6b03b08dea 55
+  s_3e245be56df099::t_58dc51a3fd6460 68-76,101-107,148,281-283,300-303
+  s_3e245be56df099::t_4e95b61546f814 320-321
+packages/control-plane/src/source-control/providers/github-provider.ts
+  s_3e245be56df099::t_6b73a2ece06bff 12-15,28-30,99-103,127-184,637-756,790,810
+  s_3e245be56df099::t_2703ac70be1bea 11
+packages/control-plane/src/session/repo-id-resolution.test.ts
+  s_3e245be56df099::t_4d1f1cd5fb7710 29-30
+packages/web/src/components/pull-request-card.test.tsx
+  s_3e245be56df099::t_913090f58e8644 1-72,77-118,125-167
+  s_3e245be56df099::t_8559492459a6d5 73-76,119-124
+packages/control-plane/src/session/pull-request-card.test.ts
+  s_3e245be56df099::t_7207db9e2eb154 1-2,8-11,18-150,152-169
+  s_3e245be56df099::t_58dc51a3fd6460 3-7,12-17,151
+docs/GETTING_STARTED.md
+  s_3e245be56df099::t_3a05286d95f13d 293-295
+packages/control-plane/src/session/components.ts
+  s_3e245be56df099::t_52269fce4ac37b 146-147,894-915,1035-1036
+packages/web/src/app/api/sessions/[id]/pull-requests/status/route.ts
+  s_3e245be56df099::t_b270f61e985057 1-22
+packages/web/src/app/api/delegated-auth-paths.test.ts
+  s_3e245be56df099::t_66385bc863de77 29-30,43,75-80
+packages/control-plane/src/router.policy.test.ts
+  s_3e245be56df099::t_95feb828bfafe4 66,69-70
+  s_3e245be56df099::t_c4fd272aa01978 559-565
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_3e245be56df099::t_4bf19d46ff2935 50
+packages/control-plane/src/session/pull-request-card.ts
+  s_3e245be56df099::t_c6b060acb0225c 1-39,41-45,47-64,66-104,106-158,163-178,195-197,200-204,208-213
+  s_3e245be56df099::t_b6229b6b7b6002 199
+  s_3e245be56df099::t_58dc51a3fd6460 40,159-162
+  s_3e245be56df099::t_f298e9e50e7f05 198,205-207
+  s_3e245be56df099::t_27202b0a9569c7 179-194
+  s_3e245be56df099::t_551ede6eaa2dc8 46,65,105
+packages/web/src/app/api/sessions/[id]/pull-requests/[artifactId]/merge/route.ts
+  s_3e245be56df099::t_4428a05082bb69 1-30
+packages/shared/src/types/artifacts.ts
+  s_3e245be56df099::t_e974ba41e3093f 76-98,101-122
+  s_3e245be56df099::t_60b24cfae3b281 99-100
+packages/control-plane/src/source-control/providers/gitlab-provider.ts
+  s_3e245be56df099::t_6b73a2ece06bff 23-24,365-378
+packages/control-plane/src/source-control/index.ts
+  s_3e245be56df099::t_f4af4a36117ee6 25-27
+packages/control-plane/src/routes/session-pull-requests.ts
+  s_3e245be56df099::t_52269fce4ac37b 28-62,65-81
+  s_3e245be56df099::t_bc4b20fd80d8e1 82
+packages/control-plane/src/session/http/routes.ts
+  s_3e245be56df099::t_52269fce4ac37b 44-45,122-131
+packages/control-plane/src/source-control/providers/github-provider.test.ts
+  s_3e245be56df099::t_825d92469af77c 2,1785-1884,1887-1901,1905-1921,1923-1924
+  s_3e245be56df099::t_4d1f1cd5fb7710 1885-1886,1902-1904
+  s_3e245be56df099::t_015cbf43ab29d3 1922
+packages/control-plane/src/session/http/handlers/pull-request-card.handler.ts
+  s_3e245be56df099::t_52269fce4ac37b 1-32
+packages/web/src/app/(app)/(sidebar)/session/[id]/page.tsx
+  s_3e245be56df099::t_58dc51a3fd6460 16,368-374
+packages/control-plane/test/integration/session-do-collaborator-wiring.test.ts
+  s_3e245be56df099::t_84c232505bb078 84-85
+packages/control-plane/src/source-control/types.ts
+  s_3e245be56df099::t_4a95dc8a956b9a 8-11
+  s_3e245be56df099::t_029d366cf781df 562-589
+  s_3e245be56df099::t_d5ea3e3ea7af49 309-334
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_3e245be56df099::t_e9a4f74745f6f1 68-92,94-99,102,105-111,114-116,125-138,140-148,151-163,169-170,175-176,181-191,194-197,200-205,225,231-235,238-239,244-246,253-259,262,264-265,268-273,284,288-289
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_3e245be56df099::t_f12af03544ef17 107-108,368-369,695-696,742-743
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "57d0d8bc86d0fe102988aad0998db2e5551a7d0a",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

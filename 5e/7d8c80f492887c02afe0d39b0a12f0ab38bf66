@@ -1,0 +1,42 @@
+packages/shared/src/canvas/frame.ts
+  s_1e4fb72c51d8af::t_2b0bf6d5d1993c 1-162
+packages/shared/src/canvas/comment.ts
+  s_1e4fb72c51d8af::t_2b0bf6d5d1993c 1-31
+packages/shared/src/canvas/tools.ts
+  s_1e4fb72c51d8af::t_2b0bf6d5d1993c 1-22
+packages/shared/package.json
+  s_1e4fb72c51d8af::t_653c3f274f004f 165-180
+packages/shared/src/canvas/tools.test.ts
+  s_1e4fb72c51d8af::t_653c3f274f004f 1-23
+packages/shared/src/canvas/schema.ts
+  s_1e4fb72c51d8af::t_6f8c23977490b2 1-160,162-169,171-196
+  s_1e4fb72c51d8af::t_2b0bf6d5d1993c 161,170
+packages/shared/src/types/server-messages.ts
+  s_1e4fb72c51d8af::t_653c3f274f004f 239-240
+packages/shared/src/types/server-messages.test.ts
+  s_1e4fb72c51d8af::t_243d1e3c328b9c 413-418
+packages/shared/src/canvas/frame.test.ts
+  s_1e4fb72c51d8af::t_653c3f274f004f 1-112
+  s_1e4fb72c51d8af::t_8150c0fbe1f283 113-114
+packages/shared/src/canvas/schema.test.ts
+  s_1e4fb72c51d8af::t_653c3f274f004f 1-102
+  s_1e4fb72c51d8af::t_e7b7d9929b731d 103-107
+packages/shared/src/canvas/comment.test.ts
+  s_1e4fb72c51d8af::t_653c3f274f004f 1-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5e7d8c80f492887c02afe0d39b0a12f0ab38bf66",
+  "prompts": {},
+  "sessions": {
+    "s_1e4fb72c51d8af": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2b56b67a-532e-4bdb-8583-cad7e1aac025",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Daniel Osmond <8580248+dosmond@users.noreply.github.com>"
+    }
+  }
+}

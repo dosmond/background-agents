@@ -1,0 +1,25 @@
+packages/control-plane/src/mcp-tools/tools.ts
+  s_3e245be56df099::t_c16e23b521d52d 37-41
+  s_3e245be56df099::t_29f2e11fc79aad 447-477
+  s_3e245be56df099::t_e256a72105608d 478
+packages/control-plane/src/mcp-tools/tools.test.ts
+  s_3e245be56df099::t_13cd35e6aadb46 442-476
+packages/control-plane/src/mcp-tools/tool-surface.test-support.ts
+  s_3e245be56df099::t_e66e22a9a1f40c 63,69,81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "10220a14cb93f158527bfb36f57831e5202f43d9",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

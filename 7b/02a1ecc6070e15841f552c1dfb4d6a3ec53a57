@@ -1,0 +1,60 @@
+packages/shared/src/types/session-inbox.ts
+  s_3e245be56df099::t_9542a9081f7ea6 20,22-31,55-61
+packages/web/src/components/session-sidebar.tsx
+  s_3e245be56df099::t_23ee4d1568a92f 55,61,237,246,265-274,622-625,700-702
+  s_3e245be56df099::t_628bba83bc4090 703
+packages/web/src/hooks/use-active-team.test.tsx
+  s_3e245be56df099::t_a632a908426f9f 14-18
+  s_3e245be56df099::t_d06210a5ae2359 185,287
+  s_3e245be56df099::t_147f411b654957 216,256-258,345-347,671-673
+packages/control-plane/src/routes/teams.ts
+  s_3e245be56df099::t_9ff02799156497 19
+  s_3e245be56df099::t_913fa7ba30d45c 75
+packages/control-plane/test/integration/session-inbox.test.ts
+  s_3e245be56df099::t_b59e0054e80ccc 509-565,760,762-763,847-883,886,904,917-919,925-951
+packages/web/src/hooks/use-sidebar-sessions.ts
+  s_3e245be56df099::t_70ef7feca19cf4 320-330,346-349,385-386,388,391-392,413,416,422,424-429,465-466,521,564,573-579,647,662
+packages/control-plane/src/db/session-inbox-store.ts
+  s_3e245be56df099::t_9ff02799156497 137,145-146
+  s_3e245be56df099::t_1994aa31019516 3,25-29,54-57,122-125,143-144,147,349-355
+packages/web/src/hooks/use-sidebar-sessions.test.tsx
+  s_3e245be56df099::t_d06210a5ae2359 133,166,210,232,1099
+  s_3e245be56df099::t_147f411b654957 110-112,127-129,149-151,154-156,183-185
+  s_3e245be56df099::t_dfca33b6c63eff 397,477,481,486-503,506-507,513-514
+  s_3e245be56df099::t_46fe5642bab4b0 482-485,504-505,508-512
+  s_3e245be56df099::t_050c98aeb7a669 515-516
+packages/web/src/test/session-inbox-fixtures.ts
+  s_3e245be56df099::t_88e9bc5f5ac859 41
+packages/shared/src/types/boundary-schemas.test.ts
+  s_3e245be56df099::t_71eee73d5b5066 162-180
+packages/web/src/lib/session-inbox-api.ts
+  s_3e245be56df099::t_a415ad6f25216d 30-35,66,143,175
+  s_3e245be56df099::t_25145cd81a3f57 74-76
+packages/control-plane/src/routes/session-index.ts
+  s_3e245be56df099::t_80c26353425be5 69,294-298,306,308
+packages/web/src/app/api/sessions/inbox/route.ts
+  s_3e245be56df099::t_cc0477d3c2db9a 10
+packages/web/src/lib/session-folders.ts
+  s_3e245be56df099::t_70ef7feca19cf4 18-19,31,42,44,55-60,78
+packages/web/src/components/session-sidebar.test.tsx
+  s_3e245be56df099::t_88e9bc5f5ac859 111,121,193-194,199-227,229-246,425
+  s_3e245be56df099::t_46fe5642bab4b0 228
+packages/shared/src/types/index.ts
+  s_3e245be56df099::t_71eee73d5b5066 188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7b02a1ecc6070e15841f552c1dfb4d6a3ec53a57",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}

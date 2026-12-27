@@ -1,0 +1,72 @@
+packages/control-plane/src/session/http/handlers/sandbox-secrets.handler.ts
+  s_4bacbd5a9966f5::t_423e18a5e9fe6c 1-27
+packages/control-plane/src/sandbox/managed-provider-env.test.ts
+  s_4bacbd5a9966f5::t_3fb777f785107d 299
+  s_4bacbd5a9966f5::t_aef08d06acba8a 287
+  s_4bacbd5a9966f5::t_0ebc2f0a1ed931 2-6,274-286,288-298,300-320
+  s_4bacbd5a9966f5::t_debc022c628de0 321
+packages/control-plane/src/session/contracts.ts
+  s_4bacbd5a9966f5::t_b59167f7adbc7a 116
+packages/sandbox-runtime/src/sandbox_runtime/secret_refresh.py
+  s_4bacbd5a9966f5::t_693555a7b51a16 1-26,28-194
+  s_4bacbd5a9966f5::t_2b1dc1f01c18ce 27
+packages/control-plane/src/session/http/routes.ts
+  s_4bacbd5a9966f5::t_b59167f7adbc7a 58,168-171
+  s_4bacbd5a9966f5::t_f5fb73660b0af1 172
+packages/control-plane/src/routes/session-runtime-proxy.ts
+  s_4bacbd5a9966f5::t_7140b35d92f7cd 36
+  s_4bacbd5a9966f5::t_daf2eb1dc22f2a 502-514
+packages/control-plane/test/integration/sandbox-secrets.test.ts
+  s_4bacbd5a9966f5::t_aef08d06acba8a 36-39
+  s_4bacbd5a9966f5::t_a7b8bd16138564 47
+  s_4bacbd5a9966f5::t_78d4fc031a604b 1-35,40-46,48-54,56-66,75-76
+  s_4bacbd5a9966f5::t_eed01b21af5a16 55
+  s_4bacbd5a9966f5::t_463f3093f6a4b4 67-74
+packages/control-plane/src/session/user-env-resolver.ts
+  s_4bacbd5a9966f5::t_2aad21e8324b6d 23-24,110-128,216-240,245,247,280
+packages/sandbox-runtime/tests/conftest.py
+  s_4bacbd5a9966f5::t_fbb1f62233c5ea 99-104
+packages/control-plane/src/router.policy.test.ts
+  s_4bacbd5a9966f5::t_075a3751dcb337 69-70
+  s_4bacbd5a9966f5::t_c940e2673023f0 66,751,1256
+packages/control-plane/test/integration/hono-route-catalog-conformance.test.ts
+  s_4bacbd5a9966f5::t_bf62f9a25643b1 50
+packages/sandbox-runtime/src/sandbox_runtime/harness/tools.py
+  s_4bacbd5a9966f5::t_693555a7b51a16 16,31-36,58,320-346,490-530,1776-1787
+  s_4bacbd5a9966f5::t_222a304dc6b444 1788
+packages/sandbox-runtime/src/sandbox_runtime/entrypoint.py
+  s_4bacbd5a9966f5::t_693555a7b51a16 34,153-154
+packages/control-plane/README.md
+  s_4bacbd5a9966f5::t_1b923ca8edc0ff 177,249-263
+  s_4bacbd5a9966f5::t_dba97f67bbdde7 264
+packages/sandbox-runtime/tests/test_secret_refresh.py
+  s_4bacbd5a9966f5::t_d9663f954e3cd0 28-29
+  s_4bacbd5a9966f5::t_693555a7b51a16 1-27,30-177
+packages/control-plane/src/sandbox/managed-provider-env.ts
+  s_4bacbd5a9966f5::t_aef08d06acba8a 173-177
+  s_4bacbd5a9966f5::t_8e0365e0747d9d 7-9,11-12,146-167,169-172,178-212,221
+  s_4bacbd5a9966f5::t_910f036d27e621 10,168
+packages/control-plane/src/session/components.ts
+  s_4bacbd5a9966f5::t_b59167f7adbc7a 896-899,1131
+  s_4bacbd5a9966f5::t_daf2eb1dc22f2a 149
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_4bacbd5a9966f5::t_6dc02e10c7765f 61-66,68-104,107,109-114,117,120-126,129-131,140-153,155-163,165,167-179,185-186,191-192,197-207,210-213,216-221,241,247-251,254-255,260-262,269-275,278,280-281,284-289,300,304-305,310
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_4bacbd5a9966f5::t_d57d957ad92d8b 7,391
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3d20f9e0d4b0477ad081739f0697f7d1a52e641f",
+  "prompts": {},
+  "sessions": {
+    "s_4bacbd5a9966f5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e9b0ce13-25c5-46bd-a961-5cf34750536f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}

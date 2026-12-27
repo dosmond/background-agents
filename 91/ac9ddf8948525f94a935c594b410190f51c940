@@ -1,0 +1,83 @@
+packages/control-plane/src/notifications/notify-session-owner.test.ts
+  s_3e245be56df099::t_e3d34d1eb8a1af 40-42,140-143
+  s_3e245be56df099::t_9d68993e16b726 1-39,43-139,144-324
+scripts/cloudflare-deploy/config.mjs
+  s_3e245be56df099::t_616f0bf7229b55 191-193,740-741
+packages/control-plane/src/notifications/expo-push-client.ts
+  s_3e245be56df099::t_a909ae30f1dd5d 1-96,100-141
+  s_3e245be56df099::t_e3d34d1eb8a1af 97-99
+packages/control-plane/src/session/session-status-service.test.ts
+  s_3e245be56df099::t_90a6030271badb 105-140
+packages/control-plane/src/session/components.ts
+  s_3e245be56df099::t_e3d34d1eb8a1af 114
+  s_3e245be56df099::t_9a95e435eac9dd 488-489,700
+  s_3e245be56df099::t_19ea9aa7704ae8 113,443-470,483-487,490-493,699,928-931
+.github/workflows/deploy-staging.yml
+  s_3e245be56df099::t_616f0bf7229b55 242
+packages/control-plane/src/node/config.ts
+  s_3e245be56df099::t_236bf19239f6c4 46
+packages/control-plane/README.md
+  s_3e245be56df099::t_d4c98f21c7ae52 904-906
+scripts/cloudflare-deploy/deploy.env.example
+  s_3e245be56df099::t_616f0bf7229b55 116-122
+packages/control-plane/src/notifications/push-store.ts
+  s_3e245be56df099::t_e3d34d1eb8a1af 53
+  s_3e245be56df099::t_2c216a7b8eda23 1-52,54-136
+packages/control-plane/src/session/pull-request-service.test.ts
+  s_3e245be56df099::t_58cc398b71e73d 261-285
+terraform/d1/migrations/0117_push_notifications.sql
+  s_3e245be56df099::t_ffad9dd26b37b5 1-20
+.github/workflows/deploy-cloudflare.yml
+  s_3e245be56df099::t_616f0bf7229b55 186
+packages/control-plane/test/integration/cleanup.ts
+  s_3e245be56df099::t_3474fa110e738a 43-44
+packages/control-plane/src/session/session-status-service.ts
+  s_3e245be56df099::t_58105ec76a10d4 46-50,96
+  s_3e245be56df099::t_e3d34d1eb8a1af 51-54
+packages/control-plane/src/notifications/notify-session-owner.ts
+  s_3e245be56df099::t_ee25973cf68053 29-30
+  s_3e245be56df099::t_5d6a7f1c1d08c2 8-12,71
+  s_3e245be56df099::t_06cc902bb77454 1-7,13-28,31-70,72-154
+packages/control-plane/src/session/budget-service.ts
+  s_3e245be56df099::t_58105ec76a10d4 44,166-167
+  s_3e245be56df099::t_9a95e435eac9dd 45-46
+packages/control-plane/src/routes/push-notifications.ts
+  s_3e245be56df099::t_dafb16c6e3df4d 1-11,13-30,33-79,82-114
+  s_3e245be56df099::t_3bdc4605bb1803 12,31-32,80
+  s_3e245be56df099::t_e3d34d1eb8a1af 81
+packages/control-plane/src/session/pull-request-service.ts
+  s_3e245be56df099::t_58105ec76a10d4 171-181,444-449
+  s_3e245be56df099::t_74c6b8aa8b08d7 450
+.env.example
+  s_3e245be56df099::t_d4c98f21c7ae52 164-166
+packages/control-plane/src/router.policy.test.ts
+  s_3e245be56df099::t_5375169d028132 1045,1062,1064-1065,1092-1109
+  s_3e245be56df099::t_8968bb1473cc24 1110-1111
+packages/control-plane/test/integration/push-notifications.test.ts
+  s_3e245be56df099::t_9a95e435eac9dd 292,294,296-297,299-303
+  s_3e245be56df099::t_c8ee2e53faa4eb 1-291,293,295,298,304-305
+packages/control-plane/src/types.ts
+  s_3e245be56df099::t_236bf19239f6c4 41-42
+packages/control-plane/src/routes/catalog.ts
+  s_3e245be56df099::t_1712733445e438 35,175-177
+packages/control-plane/test/integration/__snapshots__/hono-route-catalog-conformance.test.ts.snap
+  s_3e245be56df099::t_8a4848f4e0c73c 293-296
+packages/control-plane/test/integration/__snapshots__/route-admission-matrix.test.ts.snap
+  s_3e245be56df099::t_bb4fb3f8d6c1eb 302-305,599-602
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "91ac9ddf8948525f94a935c594b410190f51c940",
+  "prompts": {},
+  "sessions": {
+    "s_3e245be56df099": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa3411b8-ef21-430d-a3dc-7214eaad82a1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Osmond <dosmond37@gmail.com>"
+    }
+  }
+}
