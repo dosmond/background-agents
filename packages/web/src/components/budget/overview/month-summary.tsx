@@ -29,6 +29,9 @@ export function MonthSummary({ month }: { month: MonthOverviewResponse }) {
       <figure className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2">
         <figcaption className="sr-only">
           Spending added up day by day: {name} so far against all of {previousName}.
+          {chart.incomeY === null
+            ? null
+            : ` A line marks income so far: ${formatWholeCents(month.incomeCents)}.`}
         </figcaption>
         <div className="relative w-12 text-xs/4 text-muted-foreground tabular-nums">
           {chart.ticks.map((tick) => (
@@ -49,6 +52,12 @@ export function MonthSummary({ month }: { month: MonthOverviewResponse }) {
               style={{ "--y": `${max ? ((max - tick) / max) * 100 : 100}%` } as CSSProperties}
             />
           ))}
+          {chart.incomeY === null ? null : (
+            <div
+              className="absolute inset-x-0 top-(--y) -translate-y-1/2 border-t-2 border-dashed border-success"
+              style={{ "--y": `${chart.incomeY}%` } as CSSProperties}
+            />
+          )}
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
@@ -112,6 +121,20 @@ export function MonthSummary({ month }: { month: MonthOverviewResponse }) {
             </span>
           ))}
         </div>
+        {chart.incomeY === null ? null : (
+          <p
+            aria-hidden="true"
+            className="col-start-2 flex items-center gap-2 text-xs/4 text-muted-foreground"
+          >
+            <span className="w-4 border-t-2 border-dashed border-success" />
+            <span>
+              Income so far{" "}
+              <span className="font-semibold text-foreground tabular-nums">
+                {formatWholeCents(month.incomeCents)}
+              </span>
+            </span>
+          </p>
+        )}
       </figure>
     </>
   );

@@ -126,12 +126,19 @@ describe("niceTicks and monthChart", () => {
   });
 
   it("puts both months on one scale, x by day of month", () => {
-    const chart = monthChart(MONTH);
+    const chart = monthChart({ ...MONTH, incomeCents: 0 });
+    expect(chart.incomeY).toBeNull();
     expect(chart.ticks).toEqual([20_000, 10_000, 0]);
     // December has 31 days: day 3 sits 2/30 of the way across.
     expect(chart.current[2]).toEqual({ x: (2 / 30) * 100, y: 40 });
     expect(chart.previous[3]).toEqual({ x: (3 / 30) * 100, y: 0 });
     expect(chart.current[0]!.x).toBe(0);
+  });
+
+  it("puts this month's income on the same scale, making room for it", () => {
+    const chart = monthChart({ ...MONTH, incomeCents: 45_000 });
+    expect(chart.ticks).toEqual([60_000, 40_000, 20_000, 0]);
+    expect(chart.incomeY).toBe(25);
   });
 });
 

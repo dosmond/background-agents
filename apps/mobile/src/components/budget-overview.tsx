@@ -150,14 +150,18 @@ export function BudgetOverview({
         <RunningTotalChart
           current={chart.current}
           previous={chart.previous}
+          incomeY={chart.incomeY}
           ticks={chart.ticks}
           days={chart.days}
-          label={`${headline.label}: ${formatWholeCents(headline.spentCents)}. ${headline.comparison}.`}
+          label={`${headline.label}: ${formatWholeCents(headline.spentCents)}. ${headline.comparison}.${chart.incomeY === null ? "" : ` Income so far: ${formatWholeCents(headline.incomeCents)}.`}`}
         />
         <ChartLegend
           entries={[
             { label: monthName(data.month.month), color: colors.accent },
             { label: monthName(data.month.previousMonth), color: colors.textFaint },
+            ...(chart.incomeY === null
+              ? []
+              : [{ label: "Income so far", color: colors.success, dashed: true }]),
           ]}
         />
       </View>

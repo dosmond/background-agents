@@ -95,12 +95,20 @@ describe("charts", () => {
   });
 
   it("draws both months on one scale across the longer month", () => {
-    const chart = dailyChart(month());
+    const chart = dailyChart(month({ incomeCents: 0 }));
+    expect(chart.incomeY).toBeNull();
     expect(chart.ticks).toEqual([3000, 2000, 1000, 0]);
     expect(chart.current.split(" ")).toHaveLength(2);
     expect(chart.previous.split(" ")).toHaveLength(30);
     expect(chart.days.map((day) => day.day)).toEqual([1, 8, 15, 22, 29]);
     expect(chart.currentEnd.x).toBeCloseTo(100 / 30);
+  });
+
+  it("puts this month's income on the same scale, making room for it", () => {
+    const chart = dailyChart(month({ incomeCents: 4500 }));
+    expect(chart.ticks).toEqual([6000, 4000, 2000, 0]);
+    expect(chart.incomeY).toBe(25);
+    expect(chart.previousEnd.y).toBe(50);
   });
 
   it("scales category bars to the largest figure and leaves out categories with nothing spent", () => {
