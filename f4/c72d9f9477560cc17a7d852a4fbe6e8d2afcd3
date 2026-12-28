@@ -1,0 +1,33 @@
+packages/web/src/lib/budget-overview.test.ts
+  s_468ecd050b314e::t_7203fcc0ac8697 98-99,107-111
+  s_468ecd050b314e::t_22b016492b9a32 112-113
+apps/mobile/src/components/budget-blocks.tsx
+  s_468ecd050b314e::t_7203fcc0ac8697 46,52,60-61,118-128
+apps/mobile/src/components/budget-overview.tsx
+  s_468ecd050b314e::t_7203fcc0ac8697 153,156,162-164
+apps/mobile/src/lib/budget.test.ts
+  s_468ecd050b314e::t_7203fcc0ac8697 129-130,137-141
+  s_468ecd050b314e::t_be07940bef6e9f 142
+packages/web/src/components/budget/overview/month-summary.tsx
+  s_468ecd050b314e::t_7203fcc0ac8697 32-34,55-60,124-137
+packages/web/src/lib/budget-overview.ts
+  s_468ecd050b314e::t_7203fcc0ac8697 117-118,123,126-131,145
+apps/mobile/src/lib/budget.ts
+  s_468ecd050b314e::t_7203fcc0ac8697 171-172,198,201-206,212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f4c72d9f9477560cc17a7d852a4fbe6e8d2afcd3",
+  "prompts": {},
+  "sessions": {
+    "s_468ecd050b314e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "917682fc-8472-450e-b89f-c93cc5339800",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Danstack AI <open-inspect@noreply.github.com>"
+    }
+  }
+}
