@@ -114,14 +114,21 @@ export interface DailyChart {
   /** Where the last point of each line is, in percent of the box. */
   currentEnd: { x: number; y: number };
   previousEnd: { y: number };
+  /** How far down the line at this month's income goes, in percent; null before any arrives. */
+  incomeY: number | null;
   /** Day-of-month labels and where they go across. */
   days: Array<{ day: number; x: number }>;
 }
 
-/** The running-total lines of the month chart, on one scale. */
+/** The running-total lines of the month chart and the income they are set against, on one scale. */
 export function dailyChart(month: MonthOverviewResponse): DailyChart {
   const length = Math.max(daysInMonth(month.month), month.previousDailySpending.length);
-  const top = Math.max(0, ...month.dailySpending, ...month.previousDailySpending);
+  const top = Math.max(
+    0,
+    month.incomeCents,
+    ...month.dailySpending,
+    ...month.previousDailySpending
+  );
   const ticks = niceTicks(0, top, 3).reverse();
   const max = ticks[0] ?? 0;
   const x = (index: number) => (index / (length - 1)) * 100;
@@ -135,6 +142,7 @@ export function dailyChart(month: MonthOverviewResponse): DailyChart {
     ticks,
     currentEnd: { x: x(last), y: y(month.dailySpending[last] ?? 0) },
     previousEnd: { y: y(month.previousDailySpending.at(-1) ?? 0) },
+    incomeY: month.incomeCents > 0 ? y(month.incomeCents) : null,
     days: [1, 8, 15, 22, 29].filter((day) => day <= length).map((day) => ({ day, x: x(day - 1) })),
   };
 }

@@ -43,12 +43,13 @@ function pointsAttribute(points: readonly ChartPoint[], width: number, height: n
 
 /**
  * Running totals across a month: this month solid in the accent, the month before faint, and an
- * estimate for the rest of this month dashed. Points are in a 0–100 box.
+ * estimate for the rest of this month dashed. Income, when given, is a dashed line across. Points are in a 0–100 box.
  */
 export function RunningTotalChart({
   current,
   previous,
   projected = [],
+  incomeY = null,
   ticks,
   days,
   label,
@@ -56,6 +57,8 @@ export function RunningTotalChart({
   current: readonly ChartPoint[];
   previous: readonly ChartPoint[];
   projected?: readonly ChartPoint[];
+  /** How far down to draw the income line, 0–100. */
+  incomeY?: number | null;
   ticks: readonly number[];
   days: readonly DayLabel[];
   /** What a screen reader says for the chart. */
@@ -112,6 +115,17 @@ export function RunningTotalChart({
               {String(day.day)}
             </SvgText>
           ))}
+          {incomeY !== null ? (
+            <Line
+              x1={AXIS_WIDTH}
+              x2={AXIS_WIDTH + plotWidth}
+              y1={(incomeY / 100) * plotHeight + 4}
+              y2={(incomeY / 100) * plotHeight + 4}
+              stroke={colors.success}
+              strokeWidth={1.5}
+              strokeDasharray="4 4"
+            />
+          ) : null}
           {previous.length > 1 ? (
             <Polyline
               points={pointsAttribute(previous, plotWidth, plotHeight)}

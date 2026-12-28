@@ -168,6 +168,8 @@ export interface MonthChart {
   /** Points in a 0–100 box (x across, y down), for this month so far and the month before. */
   current: ChartPoint[];
   previous: ChartPoint[];
+  /** How far down the line at this month's income goes, 0–100; null before any arrives. */
+  incomeY: number | null;
   /** Axis values from the top down to 0. */
   ticks: number[];
   /** Day-of-month labels and where they go across, 0–100. */
@@ -193,15 +195,21 @@ export function chartPoints(values: readonly number[], length: number, max: numb
   }));
 }
 
-/** The overview's running-total lines, on one scale. */
+/** The overview's running-total lines and the income they are set against, on one scale. */
 export function monthChart(month: MonthOverviewResponse): MonthChart {
   const length = Math.max(daysInMonth(month.month), month.previousDailySpending.length, 2);
-  const top = Math.max(0, ...month.dailySpending, ...month.previousDailySpending);
+  const top = Math.max(
+    0,
+    month.incomeCents,
+    ...month.dailySpending,
+    ...month.previousDailySpending
+  );
   const ticks = niceTicks(0, top, 3).reverse();
   const max = ticks[0] ?? 0;
   return {
     current: chartPoints(month.dailySpending, length, max),
     previous: chartPoints(month.previousDailySpending, length, max),
+    incomeY: month.incomeCents > 0 ? ((max - month.incomeCents) / max) * 100 : null,
     ticks,
     days: dayLabels(length),
   };
