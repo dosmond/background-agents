@@ -105,6 +105,35 @@ describe("turn outcomes", () => {
   });
 });
 
+describe("uploaded files", () => {
+  it("offers the file as a download with its size and caption", () => {
+    render(
+      <EventItem
+        event={{
+          type: "artifact",
+          artifactType: "file",
+          artifactId: "file-1",
+          url: "sessions/session-1/files/file-1",
+          metadata: { filename: "demo.mov", sizeBytes: 300 * 1024 * 1024, caption: "The demo" },
+          messageId: "message-1",
+          sandboxId: "sandbox-1",
+          timestamp: 1,
+        }}
+        sessionId="session-1"
+        currentParticipantId={null}
+        participantProfiles={{}}
+        onOpenMedia={() => {}}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: "Download demo.mov" })).toHaveAttribute(
+      "href",
+      "/api/sessions/session-1/files/file-1"
+    );
+    expect(screen.getByText("300 MB · The demo")).toBeInTheDocument();
+  });
+});
+
 describe("user message authors", () => {
   it("uses the canonical profile name and avatar when available", () => {
     render(

@@ -1,7 +1,7 @@
 """Vendor-neutral Open Inspect tool registry and handlers for every harness.
 
 The tools talk to the control plane's side channels (``/sessions/:id/children``,
-``/pr``, ``/slack-notify``, ``/media``, ``/canvas``, ``/sandbox-memory``). Claude
+``/pr``, ``/slack-notify``, ``/media``, ``/files``, ``/canvas``, ``/sandbox-memory``). Claude
 and Codex run them inside the bridge process, so they see the bridge's environment
 rather than the child's clean one, and no credential has to reach the agent
 process. OpenCode reaches them through ``oi_mcp_server``, a subprocess of the
@@ -39,6 +39,7 @@ from .child_status_format import (
     child_status_list_output,
     format_stored_files,
 )
+from .file_upload import UPLOAD_FILE_TOOL_NAME, upload_file
 from .memory_tools import MemoryTools
 from .tool_results import ToolResult, error_result, error_text, text_result
 
@@ -163,6 +164,7 @@ class ControlPlaneToolClient:
         json_body: Any | None = None,
         files: Mapping[str, Any] | None = None,
         data: Mapping[str, Any] | None = None,
+        content: bytes | None = None,
         timeout_seconds: float = TOOL_REQUEST_TIMEOUT_SECONDS,
     ) -> httpx.Response:
         headers = {"Authorization": f"Bearer {self.config.auth_token}"}
@@ -173,6 +175,7 @@ class ControlPlaneToolClient:
             json=json_body,
             files=files,
             data=data,
+            content=content,
             timeout=timeout_seconds,
         )
 
@@ -1096,6 +1099,9 @@ class OpenInspectTools:
             return error_result(f"Failed to upload media: {error_text(response)}")
         return text_result(json.dumps(response.json(), indent=2))
 
+    async def upload_file(self, args: Mapping[str, Any]) -> ToolResult:
+        return await upload_file(self.client, args)
+
     # --- design canvas ------------------------------------------------------
 
     async def save_canvas_board(self, args: Mapping[str, Any]) -> ToolResult:
@@ -1623,7 +1629,8 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
             "upload-media",
             "Upload a screenshot (.png, .jpg, .jpeg, .webp) or a screen recording (.mp4, with "
             "artifactType 'video') from the sandbox filesystem so it appears in the session timeline. "
-            "Use it after capturing media you want the user to see.",
+            "Use it after capturing media you want the user to see. For anything else, including a "
+            f"video that is long or has sound, use {UPLOAD_FILE_TOOL_NAME}.",
             {
                 "type": "object",
                 "properties": {
@@ -1687,6 +1694,32 @@ def build_tools(client: ControlPlaneToolClient) -> list[ToolDefinition]:
                 "required": ["filePath"],
             },
             handlers.upload_media,
+        )
+    )
+    tools.append(
+        ToolDefinition(
+            UPLOAD_FILE_TOOL_NAME,
+            "Give the user a file from the sandbox to download on any device, including their phone. "
+            "It takes any type of file up to 2 GB: a video with sound, an archive, a PDF, an app "
+            "build. Use it when the user asks for a file or a deliverable is not something to "
+            "commit. It appears in the session with a download button; the sandbox's own files are "
+            "not reachable otherwise. Upload only finished files, once each. For a phone, encode "
+            "video as H.264 MP4.",
+            {
+                "type": "object",
+                "properties": {
+                    "filePath": {
+                        "type": "string",
+                        "description": "Absolute path of the file. Its name is the name the user downloads.",
+                    },
+                    "caption": {
+                        "type": "string",
+                        "description": "Short note on what the file is, shown with it.",
+                    },
+                },
+                "required": ["filePath"],
+            },
+            handlers.upload_file,
         )
     )
     canvas_dir = canvas_scratch_dir()

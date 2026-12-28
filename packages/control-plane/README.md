@@ -977,6 +977,8 @@ Routes that accept tokens today are the ones the MCP server's tools and the nati
 - reading a session's design canvas: `GET /sessions/:id/canvas` and
   `/sessions/:id/canvas/boards/:boardId`
 - reading a session's screenshots and videos: `GET /sessions/:id/media/:artifactId`
+- getting a link to download a file the agent uploaded: `GET /sessions/:id/files/:artifactId`. It
+  answers with a signed URL that anyone holding it can download from until it expires
 - a computer collecting the sessions it should run (`POST /local-host/check-in`, which needs
   `sessions.sandbox_access`), asking which of its sessions are closed so it can remove their folders
   (`POST /local-host/closed-sessions`, same permission), and asking whether it is online

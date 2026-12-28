@@ -1,6 +1,7 @@
 import {
   listArtifactsResponseSchema,
   sessionArtifactSchema,
+  type GeneratedFileRegistration,
   type ScreenshotArtifactMetadata,
   type SessionArtifact,
   type VideoArtifactMetadata,
@@ -58,9 +59,9 @@ async function parseErrorMessage(response: Response, fallback: string): Promise<
 export async function persistMediaArtifact(input: {
   sessionId: string;
   artifactId: string;
-  artifactType: "screenshot" | "video";
+  artifactType: "screenshot" | "video" | "file";
   objectKey: string;
-  metadata: ScreenshotArtifactMetadata | VideoArtifactMetadata;
+  metadata: ScreenshotArtifactMetadata | VideoArtifactMetadata | GeneratedFileRegistration;
   storage: ObjectStorage;
   ctx: SessionRouteContext;
   parseFallback: string;

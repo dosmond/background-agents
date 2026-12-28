@@ -962,7 +962,7 @@ def test_build_tools_registers_the_gated_tools(tmp_path: Path) -> None:
         "send-message",
         "ask-user",
     } <= everything
-    assert {"create-pull-request", "slack-notify", "upload-media"} <= everything
+    assert {"create-pull-request", "slack-notify", "upload-media", "upload-file"} <= everything
     canvas = {"save-canvas-board", "get-canvas", "remove-canvas-board"}
     assert canvas <= everything
     minimal = names(has_repository=False, slack_notify_enabled=False)
@@ -1031,6 +1031,7 @@ async def test_ask_user_explains_questions_the_card_cannot_show(
         ("create-pull-request", {"title": "T", "body": "B"}),
         ("slack-notify", {"channel": "ops", "text": "hi"}),
         ("upload-media", {"filePath": "shot.png"}),
+        ("upload-file", {"filePath": "shot.png"}),
         ("save-canvas-board", {"path": "board.html", "name": "Settings"}),
         ("save-canvas-board", {"path": "board.html", "board": "b1"}),
         ("get-canvas", {}),
@@ -1058,7 +1059,7 @@ async def test_shared_handlers_flag_http_and_transport_failures(tmp_path, name, 
         return httpx.Response(403, json={"error": "forbidden"})
 
     (tmp_path / "shot.png").write_bytes(b"\x89PNG")
-    if name == "upload-media":
+    if name in {"upload-media", "upload-file"}:
         args = {"filePath": str(tmp_path / "shot.png")}
     (tmp_path / "board.html").write_text("<main>Settings</main>")
     if name == "save-canvas-board":

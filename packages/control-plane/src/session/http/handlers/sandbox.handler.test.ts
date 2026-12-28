@@ -26,7 +26,7 @@ describe("SandboxHandler", () => {
   );
 
   it.each(["file", "pr", "unknown"])(
-    "rejects %s through legacy media registration",
+    "rejects %s without file metadata through media registration",
     async (artifactType) => {
       const { handler, artifactRepository, repository, broadcast } = createHandler();
       const response = await handler.createMediaArtifact(

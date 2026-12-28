@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import { parseUnifiedDiff } from "./diff";
-import { effortLabel, modelDisplayName, relativeTime } from "./format";
+import { effortLabel, formatFileSize, modelDisplayName, relativeTime } from "./format";
 
 describe("effortLabel", () => {
   it("names each effort as the web app does", () => {
     expect(effortLabel("medium")).toBe("Medium");
     expect(effortLabel("xhigh")).toBe("XHigh");
+  });
+});
+
+describe("formatFileSize", () => {
+  it("reads sizes at a glance, as the web app does", () => {
+    expect(
+      [999, 1000, 4.2 * 1024 ** 2, 250 * 1024 ** 2, 2 * 1024 ** 3].map(formatFileSize)
+    ).toEqual(["999 B", "1 KB", "4.2 MB", "250 MB", "2 GB"]);
   });
 });
 

@@ -46,4 +46,28 @@ describe("preview object storage", () => {
       "range"
     );
   });
+  it("joins an upload's parts in order, and only the parts it was sent", async () => {
+    const storage = createPreviewObjectStorage(6);
+    const uploadId = await storage.createMultipartUpload("a", { contentType: "video/mp4" });
+    const second = await storage.uploadPart("a", uploadId, 2, "ef");
+    await storage.uploadPart("a", uploadId, 1, "xxxx");
+    const first = await storage.uploadPart("a", uploadId, 1, new Response("abcd").body!);
+    expect(await storage.head("a")).toBeNull();
+    await expect(storage.uploadPart("a", uploadId, 3, "g")).rejects.toThrow("capacity");
+    await expect(storage.uploadPart("b", uploadId, 1, "a")).rejects.toThrow("Unknown upload");
+    await expect(
+      storage.completeMultipartUpload("a", uploadId, [{ ...first, etag: "other" }])
+    ).rejects.toThrow("Unknown part 1");
+    await storage.completeMultipartUpload("a", uploadId, [second, first]);
+    expect(await new Response((await storage.get("a"))!.body).text()).toBe("abcdef");
+    await expect(storage.completeMultipartUpload("a", uploadId, [first])).rejects.toThrow(
+      "Unknown upload"
+    );
+  });
+  it("forgets an aborted upload", async () => {
+    const storage = createPreviewObjectStorage();
+    const uploadId = await storage.createMultipartUpload("a");
+    await storage.abortMultipartUpload("a", uploadId);
+    await expect(storage.uploadPart("a", uploadId, 1, "a")).rejects.toThrow("Unknown upload");
+  });
 });

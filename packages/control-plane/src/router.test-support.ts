@@ -245,6 +245,10 @@ export function createTestEnv(overrides: Partial<Env> = {}): Env {
       delete: unwired("MEDIA_BUCKET", "delete"),
       head: unwired("MEDIA_BUCKET", "head"),
       get: unwired("MEDIA_BUCKET", "get"),
+      createMultipartUpload: unwired("MEDIA_BUCKET", "createMultipartUpload"),
+      uploadPart: unwired("MEDIA_BUCKET", "uploadPart"),
+      completeMultipartUpload: unwired("MEDIA_BUCKET", "completeMultipartUpload"),
+      abortMultipartUpload: unwired("MEDIA_BUCKET", "abortMultipartUpload"),
     },
     ...overrides,
   };

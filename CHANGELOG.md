@@ -2,6 +2,12 @@
 
 New features, integrations, and notable improvements to Open-Inspect — newest first.
 
+## December 28, 2026
+
+**Large file downloads.** Agents can hand you any file up to 2 GB, such as a long video with sound,
+an archive or an app build, with the new `upload-file` tool. It shows in the session as a card that
+downloads on the web and in the mobile app.
+
 ## December 12, 2026
 
 **Design canvas.** Ask the agent for mockups and it draws them as boards on the session's canvas,

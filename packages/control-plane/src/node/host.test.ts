@@ -43,6 +43,10 @@ const OBJECT_STORAGE: ObjectStorage = {
   delete: () => Promise.reject(new Error("unexpected object storage call")),
   head: () => Promise.reject(new Error("unexpected object storage call")),
   get: () => Promise.reject(new Error("unexpected object storage call")),
+  createMultipartUpload: () => Promise.reject(new Error("unexpected object storage call")),
+  uploadPart: () => Promise.reject(new Error("unexpected object storage call")),
+  completeMultipartUpload: () => Promise.reject(new Error("unexpected object storage call")),
+  abortMultipartUpload: () => Promise.reject(new Error("unexpected object storage call")),
 };
 
 /** A public route that writes to the cache, so the cache file has a WAL to close. */

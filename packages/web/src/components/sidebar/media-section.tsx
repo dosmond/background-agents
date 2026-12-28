@@ -1,6 +1,7 @@
 "use client";
 
 import type { Artifact } from "@/types/session";
+import { FileArtifactCard } from "@/components/file-artifact-card";
 import { ScreenshotArtifactCard } from "@/components/screenshot-artifact-card";
 
 interface MediaSectionProps {
@@ -14,17 +15,26 @@ export function MediaSection({ sessionId, mediaArtifacts, onOpenMedia }: MediaSe
 
   return (
     <div className="grid grid-cols-1 gap-3">
-      {mediaArtifacts.map((artifact) => (
-        <ScreenshotArtifactCard
-          key={artifact.id}
-          sessionId={sessionId}
-          artifactId={artifact.id}
-          artifactType={artifact.type}
-          metadata={artifact.metadata}
-          onOpen={onOpenMedia}
-          compact={true}
-        />
-      ))}
+      {mediaArtifacts.map((artifact) =>
+        artifact.type === "file" ? (
+          <FileArtifactCard
+            key={artifact.id}
+            sessionId={sessionId}
+            artifactId={artifact.id}
+            metadata={artifact.metadata}
+          />
+        ) : (
+          <ScreenshotArtifactCard
+            key={artifact.id}
+            sessionId={sessionId}
+            artifactId={artifact.id}
+            artifactType={artifact.type}
+            metadata={artifact.metadata}
+            onOpen={onOpenMedia}
+            compact={true}
+          />
+        )
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ export const TIMELINE_ROW_SIZE_ESTIMATES = {
   assistantMessage: 180,
   userMessage: 100,
   artifact: 420,
+  file: 80,
   default: 36,
 } as const;
 
@@ -46,7 +47,9 @@ export function estimateTimelineRowSize(row: TimelineVirtualRow): number {
     case "user_message":
       return TIMELINE_ROW_SIZE_ESTIMATES.userMessage;
     case "artifact":
-      return TIMELINE_ROW_SIZE_ESTIMATES.artifact;
+      return row.item.event.artifactType === "file"
+        ? TIMELINE_ROW_SIZE_ESTIMATES.file
+        : TIMELINE_ROW_SIZE_ESTIMATES.artifact;
     default:
       return TIMELINE_ROW_SIZE_ESTIMATES.default;
   }

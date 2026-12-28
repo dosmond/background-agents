@@ -81,6 +81,16 @@ export type TimelineItem =
       caption: string;
       timestamp: number;
     }
+  /** A file the agent uploaded, to download. */
+  | {
+      kind: "file";
+      key: string;
+      artifactId: string;
+      filename: string;
+      sizeBytes: number | null;
+      caption: string | null;
+      timestamp: number;
+    }
   | {
       kind: "notice";
       key: string;
@@ -334,6 +344,18 @@ export function buildTimeline(envelopes: readonly TimelineEnvelope[]): TimelineI
                 : e.artifactType === "video"
                   ? "Video recording"
                   : "Screenshot",
+            timestamp,
+          });
+        } else if (e.artifactType === "file" && e.artifactId) {
+          const metadata = (e.metadata ?? {}) as Record<string, unknown>;
+          const { filename, sizeBytes, caption } = metadata;
+          upsert({
+            kind: "file",
+            key: `file:${String(e.artifactId)}`,
+            artifactId: String(e.artifactId),
+            filename: typeof filename === "string" && filename ? filename : "File",
+            sizeBytes: typeof sizeBytes === "number" ? sizeBytes : null,
+            caption: typeof caption === "string" && caption.trim() ? caption.trim() : null,
             timestamp,
           });
         } else if (e.artifactType === "pr") {

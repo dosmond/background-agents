@@ -13,6 +13,21 @@ export function relativeTime(timestampMs: number, nowMs = Date.now()): string {
   return new Date(timestampMs).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+const FILE_SIZE_UNITS = ["B", "KB", "MB", "GB"];
+
+/** "812 B", "4.2 MB", "1.3 GB". Mirrors `@open-inspect/shared/generated-files`. */
+export function formatFileSize(sizeBytes: number): string {
+  let value = sizeBytes;
+  let unit = 0;
+  // 999.5 and up would round to four digits.
+  while (value >= 999.5 && unit < FILE_SIZE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const digits = unit === 0 || value >= 99.95 ? 0 : 1;
+  return `${Number(value.toFixed(digits))} ${FILE_SIZE_UNITS[unit]}`;
+}
+
 const WORD_OVERRIDES: Record<string, string> = { gpt: "GPT", ai: "AI" };
 
 /** "anthropic/claude-opus-5-5" → "Claude Opus 5.5"; "openai/gpt-5.5" → "GPT 5.5". */

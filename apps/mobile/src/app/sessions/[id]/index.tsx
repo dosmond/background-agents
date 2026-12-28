@@ -32,6 +32,7 @@ import { EffortPicker } from "@/components/effort-picker";
 import { Icon } from "@/components/icons";
 import { AttachmentStrip, SentImage, useImageAttachments } from "@/components/image-attachments";
 import { Markdown } from "@/components/markdown";
+import { FileCard } from "@/components/file-card";
 import { ImageViewer, MediaCard, MediaViewer, type MediaItem } from "@/components/media";
 import { PickerRow, PickerSheet, SheetNote, SheetSection } from "@/components/picker-sheet";
 import { SubagentStrip } from "@/components/subagents";
@@ -227,6 +228,8 @@ function TimelineRow({
     }
     case "media":
       return <MediaCard sessionId={sessionId} item={item} onPress={() => onOpenMedia(item)} />;
+    case "file":
+      return <FileCard sessionId={sessionId} item={item} />;
     case "user":
       if (item.childResult) {
         return (

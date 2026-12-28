@@ -233,6 +233,31 @@ describe("buildTimeline", () => {
       { kind: "media", artifactId: "a2", mediaType: "video", caption: "Video recording" },
     ]);
   });
+
+  it("shows the files the agent uploaded, and keeps them out of the folded work", () => {
+    const items = buildTimeline([
+      envelope({
+        type: "artifact",
+        artifactType: "file",
+        artifactId: "f1",
+        url: "sessions/s/files/f1",
+        metadata: { filename: "demo.mp4", sizeBytes: 1536, caption: " The demo " },
+      }),
+      envelope({ type: "artifact", artifactType: "file", artifactId: "f2", url: "" }),
+      envelope({ type: "artifact", artifactType: "file", url: "" }),
+    ]);
+    expect(items).toMatchObject([
+      {
+        kind: "file",
+        artifactId: "f1",
+        filename: "demo.mp4",
+        sizeBytes: 1536,
+        caption: "The demo",
+      },
+      { kind: "file", artifactId: "f2", filename: "File", sizeBytes: null, caption: null },
+    ]);
+    expect(buildThread(items, { working: false })).toEqual(items);
+  });
 });
 
 /** Events carry their timestamp in seconds. */

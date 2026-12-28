@@ -23,14 +23,19 @@ export function isStoredFileArtifactType(type: ArtifactType): type is StoredFile
   return storedFileArtifactTypeSchema.safeParse(type).success;
 }
 
+/** A stored file before the session records which prompt it belongs to. */
+export const generatedFileRegistrationSchema = generatedFileDetailsSchema.safeExtend({
+  objectKey: z.string().regex(/^sessions\/[^/]+\/files\/[^/]+$/),
+  caption: generatedFileCaptionSchema.optional(),
+});
+export type GeneratedFileRegistration = z.infer<typeof generatedFileRegistrationSchema>;
+
 /**
  * Server-owned retrieval metadata. Registration/download must additionally verify
  * object-key ownership against the actual session and artifact, not just its shape.
  */
-export const generatedFileArtifactMetadataSchema = generatedFileDetailsSchema.safeExtend({
-  objectKey: z.string().regex(/^sessions\/[^/]+\/files\/[^/]+$/),
+export const generatedFileArtifactMetadataSchema = generatedFileRegistrationSchema.safeExtend({
   messageId: z.string().min(1),
-  caption: generatedFileCaptionSchema.optional(),
 });
 export type GeneratedFileArtifactMetadata = z.infer<typeof generatedFileArtifactMetadataSchema>;
 
