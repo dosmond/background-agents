@@ -326,6 +326,14 @@ export function createApi(connection: Pick<Connection, "controlPlaneUrl" | "toke
         headers: { Authorization: `Bearer ${connection.token}` },
       };
     },
+    /** A short-lived link to a file the agent uploaded, which opens without the token. */
+    getFileDownloadLink(sessionId: string, artifactId: string) {
+      return json<{ url: string; expiresAt: number }>(
+        connection,
+        "GET",
+        `/sessions/${id(sessionId)}/files/${id(artifactId)}`
+      );
+    },
     /** Where to load an image attached to a prompt from. The request needs the token as a header. */
     attachmentSource(sessionId: string, attachmentId: string) {
       return {

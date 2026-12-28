@@ -9,7 +9,7 @@ import type { SandboxEvent as SharedSandboxEvent } from "@open-inspect/shared/ty
 
 export interface Artifact {
   id: string;
-  type: "pr" | "screenshot" | "video" | "preview" | "branch";
+  type: "pr" | "screenshot" | "video" | "preview" | "branch" | "file";
   url: string | null;
   metadata?: (Partial<ScreenshotArtifactMetadata> | Partial<VideoArtifactMetadata>) & {
     prNumber?: number;

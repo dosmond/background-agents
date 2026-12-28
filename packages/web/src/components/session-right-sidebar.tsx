@@ -153,7 +153,10 @@ export function SessionRightSidebarContent({
   );
   const mediaArtifacts = useMemo(
     () =>
-      artifacts.filter((artifact) => artifact.type === "screenshot" || artifact.type === "video"),
+      artifacts.filter(
+        (artifact) =>
+          artifact.type === "screenshot" || artifact.type === "video" || artifact.type === "file"
+      ),
     [artifacts]
   );
   const terminalUrl = useMemo(
@@ -361,7 +364,7 @@ export function SessionRightSidebarContent({
                 canManageBudget={canManageBudget}
               />
             </MetadataSection>
-            {/* Media the agent captured */}
+            {/* Media the agent captured and files it uploaded */}
             {mediaArtifacts.length > 0 && (
               <CollapsibleSection title={`Artifacts (${mediaArtifacts.length})`}>
                 <MediaSection

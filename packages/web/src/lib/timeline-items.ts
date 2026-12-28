@@ -33,7 +33,9 @@ const directTimelineEventEligibility = {
   git_sync: () => true,
   artifact: (event: SandboxEvent) =>
     event.type === "artifact" &&
-    (event.artifactType === "screenshot" || event.artifactType === "video") &&
+    (event.artifactType === "screenshot" ||
+      event.artifactType === "video" ||
+      event.artifactType === "file") &&
     Boolean(event.artifactId),
   error: () => true,
   warning: () => true,
@@ -46,7 +48,7 @@ export type RenderableTimelineEvent =
   | Extract<SandboxEvent, { type: Exclude<DirectTimelineEventType, "artifact"> }>
   | (Extract<SandboxEvent, { type: "artifact" }> & {
       artifactId: string;
-      artifactType: "screenshot" | "video";
+      artifactType: "screenshot" | "video" | "file";
     });
 
 const NO_PENDING_MESSAGES: ReadonlySet<string> = new Set();
@@ -90,7 +92,13 @@ function isStandaloneCard(event: ToolCallEvent): boolean {
   return isAskUserCard(event) || isCanvasCard(event);
 }
 
+/** A file the agent handed over, which is what the turn was for. */
+function isFileCard(event: SandboxEvent): boolean {
+  return event.type === "artifact" && event.artifactType === "file";
+}
+
 function isStandaloneItem(item: TimelineItem): boolean {
+  if (item.type === "single") return isFileCard(item.event);
   return item.type === "tool_group" && item.events.every(isStandaloneCard);
 }
 
@@ -310,8 +318,8 @@ export function buildSessionTimelineItems(
 
     const activityEndIndex = finalOutputIndex >= 0 ? finalOutputIndex : completionIndex;
     const turnActivity = items.slice(index + 1, activityEndIndex);
-    // The agent ended the turn to wait on its questions, and the boards it drew are what the turn
-    // was for, so both stay in view below its reply.
+    // The agent ended the turn to wait on its questions, and the boards it drew and files it handed
+    // over are what the turn was for, so they stay in view below its reply.
     const cards = turnActivity.filter(isStandaloneItem);
     result.push(item);
     result.push({

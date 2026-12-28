@@ -3,6 +3,7 @@ import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import { sessionCreateRoutes } from "./session-create";
 import { sessionChildRoutes } from "./session-children";
 import { sessionChildSpawnRoutes } from "./session-child-spawn";
+import { sessionFileRoutes } from "./session-files";
 import { sessionIndexRoutes } from "./session-index";
 import { sessionMediaRoutes } from "./session-media";
 import { sessionMemoryRoutes } from "./session-memories";
@@ -32,6 +33,7 @@ for (const module of [
   sessionPromptRoutes,
   sessionPullRequestRoutes,
   sessionMediaRoutes,
+  sessionFileRoutes,
   sessionAttachmentRoutes,
   sessionDiffRoutes,
   sessionCanvasRoutes,

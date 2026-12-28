@@ -12,9 +12,9 @@ steer agents, review changes, and start new work from your phone.
 - **Session view**: the conversation, with the agent's replies rendered as Markdown, each turn's
   tool calls folded into one line ("Worked for 2m · 14 tools"), the agent's screenshots (tap to view
   full screen, pinch or double-tap to zoom) and videos (tap to play, turn the phone or go fullscreen
-  for a wide one), errors, pushes and pull requests; quick actions for the changes and the pull
-  request; a composer to prompt or queue a follow-up; Stop while the agent works; archive or open
-  the session in the browser.
+  for a wide one), files the agent uploaded (tap to download in the phone's browser), errors, pushes
+  and pull requests; quick actions for the changes and the pull request; a composer to prompt or
+  queue a follow-up; Stop while the agent works; archive or open the session in the browser.
 - **Changes**: the files the session changed, with per-file line diffs (wrap long lines with the
   Wrap toggle).
 - **Canvas**: each board the agent draws on the session's design canvas shows as a card in the

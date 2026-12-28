@@ -15,6 +15,8 @@ const ICONS = {
       <Path d="M20.5 15.5l-4.6-4.6a1.5 1.5 0 0 0-2.1 0L5.5 19.2" />
     </>
   ),
+  file: <Path d="M13.5 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13.5 3.5V9H19" />,
+  download: <Path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14" />,
   chevronRight: <Path d="M9 6l6 6-6 6" />,
   chevronLeft: <Path d="M15 6l-6 6 6 6" />,
   /** A board on the design canvas: a frame whose edges run past its corners. */

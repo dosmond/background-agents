@@ -97,11 +97,11 @@ describe("route policy table", () => {
   });
 
   it("publishes the complete canonical route catalog", () => {
-    expect(routes).toHaveLength(349);
+    expect(routes).toHaveLength(355);
 
     const paths = routes.map((route) => route.path);
-    expect(new Set(paths).size).toBe(273);
-    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(349);
+    expect(new Set(paths).size).toBe(278);
+    expect(new Set(routes.map((route) => `${route.method}:${route.path}`)).size).toBe(355);
     expect(routeFor("POST", "/sessions/session-1/sandbox-bootstrap")).toMatchObject({
       authentication: { kind: "handler-authenticated" },
       supportedScmProviders: "all",
@@ -720,6 +720,7 @@ describe("route policy table", () => {
     ["POST", "/webhooks/sentry/automation-1", "handler-authenticated"],
     ["POST", "/webhooks/automation/automation-1", "handler-authenticated"],
     ["GET", "/webhooks/automation/automation-1/invocations/invocation-1", "handler-authenticated"],
+    ["GET", "/sessions/session-1/files/file-1/content", "handler-authenticated"],
     ["POST", "/image-builds/build-complete", "handler-authenticated"],
     ["POST", "/image-builds/build-failed", "handler-authenticated"],
     ["GET", "/api/auth/get-session", "web-service"],
@@ -782,6 +783,10 @@ describe("route policy table", () => {
 
   it.each([
     ["POST", "/sessions/session-1/scm-credentials"],
+    ["POST", "/sessions/session-1/files"],
+    ["PUT", "/sessions/session-1/files/file-1/parts/1"],
+    ["POST", "/sessions/session-1/files/file-1/complete"],
+    ["DELETE", "/sessions/session-1/files/file-1"],
     ["POST", "/sessions/session-1/sandbox-secrets"],
     ["GET", "/sessions/session-1/commit-signing"],
     ["POST", "/sessions/session-1/commit-signing"],
@@ -1166,6 +1171,7 @@ describe("personal access token reach", () => {
         "GET /sessions/:id/diff/:revisionId/files/:fileId",
         "GET /sessions/:id/events",
         "GET /sessions/:id/attachments/:attachmentId",
+        "GET /sessions/:id/files/:artifactId",
         "GET /sessions/:id/media/:artifactId",
         "GET /sessions/:id/messages",
         "GET /skills",

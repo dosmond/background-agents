@@ -12,6 +12,7 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { SafeMarkdown } from "@/components/safe-markdown";
+import { FileArtifactCard } from "@/components/file-artifact-card";
 import { ScreenshotArtifactCard } from "@/components/screenshot-artifact-card";
 import { SessionWorkGroup } from "@/components/session-work-group";
 import { TaskActivityItem } from "@/components/task-activity-item";
@@ -789,6 +790,15 @@ function GitSyncEvent({ event }: EventRendererProps) {
 
 function ArtifactEvent({ event, sessionId, onOpenMedia }: EventRendererProps) {
   if (event.type !== "artifact") return null;
+  if (event.artifactType === "file") {
+    return (
+      <FileArtifactCard
+        sessionId={sessionId}
+        artifactId={event.artifactId}
+        metadata={toUiArtifactMetadata(event.metadata)}
+      />
+    );
+  }
 
   return (
     <div className="space-y-2 rounded-lg border border-border-muted bg-card p-3 sm:p-4">

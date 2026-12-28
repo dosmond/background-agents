@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   GENERATED_FILE_MAX_BYTES,
   GENERATED_FILE_MAX_CAPTION_CHARS,
+  GENERATED_FILE_PART_BYTES,
+  formatFileSize,
   formatGeneratedFileDisposition,
   generatedFileFilenameSchema,
+  generatedFilePartCount,
   getGeneratedFileMimeType,
   normalizeGeneratedFileFilename,
   parseGeneratedFileDisposition,
@@ -15,7 +18,10 @@ import {
   listArtifactsResponseSchema,
   type MediaArtifactInfo,
 } from "./types/artifacts";
-import { generatedFileUploadResponseSchema } from "./types/session-api";
+import {
+  createMediaArtifactRequestSchema,
+  generatedFileUploadResponseSchema,
+} from "./types/session-api";
 
 const fileMetadata = {
   objectKey: "sessions/s1/files/f1",
@@ -132,6 +138,30 @@ describe("generated filenames and download headers", () => {
   });
 });
 
+describe("generated file sizes", () => {
+  it.each([
+    [1, 1],
+    [GENERATED_FILE_PART_BYTES, 1],
+    [GENERATED_FILE_PART_BYTES + 1, 2],
+    [GENERATED_FILE_MAX_BYTES, 128],
+  ])("uploads %i bytes in %i parts", (sizeBytes, parts) => {
+    expect(generatedFilePartCount(sizeBytes)).toBe(parts);
+  });
+
+  it.each([
+    [1, "1 B"],
+    [999, "999 B"],
+    [1000, "1 KB"],
+    [1536, "1.5 KB"],
+    [4.2 * 1024 ** 2, "4.2 MB"],
+    [250 * 1024 ** 2, "250 MB"],
+    [1023 * 1024 ** 2, "1 GB"],
+    [GENERATED_FILE_MAX_BYTES, "2 GB"],
+  ])("reads %d bytes as %s", (sizeBytes, label) => {
+    expect(formatFileSize(sizeBytes)).toBe(label);
+  });
+});
+
 describe("generated file contracts", () => {
   it.each([
     ["report.CSV", "text/csv"],
@@ -143,6 +173,10 @@ describe("generated file contracts", () => {
     ["report.zip", "application/zip"],
     ["report.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
     ["report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["demo.MP4", "video/mp4"],
+    ["demo.mov", "video/quicktime"],
+    ["backup.tar.gz", "application/gzip"],
+    ["app.apk", "application/vnd.android.package-archive"],
     ["data.custom", "application/octet-stream"],
     ["csv", "application/octet-stream"],
     ["data.toString", "application/octet-stream"],
@@ -201,6 +235,23 @@ describe("generated file contracts", () => {
       ).toBe(false);
     }
   );
+
+  it("registers a file without the prompt, which only the session knows", () => {
+    const { messageId, ...registration } = fileMetadata;
+    const request = {
+      artifactId: "f1",
+      artifactType: "file",
+      objectKey: registration.objectKey,
+      metadata: registration,
+    };
+    expect(createMediaArtifactRequestSchema.safeParse(request).success).toBe(true);
+    expect(
+      createMediaArtifactRequestSchema.safeParse({
+        ...request,
+        metadata: { ...registration, messageId },
+      }).success
+    ).toBe(false);
+  });
 
   it("validates upload responses without exposing storage metadata", () => {
     const response = {

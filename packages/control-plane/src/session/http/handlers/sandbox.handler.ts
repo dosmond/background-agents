@@ -179,19 +179,28 @@ export class SandboxHandler {
       return Response.json({ error: "artifactId and objectKey are required" }, { status: 400 });
     }
 
+    // A file's upload can be finished twice when the first response was lost.
+    if (body.artifactType === "file" && this.artifactRepository.getArtifactById(body.artifactId)) {
+      return Response.json({ status: "ok", artifactId: body.artifactId });
+    }
+
     const processingMessage = this.messageRepository.getProcessingMessage();
     if (!processingMessage) {
       return Response.json({ error: "No active prompt" }, { status: 409 });
     }
 
     const artifactType = body.artifactType;
+    const metadata =
+      body.artifactType === "file"
+        ? { ...body.metadata, messageId: processingMessage.id }
+        : body.metadata;
     const now = this.now();
     const timestampSeconds = now / 1000;
     const artifact: SessionArtifact = {
       id: body.artifactId,
       type: artifactType,
       url: body.objectKey,
-      metadata: body.metadata ?? null,
+      metadata: metadata ?? null,
       createdAt: now,
       updatedAt: now,
     };

@@ -111,6 +111,36 @@ describe("canvas cards in the timeline", () => {
   });
 });
 
+describe("files the agent uploaded", () => {
+  const base = { messageId: "message-1", sandboxId: "sandbox-1" };
+  const file = (artifactId?: string): SandboxEvent => ({
+    ...base,
+    type: "artifact",
+    artifactType: "file",
+    artifactId,
+    url: "sessions/s1/files/f1",
+    timestamp: 104,
+  });
+
+  it("stay in view below the reply once the turn completes", () => {
+    const items = buildSessionTimelineItems([
+      { type: "user_message", content: "Send it", messageId: "message-1", timestamp: 100 },
+      file("f1"),
+      file(),
+      readFile("c1"),
+      { ...base, type: "token", content: "Here it is.", timestamp: 107 },
+      { ...base, type: "execution_complete", success: true, timestamp: 110 },
+    ]);
+    expect(items.map((item) => (item.type === "single" ? item.event.type : item.type))).toEqual([
+      "user_message",
+      "work_group",
+      "token",
+      "artifact",
+      "execution_complete",
+    ]);
+  });
+});
+
 describe("the agent's thinking and text between tool calls", () => {
   const base = { messageId: "message-1", sandboxId: "sandbox-1" };
   const prompt: SandboxEvent = {

@@ -72,6 +72,8 @@ exit "$interaction_exit_code"
 - Do not leave a recording active. Always run `agent-browser record stop` after starting.
 - Do not claim a video was uploaded unless `upload-media` returned an artifact ID.
 - Keep recordings short and focused on the behavior being verified.
+- `upload-media` refuses a video that is long or has sound. Give the user one of those with the
+  `upload-file` tool, which takes any file and shows it as a download.
 - Prefer stable selectors such as `[data-testid=...]`, `[data-clear-completed]`, or `#todo-title`.
   Avoid fragile text selectors when labels contain apostrophes or dynamic text.
 - Do not use requested viewport dimensions as video dimensions. Use `ffprobe` metadata from the

@@ -1,8 +1,17 @@
 import { harnessIdSchema } from "../harnesses";
-import { generatedFileDetailsSchema } from "../generated-files";
+import {
+  generatedFileCaptionSchema,
+  generatedFileDetailsSchema,
+  generatedFileSizeSchema,
+} from "../generated-files";
 import { z } from "zod";
 import { sessionSkillSelectionSchema } from "./skills";
-import { artifactTypeSchema, type AgentResponse, type StoredFileArtifactType } from "./artifacts";
+import {
+  artifactTypeSchema,
+  generatedFileRegistrationSchema,
+  type AgentResponse,
+  type StoredFileArtifactType,
+} from "./artifacts";
 import { sessionRepositoriesInputSchema } from "./repositories";
 import type { EventResponse } from "./sandbox-events";
 import { MAX_WEB_PROMPT_CHARS, promptContentSchema } from "./prompts";
@@ -336,14 +345,62 @@ export const createSessionInputSchema = createSessionRequestBaseSchema
 
 export type CreateSessionInput = z.infer<typeof createSessionInputSchema>;
 
-export const createMediaArtifactRequestSchema = z.object({
-  artifactId: z.string(),
-  artifactType: artifactTypeSchema.extract(["screenshot", "video"]),
-  objectKey: z.string(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-});
+export const createMediaArtifactRequestSchema = z.discriminatedUnion("artifactType", [
+  z.object({
+    artifactId: z.string(),
+    artifactType: artifactTypeSchema.extract(["screenshot", "video"]),
+    objectKey: z.string(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+  }),
+  z.object({
+    artifactId: z.string().min(1),
+    artifactType: z.literal("file"),
+    objectKey: z.string().min(1),
+    metadata: generatedFileRegistrationSchema,
+  }),
+]);
 
 export type CreateMediaArtifactRequest = z.infer<typeof createMediaArtifactRequestSchema>;
+
+/** An agent announces a file before sending its bytes, so a refusal costs no upload. */
+export const generatedFileUploadStartRequestSchema = z.strictObject({
+  filename: z.string().min(1),
+  sizeBytes: generatedFileSizeSchema,
+  caption: generatedFileCaptionSchema.optional(),
+});
+export type GeneratedFileUploadStartRequest = z.infer<typeof generatedFileUploadStartRequestSchema>;
+
+/** Where the parts go. The part numbered N holds the bytes from `(N - 1) * partBytes`. */
+export const generatedFileUploadStartResponseSchema = z.object({
+  artifactId: z.string().min(1),
+  uploadId: z.string().min(1),
+  partBytes: z.number().int().positive(),
+});
+export type GeneratedFileUploadStartResponse = z.infer<
+  typeof generatedFileUploadStartResponseSchema
+>;
+
+export const generatedFilePartSchema = z.strictObject({
+  partNumber: z.number().int().positive(),
+  etag: z.string().min(1),
+});
+export type GeneratedFilePart = z.infer<typeof generatedFilePartSchema>;
+
+export const generatedFileUploadCompleteRequestSchema =
+  generatedFileUploadStartRequestSchema.extend({
+    uploadId: z.string().min(1),
+    parts: z.array(generatedFilePartSchema).min(1),
+  });
+export type GeneratedFileUploadCompleteRequest = z.infer<
+  typeof generatedFileUploadCompleteRequestSchema
+>;
+
+/** A link anyone holding it can download the file from, without signing in, until it expires. */
+export const generatedFileDownloadLinkSchema = z.object({
+  url: z.url(),
+  expiresAt: z.number().int().positive(),
+});
+export type GeneratedFileDownloadLink = z.infer<typeof generatedFileDownloadLinkSchema>;
 
 /** Successful durable registration, not confirmation of Slack publication. */
 export const generatedFileUploadResponseSchema = generatedFileDetailsSchema.safeExtend({
